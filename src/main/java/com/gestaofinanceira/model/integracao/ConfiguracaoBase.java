@@ -19,7 +19,7 @@ public abstract class ConfiguracaoBase implements Validavel, Cloneable {
 
     /** Configuração lida da BD. */
     protected ConfiguracaoBase(Integer id, boolean ativo) {
-        this.id = id;
+        setId(id);
         this.ativo = ativo;
     }
 
@@ -28,6 +28,9 @@ public abstract class ConfiguracaoBase implements Validavel, Cloneable {
     }
 
     public void setId(Integer id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O id deve ser um número positivo.");
+        }
         this.id = id;
     }
 

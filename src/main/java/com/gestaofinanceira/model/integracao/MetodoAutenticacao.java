@@ -2,10 +2,10 @@ package com.gestaofinanceira.model.integracao;
 
 /**
  * Métodos de autenticação SMTP suportados.
+ * Não há "sem autenticação": utilizador e palavra_passe são NOT NULL no SQL.
  * Na BD (configuracao_servico_email.metodo_autenticacao, VARCHAR(50)) guarda-se a designação.
  */
 public enum MetodoAutenticacao {
-    NENHUM("Nenhum"),
     PLAIN("PLAIN"),
     LOGIN("LOGIN"),
     CRAM_MD5("CRAM-MD5"),
