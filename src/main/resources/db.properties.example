@@ -1,0 +1,6 @@
+db.host=SEU_HOST_MYSQL
+db.port=3306
+db.name=gestao_financeira_pessoal
+db.user=SEU_UTILIZADOR
+db.password=SUA_PALAVRA_PASSE
+db.useSSL=true
