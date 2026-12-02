@@ -1,8 +1,56 @@
 package com.gestaofinanceira.model.agregado;
 
-/** Papel de uma pessoa no agregado. Só uma pessoa pode exercer o papel de gestor de cada vez por agregado. */
-public enum PapelAgregado {
-    GESTOR,
-    MEMBRO,
-    CRIANCA
+/** O papel pertence à participação. Cada agregado tem um gestor de cada vez. */
+public final class PapelAgregado {
+    public static final String GESTOR = "Gestor";
+    public static final String MEMBRO = "Membro";
+    public static final String CRIANCA = "Crianca";
+
+    private final long id;
+    private final String designacao;
+    private final String descricao;
+
+    public PapelAgregado(long id, String designacao, String descricao) {
+        if (id <= 0) {
+            throw new IllegalArgumentException("O identificador do papel deve ser positivo.");
+        }
+        this.id = id;
+        this.designacao = validarTexto(designacao, 100, "designação");
+        this.descricao = validarTexto(descricao, 255, "descrição");
+    }
+
+    private static String validarTexto(String texto, int limite, String campo) {
+        String valor = texto == null ? "" : texto.strip();
+        if (valor.isEmpty() || valor.codePointCount(0, valor.length()) > limite) {
+            throw new IllegalArgumentException("O campo " + campo + " deve ter entre 1 e " + limite + " caracteres.");
+        }
+        return valor;
+    }
+
+    public long getId() {
+        return id;
+    }
+
+    public String getDesignacao() {
+        return designacao;
+    }
+
+    public String getDescricao() {
+        return descricao;
+    }
+
+    @Override
+    public boolean equals(Object objeto) {
+        return objeto instanceof PapelAgregado outro && id == outro.id;
+    }
+
+    @Override
+    public int hashCode() {
+        return Long.hashCode(id);
+    }
+
+    @Override
+    public String toString() {
+        return "PapelAgregado{id=" + id + ", designacao='" + designacao + "'}";
+    }
 }
