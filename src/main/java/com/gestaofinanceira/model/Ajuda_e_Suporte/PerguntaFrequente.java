@@ -1,4 +1,6 @@
-package org.example.Ajuda_e_Suporte;
+package com.gestaofinanceira.model.Ajuda_e_Suporte;
+
+import org.example.Ajuda_e_Suporte.CategoriaAjuda;
 
 /**
  * Pergunta frequente (FAQ) de uma categoria de ajuda.

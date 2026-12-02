@@ -1,4 +1,4 @@
-package org.example.Ajuda_e_Suporte;
+package com.gestaofinanceira.model.Ajuda_e_Suporte;
 
 /**
  * Categoria de ajuda (chatbot). Relacao reflexiva: uma categoria pode ter uma categoria-pai.
