@@ -1,0 +1,60 @@
+# ==========================================
+# Compilação e Binários (Java / Maven / Ant)
+# ==========================================
+target/
+bin/
+out/
+build/
+dist/
+/nbbuild/
+/nbdist/
+*.class
+*.jar
+*.war
+*.ear
+
+# ==========================================
+# Configurações de IDEs e Editores
+# ==========================================
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Eclipse
+.project
+.classpath
+.settings/
+.apt_generated
+.factorypath
+.springBeans
+.sts4-cache
+
+# NetBeans
+/nbproject/private/
+/.nb-gradle/
+
+# Visual Studio Code
+.vscode/
+
+# Ficheiros de sistema operativo
+.DS_Store
+Thumbs.db
+
+# ==========================================
+# Segurança e Credenciais (CRÍTICO)
+# ==========================================
+# Ficheiros locais com credenciais de base de dados / MySQL
+*.env
+application-local.properties
+db-credentials.properties
+config.local.properties
+database.properties
+secrets.*
+
+# Logs
+*.log
+logs/
+~.xlsx
+~.docx
