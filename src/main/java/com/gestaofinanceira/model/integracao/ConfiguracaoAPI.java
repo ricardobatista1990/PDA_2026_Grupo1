@@ -117,7 +117,11 @@ public class ConfiguracaoApi extends ConfiguracaoBase {
         }
     }
 
-    /** Duas APIs são iguais se tiverem o mesmo nome (UNIQUE na BD; collation ignora maiúsculas). */
+    /**
+     * Com id nos dois objetos, compara pelo id. Sem id nos dois (ainda não guardados),
+     * compara pelo nome (UNIQUE na BD; collation ignora maiúsculas), mas só se estiver
+     * preenchido: dois objetos vazios não são iguais. Um com id e outro sem id: diferentes.
+     */
     @Override
     public boolean equals(Object obj) {
         if (this == obj) {
@@ -127,11 +131,20 @@ public class ConfiguracaoApi extends ConfiguracaoBase {
             return false;
         }
         ConfiguracaoApi outra = (ConfiguracaoApi) obj;
-        return nome == null ? outra.nome == null : nome.equalsIgnoreCase(outra.nome);
+        if (getId() != null && outra.getId() != null) {
+            return getId().equals(outra.getId());
+        }
+        if (getId() == null && outra.getId() == null) {
+            return nome != null && !nome.isEmpty() && nome.equalsIgnoreCase(outra.nome);
+        }
+        return false;
     }
 
     @Override
     public int hashCode() {
+        if (getId() != null) {
+            return Objects.hash(getId());
+        }
         return Objects.hash(nome == null ? null : nome.toLowerCase());
     }
 

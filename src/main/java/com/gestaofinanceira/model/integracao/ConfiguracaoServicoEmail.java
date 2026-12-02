@@ -143,7 +143,13 @@ public class ConfiguracaoServicoEmail extends ConfiguracaoBase {
         }
     }
 
-    /** Iguais se apontam para o mesmo servidor, porta e conta. */
+    /**
+     * Com id nos dois objetos, compara pelo id: a tabela não tem UNIQUE, por isso pode haver
+     * vários registos para o mesmo servidor/conta (eliminação lógica, RN-12).
+     * Sem id nos dois (ainda não guardados), compara servidor, porta e utilizador, mas só
+     * se servidor e utilizador estiverem preenchidos: dois objetos vazios não são iguais.
+     * Um com id e outro sem id: diferentes.
+     */
     @Override
     public boolean equals(Object obj) {
         if (this == obj) {
@@ -153,13 +159,24 @@ public class ConfiguracaoServicoEmail extends ConfiguracaoBase {
             return false;
         }
         ConfiguracaoServicoEmail outra = (ConfiguracaoServicoEmail) obj;
-        boolean mesmoServidor = servidor == null ? outra.servidor == null
-                : servidor.equalsIgnoreCase(outra.servidor);
-        return mesmoServidor && porta == outra.porta && Objects.equals(utilizador, outra.utilizador);
+        if (getId() != null && outra.getId() != null) {
+            return getId().equals(outra.getId());
+        }
+        if (getId() == null && outra.getId() == null) {
+            return servidor != null && !servidor.isEmpty()
+                    && utilizador != null && !utilizador.isEmpty()
+                    && servidor.equalsIgnoreCase(outra.servidor)
+                    && porta == outra.porta
+                    && utilizador.equals(outra.utilizador);
+        }
+        return false;
     }
 
     @Override
     public int hashCode() {
+        if (getId() != null) {
+            return Objects.hash(getId());
+        }
         return Objects.hash(servidor == null ? null : servidor.toLowerCase(), porta, utilizador);
     }
 
