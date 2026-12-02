@@ -123,11 +123,11 @@ public class Utilizador {
     }
 
     public void setNif(String nif){
-        if (nif == null){
+        String valorLimpo = (nif == null) ? "" : nif.trim();
+        if (valorLimpo.isEmpty()){
             this.nif = null;
             return;
         }
-        String valorLimpo = nif.trim();
         if (!valorLimpo.matches(REGEX_NIF)){
             throw new IllegalArgumentException("O NIF, quando indicado, deve conter exatamente " + TAMANHO_NIF + " dígitos numéricos.");
         }
@@ -258,20 +258,11 @@ public class Utilizador {
             return false;
         }
         Utilizador outro = (Utilizador) obj;
-        if (this.id != null && outro.id != null){
-            return this.id.equals(outro.id);
-        }
-        if (this.id == null && outro.id == null){
-            return Objects.equals(this.email, outro.email);
-        }
-        return false;
+        return Objects.equals(this.email, outro.email);
     }
 
     @Override 
     public int hashCode(){
-        if (id != null){
-            return Objects.hash(id);
-        }
         return Objects.hash(email);
     }
 

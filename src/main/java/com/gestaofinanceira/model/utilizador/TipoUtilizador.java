@@ -99,20 +99,13 @@ public class TipoUtilizador {
             return false;
         }
         TipoUtilizador outro = (TipoUtilizador) obj;
-        if (this.id != null && outro.id != null){
-            return this.id.equals(outro.id);
-        }
-        if (this.id == null && outro.id == null){
-            return this.designacao == null ? outro.designacao == null : this.designacao.equalsIgnoreCase(outro.designacao);
-        }
-        return false;
+        return this.designacao == null 
+                ? outro.designacao == null 
+                : this.designacao.equalsIgnoreCase(outro.designacao);
     }
 
     @Override 
     public int hashCode(){
-        if (id != null){
-            return Objects.hash(id);
-        }
         return Objects.hash(designacao == null ? null : designacao.toLowerCase());
     }
 
