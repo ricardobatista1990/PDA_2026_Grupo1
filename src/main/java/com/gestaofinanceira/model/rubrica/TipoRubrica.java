@@ -1,24 +1,45 @@
 package com.gestaofinanceira.model.rubrica;
 
-public enum TipoRubrica {
-    GASTO("Gasto", "Despesa"),
-    RENDIMENTO("Rendimento", "Rendimento");
+public final class TipoRubrica {
+    public static final String DESPESA = "Despesa";
+    public static final String RENDIMENTO = "Rendimento";
 
-    private final String categoria;
-    private final String designacaoSql;
+    private final long id;
+    private final String designacao;
+    private final String descricao;
 
-    TipoRubrica(String categoria, String designacaoSql) {
-        this.categoria = categoria;
-        this.designacaoSql = designacaoSql;
+    public TipoRubrica(long id, String designacao, String descricao) {
+        if (id <= 0) {
+            throw new IllegalArgumentException("O identificador do tipo deve ser positivo.");
+        }
+        if (!DESPESA.equals(designacao) && !RENDIMENTO.equals(designacao)) {
+            throw new IllegalArgumentException("Indica Despesa ou Rendimento.");
+        }
+        if (descricao == null || descricao.isBlank() || descricao.codePointCount(0, descricao.length()) > 255) {
+            throw new IllegalArgumentException("A descrição deve ter entre 1 e 255 caracteres.");
+        }
+        this.id = id;
+        this.designacao = designacao;
+        this.descricao = descricao;
+    }
+
+    public long getId() {
+        return id;
+    }
+
+    public String getDesignacao() {
+        return designacao;
+    }
+
+    public String getDescricao() {
+        return descricao;
     }
 
     public String getCategoria() {
-        return categoria;
+        return DESPESA.equals(designacao) ? "Gasto" : RENDIMENTO;
     }
 
-    // O primeiro valor de cada tipo e o nome usado na aplicacao. O segundo e o nome usado no SQL.
-    // O repositorio podera usar "Despesa" para procurar o tipo "Gasto". "Rendimento" tem o mesmo nome nos dois.
     public String getDesignacaoSql() {
-        return designacaoSql;
+        return designacao;
     }
 }
