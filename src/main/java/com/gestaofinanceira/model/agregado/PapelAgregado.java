@@ -6,12 +6,12 @@ public final class PapelAgregado {
     public static final String MEMBRO = "Membro";
     public static final String CRIANCA = "Crianca";
 
-    private final long id;
+    private final Integer id;
     private final String designacao;
     private final String descricao;
 
-    public PapelAgregado(long id, String designacao, String descricao) {
-        if (id <= 0) {
+    public PapelAgregado(Integer id, String designacao, String descricao) {
+        if (id == null || id <= 0) {
             throw new IllegalArgumentException("O identificador do papel deve ser positivo.");
         }
         this.id = id;
@@ -27,7 +27,7 @@ public final class PapelAgregado {
         return valor;
     }
 
-    public long getId() {
+    public Integer getId() {
         return id;
     }
 
@@ -41,12 +41,12 @@ public final class PapelAgregado {
 
     @Override
     public boolean equals(Object objeto) {
-        return objeto instanceof PapelAgregado outro && id == outro.id;
+        return objeto instanceof PapelAgregado outro && id.equals(outro.id);
     }
 
     @Override
     public int hashCode() {
-        return Long.hashCode(id);
+        return Integer.hashCode(id);
     }
 
     @Override
