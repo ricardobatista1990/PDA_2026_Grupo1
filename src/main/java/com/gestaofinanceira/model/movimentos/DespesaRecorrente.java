@@ -1,155 +1,137 @@
 package com.gestaofinanceira.model.movimentos;
 
 import java.time.LocalDate;
+import java.util.Objects;
 
-// Representa uma despesa que se repete ao longo do tempo.
+// Representa uma despesa que se repete durante um período.
 public class DespesaRecorrente {
 
-    // Atributos
-    // Estes dados guardam a identificação, a periodicidade e o período da despesa.
+    // === Atributos ===
+    // Guardam o ID, a frequência, as datas e se a despesa está ativa.
     private Integer id;
     private Periodicidade periodicidade;
     private LocalDate dataInicio;
     private LocalDate dataFim;
     private Boolean ativa = true;
 
-    // Construtores
-    // Permite criar uma despesa recorrente sem preencher os dados de imediato.
+    // === Construtores ===
+    // Cria uma despesa recorrente vazia para preencher mais tarde.
     public DespesaRecorrente() {
     }
 
-    // Cria uma despesa recorrente já preenchida com todos os dados.
-    public DespesaRecorrente(Integer id, Periodicidade periodicidade, LocalDate dataInicio, LocalDate dataFim, Boolean ativa) {
-        this.setId(id);
-        this.setPeriodicidade(periodicidade);
-        this.setDatas(dataInicio, dataFim);
-
-        if (ativa != null) {
-            this.setAtiva(ativa);
-        } else {
-            this.setAtiva(true);
-        }
+    // Cria uma despesa recorrente com os dados indicados.
+    public DespesaRecorrente(Integer id, Periodicidade periodicidade, LocalDate dataInicio,
+                             LocalDate dataFim, Boolean ativa) {
+        setId(id);
+        setPeriodicidade(periodicidade);
+        setDatas(dataInicio, dataFim);
+        setAtiva(ativa != null ? ativa : true);
     }
 
-    // Getters e setters
-    // Devolve o número que identifica esta despesa recorrente.
+    // Cria uma nova despesa sem ID, que pode ser definido mais tarde.
+    public DespesaRecorrente(Periodicidade periodicidade, LocalDate dataInicio, LocalDate dataFim) {
+        this(null, periodicidade, dataInicio, dataFim, true);
+    }
+
+    // === Getters e Setters ===
+    // Devolve o ID desta despesa.
     public Integer getId() {
-        return this.id;
+        return id;
     }
 
-    // Guarda o número que identifica esta despesa recorrente.
+    // Guarda o ID desta despesa.
     public void setId(Integer id) {
         this.id = id;
     }
 
-    // Devolve a periodicidade usada pela despesa.
+    // Devolve a frequência com que a despesa se repete.
     public Periodicidade getPeriodicidade() {
-        return this.periodicidade;
+        return periodicidade;
     }
 
-    // Guarda a periodicidade, mas não permite deixá-la vazia.
+    // Guarda a frequência e impede que fique por preencher.
     public void setPeriodicidade(Periodicidade periodicidade) {
         if (periodicidade == null) {
-            throw new IllegalArgumentException("A periodicidade de despesas recorrentes é obrigatória.");
+            throw new IllegalArgumentException("A periodicidade da despesa recorrente é obrigatória.");
         }
         this.periodicidade = periodicidade;
     }
 
-    // Devolve a data em que a despesa começa a repetir-se.
+    // Devolve a data em que a despesa começa.
     public LocalDate getDataInicio() {
-        return this.dataInicio;
+        return dataInicio;
     }
 
-    // Devolve a data em que a despesa deixa de repetir-se.
+    // Devolve a data em que a despesa termina.
     public LocalDate getDataFim() {
-        return this.dataFim;
+        return dataFim;
     }
 
-    // Define as duas datas em conjunto e verifica se a data final não vem antes da inicial.
+    // Define as duas datas e verifica se são válidas.
     public void setDatas(LocalDate dataInicio, LocalDate dataFim) {
         if (dataInicio == null) {
-            throw new IllegalArgumentException("A data de início de despesas recorrentes é obrigatória.");
+            throw new IllegalArgumentException("A data de início da recorrência é obrigatória.");
         }
         if (dataFim == null) {
-            throw new IllegalArgumentException("A data de fim de despesas recorrentes é obrigatória.");
+            throw new IllegalArgumentException("A data de fim da recorrência é obrigatória.");
         }
         if (dataFim.isBefore(dataInicio)) {
             throw new IllegalArgumentException("A data de fim não pode ser anterior à data de início.");
         }
-
         this.dataInicio = dataInicio;
         this.dataFim = dataFim;
     }
-    
-    // Atualiza a data de início.
-    public void setDataInicio(LocalDate DataInicio) {
-        LocalDate dataFim = this.getDataFim();
-        if (dataFim == null) {
-            this.dataFim = DataInicio;
-        }
-        this.dataInicio = DataInicio;
+
+    // Atualiza a data de início sem deixar as datas fora de ordem.
+    public void setDataInicio(LocalDate dataInicio) {
+        setDatas(dataInicio, this.dataFim != null ? this.dataFim : dataInicio);
     }
-    
-    // Atualiza a data de fim.
-    public void setDataFim(LocalDate DataFim) {
-        LocalDate dataInicio = this.getDataInicio();
-        if (dataInicio == null) {
-            this.dataInicio = DataFim;
-        }
-        this.dataFim = DataFim;
+
+    // Atualiza a data de fim sem deixar as datas fora de ordem.
+    public void setDataFim(LocalDate dataFim) {
+        setDatas(this.dataInicio != null ? this.dataInicio : dataFim, dataFim);
     }
-    
-    // Devolve se a despesa está ativa ou não.
+
+    // Diz se esta despesa está ativa.
+    public Boolean isAtiva() {
+        return ativa;
+    }
+
+    // Devolve o estado atual desta despesa.
     public Boolean getAtiva() {
-        return this.ativa;
+        return ativa;
     }
 
-    // Define o estado da despesa; quando não é indicado, considera-se ativa.
-    public void setAtiva(Boolean ativa){
-        if (ativa ==null){
-            this.ativa = true;
-        } else {
-            this.ativa = ativa;
-        }
+    // Define se a despesa está ativa; se não for indicado, fica ativa.
+    public void setAtiva(Boolean ativa) {
+        this.ativa = (ativa != null) ? ativa : true;
     }
 
-    // Métodos para comparar e apresentar a despesa
-    // Verifica se dois objetos representam a mesma despesa.
-    @Override 
-    public boolean equals(Object obj) {
-        if (this == obj) {
-            return true;
-        }
-        if (obj == null) {
-            return false;
-        }
-        if (this.getClass() != obj.getClass()) {
-            return false;
-        }
-        DespesaRecorrente other = (DespesaRecorrente) obj;
-        if (this.id == null && other.id == null) {
-            return this.id.equals(other.id);
-        }
-        return false;
+    // === Métodos ===
+    // Verifica se duas despesas recorrentes são a mesma, comparando os IDs.
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        DespesaRecorrente that = (DespesaRecorrente) o;
+        return Objects.equals(id, that.id);
     }
 
-    // Ajuda o programa a encontrar e organizar as despesas recorrentes.
-    @Override 
+    // Cria um valor usado para organizar e encontrar esta despesa.
+    @Override
     public int hashCode() {
-        int resultado = 17;
-        if (this.id != null) {
-            resultado = 31 * resultado + this.id.hashCode();
-        }
-        return resultado;
+        return Objects.hash(id);
     }
 
-    // Mostra todos os dados da despesa numa única linha de texto.
-    @Override 
+    // Junta os dados principais da despesa numa linha de texto.
+    @Override
     public String toString() {
-        String nomePeriodicidade = "Sem periodicidade";
-        if (this.periodicidade != null) {
-            nomePeriodicidade = this.periodicidade.getDesignacao();
-        }
-        return "DespesaRecorrente [id=" + this.id + ", periodicidade=" + nomePeriodicidade + ", dataInicio=" + this.dataInicio + ", dataFim=" + this.dataFim + ", ativa=" + this.ativa + "]";
+        return "DespesaRecorrente{" +
+                "id=" + id +
+                ", periodicidade=" + (periodicidade != null ? periodicidade.getDesignacao() : "null") +
+                ", dataInicio=" + dataInicio +
+                ", dataFim=" + dataFim +
+                ", ativa=" + ativa +
+                '}';
     }
 }
