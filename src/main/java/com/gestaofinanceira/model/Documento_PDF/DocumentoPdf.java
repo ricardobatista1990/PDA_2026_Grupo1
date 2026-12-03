@@ -1,0 +1,95 @@
+package com.gestaofinanceira.model.Documento_PDF;
+
+/**
+ * Documento PDF (fatura ou recibo) associado a um movimento.
+ * Tabela SQL: documento_pdf (id, movimento_id, nome_ficheiro, caminho)
+ *
+ * Regras (cartao M08):
+ *  - Cada documento pertence a exatamente um movimento.
+ *  - Um movimento pode ter zero ou um documento. Esta regra e garantida no SQL
+ *    (UNIQUE em movimento_id) e na camada DAO, nao aqui.
+ *  - Nao implementa OCR.
+ */
+public class DocumentoPdf {
+
+    private static final int NOME_MAX = 255;     // VARCHAR(255) na base de dados
+    private static final int CAMINHO_MAX = 500;  // VARCHAR(500) na base de dados
+
+    private int id;                   // 0 = ainda nao gravado na BD
+    private Movimento movimento;      // associacao: cada documento pertence a 1 movimento
+    private String nomeFicheiro;
+    private String caminho;
+
+    /** Construtor para um documento NOVO (ainda sem id). */
+    public DocumentoPdf(Movimento movimento, String nomeFicheiro, String caminho) {
+        this(0, movimento, nomeFicheiro, caminho);
+    }
+
+    /** Construtor completo (usado, por exemplo, ao ler da base de dados). */
+    public DocumentoPdf(int id, Movimento movimento, String nomeFicheiro, String caminho) {
+        this.id = id;
+        setMovimento(movimento);
+        setNomeFicheiro(nomeFicheiro);
+        setCaminho(caminho);
+    }
+
+    // ---------- Getters e setters ----------
+
+    public int getId() { return id; }
+
+    public void setId(int id) { this.id = id; }
+
+    public Movimento getMovimento() { return movimento; }
+
+    public void setMovimento(Movimento movimento) {
+        if (movimento == null) {
+            throw new IllegalArgumentException("O documento tem de pertencer a um movimento.");
+        }
+        this.movimento = movimento;
+    }
+
+    public String getNomeFicheiro() { return nomeFicheiro; }
+
+    public void setNomeFicheiro(String nomeFicheiro) {
+        if (nomeFicheiro == null || nomeFicheiro.isBlank()) {
+            throw new IllegalArgumentException("O nome do ficheiro e obrigatorio.");
+        }
+        if (nomeFicheiro.length() > NOME_MAX) {
+            throw new IllegalArgumentException("O nome do ficheiro nao pode ter mais de " + NOME_MAX + " carateres.");
+        }
+        this.nomeFicheiro = nomeFicheiro.trim();
+    }
+
+    public String getCaminho() { return caminho; }
+
+    public void setCaminho(String caminho) {
+        if (caminho == null || caminho.isBlank()) {
+            throw new IllegalArgumentException("O caminho do ficheiro e obrigatorio.");
+        }
+        if (caminho.length() > CAMINHO_MAX) {
+            throw new IllegalArgumentException("O caminho nao pode ter mais de " + CAMINHO_MAX + " carateres.");
+        }
+        this.caminho = caminho.trim();
+    }
+
+    // ---------- Metodos herdados de Object ----------
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        if (!(obj instanceof DocumentoPdf)) return false;
+        DocumentoPdf outro = (DocumentoPdf) obj;
+        return id != 0 && id == outro.id;   // so compara ids de objetos ja gravados
+    }
+
+    @Override
+    public int hashCode() {
+        return Integer.hashCode(id);
+    }
+
+    @Override
+    public String toString() {
+        return "DocumentoPdf{id=" + id + ", nomeFicheiro='" + nomeFicheiro
+                + "', caminho='" + caminho + "'}";
+    }
+}
