@@ -1,0 +1,337 @@
+package com.gestaofinanceira.model.utilizador;
+
+import java.time.LocalDateTime;
+
+/**
+ * Representa um código de recuperação de palavra-passe associado a um utilizador,
+ * alinhado com a tabela {@code codigo_recuperacao} da base de dados.
+ * 
+ * O atributo {@code codigo} deve armazenar sempre o hash do código enviado por e-mail,
+ * nunca o código em texto simples.
+ */
+public class CodigoRecuperacao {
+
+    public static final int MAX_CODIGO = 255;
+
+    private Integer id;
+    private Utilizador utilizador;
+    private String codigo; // guarda sempre o hash do codigo enviado por e-mail, nunca texto simples
+    private LocalDateTime dataExpiracao;
+    private boolean usado;
+    private boolean ativo;
+
+    /**
+     * Construtor por omissão. Inicializa o código como não usado e ativo.
+     */
+    public CodigoRecuperacao() {
+        this.usado = false;
+        this.ativo = true;
+    }
+
+    /**
+     * Construtor para criar um novo código de recuperação (ainda sem id na base de dados).
+     *
+     * @param utilizador    utilizador associado ao código (obrigatório)
+     * @param codigo        hash do código de recuperação (obrigatório)
+     * @param dataExpiracao data e hora de expiração do código (obrigatória)
+     * @throws IllegalArgumentException se algum argumento obrigatório for inválido
+     */
+    public CodigoRecuperacao(Utilizador utilizador, String codigo, LocalDateTime dataExpiracao) {
+        this(null, utilizador, codigo, dataExpiracao, false, true);
+    }
+
+    /**
+     * Construtor completo (ex.: ao carregar da base de dados).
+     *
+     * @param id            identificador único na base de dados (pode ser {@code null} se ainda não persistido)
+     * @param utilizador    utilizador associado ao código (obrigatório)
+     * @param codigo        hash do código de recuperação (obrigatório)
+     * @param dataExpiracao data e hora de expiração do código (obrigatória)
+     * @param usado         indica se o código já foi utilizado
+     * @param ativo         estado lógico do registo
+     * @throws IllegalArgumentException se algum argumento violar os invariantes da entidade
+     */
+    public CodigoRecuperacao(Integer id, Utilizador utilizador, String codigo,
+                             LocalDateTime dataExpiracao, boolean usado, boolean ativo) {
+        setId(id);
+        setUtilizador(utilizador);
+        setCodigo(codigo);
+        setDataExpiracao(dataExpiracao);
+        setUsado(usado);
+        setAtivo(ativo);
+    }
+
+    /**
+     * Devolve o identificador do código de recuperação.
+     *
+     * @return id na base de dados ou {@code null} se ainda não persistido
+     */
+    public Integer getId() {
+        return id;
+    }
+
+    /**
+     * Define o identificador do código de recuperação.
+     *
+     * @param id identificador positivo ou {@code null} se ainda não persistido
+     * @throws IllegalArgumentException se {@code id} não for nulo e for menor ou igual a zero
+     */
+    public void setId(Integer id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O id do código de recuperação deve ser um número positivo.");
+        }
+        this.id = id;
+    }
+
+    /**
+     * Devolve o utilizador associado ao código de recuperação.
+     *
+     * @return utilizador associado
+     */
+    public Utilizador getUtilizador() {
+        return utilizador;
+    }
+
+    /**
+     * Devolve o identificador do utilizador associado, caso exista.
+     *
+     * @return id do {@code Utilizador} ou {@code null}
+     */
+    public Integer getUtilizadorId() {
+        return utilizador != null ? utilizador.getId() : null;
+    }
+
+    /**
+     * Associa o utilizador ao código de recuperação.
+     *
+     * @param utilizador utilizador associado (obrigatório)
+     * @throws IllegalArgumentException se {@code utilizador} for nulo
+     */
+    public void setUtilizador(Utilizador utilizador) {
+        if (utilizador == null) {
+            throw new IllegalArgumentException("O utilizador associado ao código de recuperação é obrigatório.");
+        }
+        this.utilizador = utilizador;
+    }
+
+    /**
+     * Devolve o hash do código de recuperação.
+     *
+     * @return hash do código
+     */
+    public String getCodigo() {
+        return codigo;
+    }
+
+    /**
+     * Define o hash do código de recuperação.
+     *
+     * @param codigo hash obrigatório até {@value #MAX_CODIGO} caracteres
+     * @throws IllegalArgumentException se for nulo, vazio ou exceder o limite
+     */
+    public void setCodigo(String codigo) {
+        if (codigo == null || codigo.trim().isEmpty()) {
+            throw new IllegalArgumentException("O código de recuperação (hash) é obrigatório.");
+        }
+        if (codigo.length() > MAX_CODIGO) {
+            throw new IllegalArgumentException(
+                    "O código de recuperação (hash) não pode exceder " + MAX_CODIGO + " caracteres.");
+        }
+        this.codigo = codigo;
+    }
+
+    /**
+     * Devolve a data e hora de expiração do código.
+     *
+     * @return data e hora de expiração
+     */
+    public LocalDateTime getDataExpiracao() {
+        return dataExpiracao;
+    }
+
+    /**
+     * Define a data e hora de expiração do código.
+     *
+     * @param dataExpiracao data e hora obrigatória
+     * @throws IllegalArgumentException se {@code dataExpiracao} for nula
+     */
+    public void setDataExpiracao(LocalDateTime dataExpiracao) {
+        if (dataExpiracao == null) {
+            throw new IllegalArgumentException("A data de expiração é obrigatória.");
+        }
+        this.dataExpiracao = dataExpiracao;
+    }
+
+    /**
+     * Indica se o código já foi utilizado.
+     *
+     * @return {@code true} se já foi utilizado, {@code false} caso contrário
+     */
+    public boolean isUsado() {
+        return usado;
+    }
+
+    /**
+     * Define o estado de utilização do código (útil ao reconstruir registos da base de dados).
+     *
+     * @param usado estado de utilização
+     */
+    public void setUsado(boolean usado) {
+        this.usado = usado;
+    }
+
+    /**
+     * Marca o código como utilizado num determinado instante, garantindo que está
+     * completo, ativo, ainda não utilizado e dentro do prazo de validade.
+     *
+     * @param instante instante de referência para verificar a expiração
+     * @throws IllegalArgumentException se {@code instante} for nulo
+     * @throws IllegalStateException    se o código tiver campos obrigatórios em falta,
+     *                                  já tiver sido usado, estiver inativo ou estiver expirado
+     */
+    public void marcarComoUsado(LocalDateTime instante) {
+        if (instante == null) {
+            throw new IllegalArgumentException("O instante de referência é obrigatório.");
+        }
+        if (this.utilizador == null || this.codigo == null || this.dataExpiracao == null) {
+            throw new IllegalStateException("O código de recuperação tem campos obrigatórios por preencher.");
+        }
+        if (this.usado) {
+            throw new IllegalStateException("O código de recuperação já foi utilizado.");
+        }
+        if (!this.ativo) {
+            throw new IllegalStateException("Não é possível utilizar um código de recuperação inativo.");
+        }
+        if (isExpirado(instante)) {
+            throw new IllegalStateException("Não é possível utilizar um código de recuperação expirado.");
+        }
+        this.usado = true;
+    }
+
+    /**
+     * Marca o código como utilizado no instante atual.
+     *
+     * @throws IllegalStateException se o código tiver campos obrigatórios em falta,
+     *                               já tiver sido usado, estiver inativo ou estiver expirado
+     */
+    public void marcarComoUsado() {
+        marcarComoUsado(LocalDateTime.now());
+    }
+
+    /**
+     * Indica se o código está logicamente ativo.
+     *
+     * @return {@code true} se ativo, {@code false} se desativado
+     */
+    public boolean isAtivo() {
+        return ativo;
+    }
+
+    /**
+     * Define o estado lógico do código.
+     *
+     * @param ativo estado lógico
+     */
+    public void setAtivo(boolean ativo) {
+        this.ativo = ativo;
+    }
+
+    /**
+     * Ativa logicamente o código de recuperação.
+     */
+    public void ativar() {
+        this.ativo = true;
+    }
+
+    /**
+     * Desativa logicamente o código de recuperação.
+     */
+    public void desativar() {
+        this.ativo = false;
+    }
+
+    /**
+     * Verifica se o código já ultrapassou a data de expiração num determinado instante.
+     *
+     * @param instante instante de referência
+     * @return {@code true} se {@code instante} for posterior à data de expiração
+     * @throws IllegalArgumentException se {@code instante} for nulo
+     * @throws IllegalStateException    se a data de expiração não estiver definida
+     */
+    public boolean isExpirado(LocalDateTime instante) {
+        if (instante == null) {
+            throw new IllegalArgumentException("O instante de referência é obrigatório.");
+        }
+        if (this.dataExpiracao == null) {
+            throw new IllegalStateException("A data de expiração não está definida.");
+        }
+        return instante.isAfter(this.dataExpiracao);
+    }
+
+    /**
+     * Verifica se o código já expirou no instante atual.
+     *
+     * @return {@code true} se o código já expirou
+     * @throws IllegalStateException se a data de expiração não estiver definida
+     */
+    public boolean isExpirado() {
+        return isExpirado(LocalDateTime.now());
+    }
+
+    /**
+     * Verifica se o código está em condições de ser usado num determinado instante
+     * (campos obrigatórios preenchidos, ativo, não usado e não expirado).
+     *
+     * @param instante instante de referência
+     * @return {@code true} se o código for válido nesse instante
+     * @throws IllegalArgumentException se {@code instante} for nulo
+     */
+    public boolean isValido(LocalDateTime instante) {
+        if (instante == null) {
+            throw new IllegalArgumentException("O instante de referência é obrigatório.");
+        }
+        if (this.utilizador == null || this.codigo == null || this.dataExpiracao == null) {
+            return false;
+        }
+        return this.ativo && !this.usado && !isExpirado(instante);
+    }
+
+    /**
+     * Verifica se o código está em condições de ser usado no instante atual.
+     *
+     * @return {@code true} se o código for válido neste momento
+     */
+    public boolean isValido() {
+        return isValido(LocalDateTime.now());
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof CodigoRecuperacao)) {
+            return false;
+        }
+        CodigoRecuperacao outro = (CodigoRecuperacao) obj;
+        return this.id != null && this.id.equals(outro.id);
+    }
+
+    @Override
+    public int hashCode() {
+        // Hash constante para evitar que mude quando o id e atribuido apos o INSERT
+        return CodigoRecuperacao.class.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        // Nao inclui o hash do codigo por seguranca
+        return "CodigoRecuperacao{"
+                + "id=" + id
+                + ", utilizadorId=" + getUtilizadorId()
+                + ", dataExpiracao=" + dataExpiracao
+                + ", usado=" + usado
+                + ", ativo=" + ativo
+                + '}';
+    }
+}
