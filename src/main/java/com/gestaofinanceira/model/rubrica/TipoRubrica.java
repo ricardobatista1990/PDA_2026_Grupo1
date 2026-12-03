@@ -1,7 +1,7 @@
 package com.gestaofinanceira.model.rubrica;
 
 public final class TipoRubrica {
-    public static final String DESPESA = "Despesa";
+    public static final String GASTO = "Gasto";
     public static final String RENDIMENTO = "Rendimento";
 
     private final long id;
@@ -12,14 +12,20 @@ public final class TipoRubrica {
         if (id <= 0) {
             throw new IllegalArgumentException("O identificador do tipo deve ser positivo.");
         }
-        if (!DESPESA.equals(designacao) && !RENDIMENTO.equals(designacao)) {
-            throw new IllegalArgumentException("Indica Despesa ou Rendimento.");
+        // O catálogo atual do MySQL usa "Despesa". No modelo, ambos os nomes representam Gasto.
+        String nome;
+        if ("Despesa".equalsIgnoreCase(designacao) || GASTO.equalsIgnoreCase(designacao)) {
+            nome = GASTO;
+        } else if (RENDIMENTO.equalsIgnoreCase(designacao)) {
+            nome = RENDIMENTO;
+        } else {
+            throw new IllegalArgumentException("Indica Gasto ou Rendimento.");
         }
         if (descricao == null || descricao.isBlank() || descricao.codePointCount(0, descricao.length()) > 255) {
             throw new IllegalArgumentException("A descrição deve ter entre 1 e 255 caracteres.");
         }
         this.id = id;
-        this.designacao = designacao;
+        this.designacao = nome;
         this.descricao = descricao;
     }
 
@@ -36,10 +42,6 @@ public final class TipoRubrica {
     }
 
     public String getCategoria() {
-        return DESPESA.equals(designacao) ? "Gasto" : RENDIMENTO;
-    }
-
-    public String getDesignacaoSql() {
         return designacao;
     }
 }
