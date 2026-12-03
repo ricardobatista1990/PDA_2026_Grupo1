@@ -8,18 +8,21 @@ public class CategoriaAjuda {
 
     private static final int NOME_MAX = 100; // VARCHAR(100) na base de dados
 
-    private int id;                        // 0 = ainda nao gravada na BD
+    private Integer id;                  // null = ainda nao gravada; depois de atribuido, nao pode mudar
     private String nome;
-    private CategoriaAjuda categoriaPai;   // null = categoria de topo
+    private CategoriaAjuda categoriaPai; // null = categoria de topo
     private boolean ativo;
 
-    /** Construtor para uma categoria NOVA (ainda sem id; fica ativa por omissao). */
+    /** Construtor para uma categoria NOVA (sem id; fica ativa por omissao). */
     public CategoriaAjuda(String nome, CategoriaAjuda categoriaPai) {
-        this(0, nome, categoriaPai, true);
+        this(null, nome, categoriaPai, true);
     }
 
-    /** Construtor completo (usado, por exemplo, ao ler da base de dados). */
-    public CategoriaAjuda(int id, String nome, CategoriaAjuda categoriaPai, boolean ativo) {
+    /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
+    public CategoriaAjuda(Integer id, String nome, CategoriaAjuda categoriaPai, boolean ativo) {
+        if (id != null) {
+            validarId(id);
+        }
         this.id = id;
         setNome(nome);
         setCategoriaPai(categoriaPai);
@@ -28,26 +31,45 @@ public class CategoriaAjuda {
 
     // ---------- Getters e setters ----------
 
-    public int getId() { return id; }
+    public Integer getId() { return id; }
 
-    public void setId(int id) { this.id = id; }
+    /**
+     * Atribui o id depois de a categoria ser gravada. So pode ser feito uma vez.
+     * Depois de atribuido, o id nao pode ser alterado.
+     */
+    public void setId(Integer id) {
+        if (this.id != null) {
+            throw new IllegalStateException("O id ja foi atribuido e nao pode ser alterado.");
+        }
+        validarId(id);
+        this.id = id;
+    }
 
     public String getNome() { return nome; }
 
     public void setNome(String nome) {
-        if (nome == null || nome.isBlank()) {
+        if (nome == null) {
             throw new IllegalArgumentException("O nome da categoria e obrigatorio.");
         }
-        if (nome.length() > NOME_MAX) {
+        String limpo = nome.trim();
+        if (limpo.isEmpty()) {
+            throw new IllegalArgumentException("O nome da categoria e obrigatorio.");
+        }
+        if (limpo.length() > NOME_MAX) {
             throw new IllegalArgumentException("O nome nao pode ter mais de " + NOME_MAX + " carateres.");
         }
-        this.nome = nome.trim();
+        this.nome = limpo;
     }
 
     public CategoriaAjuda getCategoriaPai() { return categoriaPai; }
 
     public void setCategoriaPai(CategoriaAjuda categoriaPai) {
         if (categoriaPai == this) {
+            throw new IllegalArgumentException("Uma categoria nao pode ser pai de si propria.");
+        }
+        // Mesmo id = mesma categoria gravada, mesmo que seja outra instancia.
+        // Os ciclos mais longos (A -> B -> A) sao verificados no service.
+        if (categoriaPai != null && this.id != null && this.id.equals(categoriaPai.getId())) {
             throw new IllegalArgumentException("Uma categoria nao pode ser pai de si propria.");
         }
         this.categoriaPai = categoriaPai;
@@ -64,19 +86,37 @@ public class CategoriaAjuda {
         return categoriaPai == null;
     }
 
+    // ---------- Validacao do id (privado) ----------
+
+    private static void validarId(Integer id) {
+        if (id == null || id <= 0) {
+            throw new IllegalArgumentException("O id tem de ser um numero positivo.");
+        }
+    }
+
     // ---------- Metodos herdados de Object ----------
 
+    /**
+     * Duas categorias sao iguais se tiverem o mesmo id atribuido.
+     * Sem id, so sao iguais a si proprias.
+     */
     @Override
     public boolean equals(Object obj) {
         if (this == obj) return true;
         if (!(obj instanceof CategoriaAjuda)) return false;
         CategoriaAjuda outra = (CategoriaAjuda) obj;
-        return id != 0 && id == outra.id;   // so compara ids de objetos ja gravados
+        return id != null && id.equals(outra.id);
     }
 
+    /**
+     * O hashCode nao depende do id, por isso nao muda quando o id e atribuido.
+     * Se mudasse, um HashSet deixaria de encontrar o objeto inserido antes da atribuicao.
+     * Custo: todas as categorias caem no mesmo balde do HashSet. Para o tamanho desta
+     * aplicacao, e uma troca aceitavel.
+     */
     @Override
     public int hashCode() {
-        return Integer.hashCode(id);
+        return CategoriaAjuda.class.hashCode();
     }
 
     @Override
