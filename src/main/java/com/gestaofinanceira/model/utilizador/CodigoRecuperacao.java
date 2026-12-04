@@ -15,7 +15,7 @@ public class CodigoRecuperacao {
 
     private Integer id;
     private Utilizador utilizador;
-    private String codigo; // guarda sempre o hash do codigo enviado por e-mail, nunca texto simples
+    private String codigo; // O servico de recuperacao calcula o hash antes; o modelo apenas recebe e guarda esse valor (nunca texto simples)
     private LocalDateTime dataExpiracao;
     private boolean usado;
     private boolean ativo;
@@ -72,13 +72,20 @@ public class CodigoRecuperacao {
 
     /**
      * Define o identificador do código de recuperação.
+     * <p>
+     * Um código novo pode iniciar sem identificador ({@code null}). Depois de receber
+     * um identificador positivo, esse valor é preservado e não pode ser alterado nem removido.
      *
-     * @param id identificador positivo ou {@code null} se ainda não persistido
+     * @param id identificador positivo ou {@code null} enquanto ainda não persistido
      * @throws IllegalArgumentException se {@code id} não for nulo e for menor ou igual a zero
+     * @throws IllegalStateException    se o identificador já tiver sido atribuído anteriormente
      */
     public void setId(Integer id) {
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O id do código de recuperação deve ser um número positivo.");
+        }
+        if (this.id != null) {
+            throw new IllegalStateException("O id do código de recuperação já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }
@@ -125,8 +132,11 @@ public class CodigoRecuperacao {
 
     /**
      * Define o hash do código de recuperação.
+     * <p>
+     * O serviço de recuperação é responsável por calcular o hash antes de invocar o modelo;
+     * esta classe apenas recebe, valida os limites básicos e guarda esse valor (nunca texto simples).
      *
-     * @param codigo hash obrigatório até {@value #MAX_CODIGO} caracteres
+     * @param codigo hash já calculado pelo serviço de recuperação (obrigatório, até {@value #MAX_CODIGO} caracteres)
      * @throws IllegalArgumentException se for nulo, vazio ou exceder o limite
      */
     public void setCodigo(String codigo) {
@@ -173,10 +183,15 @@ public class CodigoRecuperacao {
 
     /**
      * Define o estado de utilização do código (útil ao reconstruir registos da base de dados).
+     * Depois de o código passar a utilizado, não pode voltar ao estado por usar.
      *
      * @param usado estado de utilização
+     * @throws IllegalStateException se o código já estiver marcado como utilizado e se tentar repô-lo como não utilizado
      */
     public void setUsado(boolean usado) {
+        if (this.usado && !usado) {
+            throw new IllegalStateException("Um código de recuperação já utilizado não pode voltar ao estado por usar.");
+        }
         this.usado = usado;
     }
 
