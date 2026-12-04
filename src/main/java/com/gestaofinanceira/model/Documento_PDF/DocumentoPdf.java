@@ -1,5 +1,8 @@
 package com.gestaofinanceira.model.Documento_PDF;
 
+import com.gestaofinanceira.model.movimento.Movimento;
+import java.util.Objects;
+
 /**
  * Documento PDF (fatura ou recibo) associado a um movimento.
  * Tabela SQL: documento_pdf (id, movimento_id, nome_ficheiro, caminho)
@@ -15,19 +18,19 @@ public class DocumentoPdf {
     private static final int NOME_MAX = 255;     // VARCHAR(255) na base de dados
     private static final int CAMINHO_MAX = 500;  // VARCHAR(500) na base de dados
 
-    private int id;                   // 0 = ainda nao gravado na BD
+    private Long id;                  // null = ainda nao gravado na BD
     private Movimento movimento;      // associacao: cada documento pertence a 1 movimento
     private String nomeFicheiro;
     private String caminho;
 
     /** Construtor para um documento NOVO (ainda sem id). */
     public DocumentoPdf(Movimento movimento, String nomeFicheiro, String caminho) {
-        this(0, movimento, nomeFicheiro, caminho);
+        this(null, movimento, nomeFicheiro, caminho);
     }
 
-    /** Construtor completo (usado, por exemplo, ao ler da base de dados). */
-    public DocumentoPdf(int id, Movimento movimento, String nomeFicheiro, String caminho) {
-        this.id = id;
+    /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
+    public DocumentoPdf(Long id, Movimento movimento, String nomeFicheiro, String caminho) {
+        setId(id);
         setMovimento(movimento);
         setNomeFicheiro(nomeFicheiro);
         setCaminho(caminho);
@@ -35,9 +38,14 @@ public class DocumentoPdf {
 
     // ---------- Getters e setters ----------
 
-    public int getId() { return id; }
+    public Long getId() { return id; }
 
-    public void setId(int id) { this.id = id; }
+    public void setId(Long id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador deve ser positivo.");
+        }
+        this.id = id;
+    }
 
     public Movimento getMovimento() { return movimento; }
 
@@ -51,25 +59,33 @@ public class DocumentoPdf {
     public String getNomeFicheiro() { return nomeFicheiro; }
 
     public void setNomeFicheiro(String nomeFicheiro) {
-        if (nomeFicheiro == null || nomeFicheiro.isBlank()) {
+        if (nomeFicheiro == null) {
             throw new IllegalArgumentException("O nome do ficheiro e obrigatorio.");
         }
-        if (nomeFicheiro.length() > NOME_MAX) {
+        String limpo = nomeFicheiro.trim();
+        if (limpo.isEmpty()) {
+            throw new IllegalArgumentException("O nome do ficheiro e obrigatorio.");
+        }
+        if (limpo.length() > NOME_MAX) {
             throw new IllegalArgumentException("O nome do ficheiro nao pode ter mais de " + NOME_MAX + " carateres.");
         }
-        this.nomeFicheiro = nomeFicheiro.trim();
+        this.nomeFicheiro = limpo;
     }
 
     public String getCaminho() { return caminho; }
 
     public void setCaminho(String caminho) {
-        if (caminho == null || caminho.isBlank()) {
+        if (caminho == null) {
             throw new IllegalArgumentException("O caminho do ficheiro e obrigatorio.");
         }
-        if (caminho.length() > CAMINHO_MAX) {
+        String limpo = caminho.trim();
+        if (limpo.isEmpty()) {
+            throw new IllegalArgumentException("O caminho do ficheiro e obrigatorio.");
+        }
+        if (limpo.length() > CAMINHO_MAX) {
             throw new IllegalArgumentException("O caminho nao pode ter mais de " + CAMINHO_MAX + " carateres.");
         }
-        this.caminho = caminho.trim();
+        this.caminho = limpo;
     }
 
     // ---------- Metodos herdados de Object ----------
@@ -79,12 +95,12 @@ public class DocumentoPdf {
         if (this == obj) return true;
         if (!(obj instanceof DocumentoPdf)) return false;
         DocumentoPdf outro = (DocumentoPdf) obj;
-        return id != 0 && id == outro.id;   // so compara ids de objetos ja gravados
+        return id != null && id.equals(outro.id);
     }
 
     @Override
     public int hashCode() {
-        return Integer.hashCode(id);
+        return Objects.hash(id);
     }
 
     @Override
