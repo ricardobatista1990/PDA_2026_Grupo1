@@ -5,9 +5,10 @@ import java.time.LocalDateTime;
 /**
  * Representa um código de recuperação de palavra-passe associado a um utilizador,
  * alinhado com a tabela {@code codigo_recuperacao} da base de dados.
- * 
+ * <p>
  * O atributo {@code codigo} deve armazenar sempre o hash do código enviado por e-mail,
- * nunca o código em texto simples.
+ * nunca o código em texto simples. Depois de emitido ou carregado, os dados originais
+ * do pedido ({@code utilizador}, {@code codigo} e {@code dataExpiracao}) são preservados.
  */
 public class CodigoRecuperacao {
 
@@ -109,14 +110,22 @@ public class CodigoRecuperacao {
     }
 
     /**
-     * Associa o utilizador ao código de recuperação.
+     * Associa o utilizador original ao código de recuperação.
+     * <p>
+     * A associação pode ser feita ao construir ou preencher o objeto. Depois de definida,
+     * é preservada e não pode ser alterada para outra conta.
      *
      * @param utilizador utilizador associado (obrigatório)
      * @throws IllegalArgumentException se {@code utilizador} for nulo
+     * @throws IllegalStateException    se o utilizador já tiver sido associado anteriormente
      */
     public void setUtilizador(Utilizador utilizador) {
         if (utilizador == null) {
             throw new IllegalArgumentException("O utilizador associado ao código de recuperação é obrigatório.");
+        }
+        if (this.utilizador != null) {
+            throw new IllegalStateException(
+                    "O utilizador associado ao código de recuperação já foi definido e não pode ser alterado.");
         }
         this.utilizador = utilizador;
     }
@@ -131,13 +140,15 @@ public class CodigoRecuperacao {
     }
 
     /**
-     * Define o hash do código de recuperação.
+     * Define o hash do código de recuperação associado à emissão original.
      * <p>
      * O serviço de recuperação é responsável por calcular o hash antes de invocar o modelo;
      * esta classe apenas recebe, valida os limites básicos e guarda esse valor (nunca texto simples).
+     * Depois de definido, o hash é preservado; para emitir outro código deve ser criado um novo pedido.
      *
      * @param codigo hash já calculado pelo serviço de recuperação (obrigatório, até {@value #MAX_CODIGO} caracteres)
      * @throws IllegalArgumentException se for nulo, vazio ou exceder o limite
+     * @throws IllegalStateException    se o hash já tiver sido definido anteriormente
      */
     public void setCodigo(String codigo) {
         if (codigo == null || codigo.trim().isEmpty()) {
@@ -146,6 +157,10 @@ public class CodigoRecuperacao {
         if (codigo.length() > MAX_CODIGO) {
             throw new IllegalArgumentException(
                     "O código de recuperação (hash) não pode exceder " + MAX_CODIGO + " caracteres.");
+        }
+        if (this.codigo != null) {
+            throw new IllegalStateException(
+                    "O hash do código de recuperação já foi definido e não pode ser alterado.");
         }
         this.codigo = codigo;
     }
@@ -160,14 +175,22 @@ public class CodigoRecuperacao {
     }
 
     /**
-     * Define a data e hora de expiração do código.
+     * Define a data e hora de expiração associada à emissão original do código.
+     * <p>
+     * Depois de definida, a data de expiração é preservada; para dar um novo prazo
+     * deve ser criado um novo pedido de recuperação.
      *
      * @param dataExpiracao data e hora obrigatória
      * @throws IllegalArgumentException se {@code dataExpiracao} for nula
+     * @throws IllegalStateException    se a data de expiração já tiver sido definida anteriormente
      */
     public void setDataExpiracao(LocalDateTime dataExpiracao) {
         if (dataExpiracao == null) {
             throw new IllegalArgumentException("A data de expiração é obrigatória.");
+        }
+        if (this.dataExpiracao != null) {
+            throw new IllegalStateException(
+                    "A data de expiração do código de recuperação já foi definida e não pode ser alterada.");
         }
         this.dataExpiracao = dataExpiracao;
     }
