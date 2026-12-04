@@ -59,7 +59,7 @@ public class CodigoRecuperacao {
         setCodigo(codigo);
         setDataExpiracao(dataExpiracao);
         setUsado(usado);
-        setAtivo(ativo);
+        this.ativo = ativo;
     }
 
     /**
@@ -266,23 +266,24 @@ public class CodigoRecuperacao {
     }
 
     /**
-     * Define o estado lógico do código.
+     * Define o estado lógico do código (útil ao reconstruir registos da base de dados).
+     * Cancelar um código de recuperação é definitivo: depois de passar a inativo,
+     * não pode voltar a ser ativado.
      *
      * @param ativo estado lógico
+     * @throws IllegalStateException se o código já estiver cancelado/inativo e se tentar reativá-lo
      */
     public void setAtivo(boolean ativo) {
+        if (!this.ativo && ativo) {
+            throw new IllegalStateException(
+                    "Um código de recuperação cancelado não pode voltar a ser ativado.");
+        }
         this.ativo = ativo;
     }
 
     /**
-     * Ativa logicamente o código de recuperação.
-     */
-    public void ativar() {
-        this.ativo = true;
-    }
-
-    /**
-     * Desativa logicamente o código de recuperação.
+     * Cancela/desativa definitivamente o código de recuperação.
+     * Um pedido cancelado mantém-se inválido mesmo dentro do prazo e por usar.
      */
     public void desativar() {
         this.ativo = false;
