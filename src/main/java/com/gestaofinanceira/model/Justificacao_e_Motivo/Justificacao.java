@@ -1,4 +1,4 @@
-package org.example.model.Justificacao_e_Motivo;
+package com.gestaofinanceira.model.Justificacao_e_Motivo;
 
 import com.gestaofinanceira.model.movimento.Movimento;
 import java.time.LocalDateTime;
