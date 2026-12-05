@@ -25,9 +25,11 @@ public class TipoUtilizador {
         this(null, designacao, descricao, true);
     }
 
-    //Construtor completo (ex: ao carregar a base de dados)
+    //Construtor completo (ex: ao carregar da base de dados)
     public TipoUtilizador(Integer id, String designacao, String descricao, boolean ativo){
-        setId(id);
+        if (id != null){
+            setId(id);
+        }
         setDesignacao(designacao);
         setDescricao(descricao);
         setAtivo(ativo);
@@ -38,7 +40,10 @@ public class TipoUtilizador {
     }
 
     public void setId(Integer id){
-        if (id != null && id <= 0){
+        if (this.id != null){
+            throw new IllegalStateException("O id do tipo de utilizador já foi atribuído e não pode ser alterado.");
+        }
+        if (id == null || id <= 0){
             throw new IllegalArgumentException("O id do tipo de utilizador deve ser um número positivo.");
         }
         this.id = id;
