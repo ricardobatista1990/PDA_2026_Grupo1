@@ -1,4 +1,4 @@
-package com.gestaofinanceira.model.Objetivo_Poupanca;
+package org.example.model.Objetivo_Poupanca;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -21,23 +21,23 @@ public class ObjetivoPoupanca {
 
     private static final int DESCRICAO_MAX = 255; // VARCHAR(255) na base de dados
 
-    private int id;                        // 0 = ainda nao gravado na BD
-    private OrcamentoAnual orcamentoAnual; // associacao: cada objetivo pertence a 1 orcamento anual
+    private Long id;                       // null = ainda nao gravado na BD
+    private OrcamentoAnual orcamentoAnual; // cada objetivo pertence a 1 orcamento anual
     private String descricao;
     private BigDecimal valorAlvo;          // positivo; BigDecimal para valores monetarios
     private LocalDate prazo;
     private boolean ativo;
 
-    /** Construtor para um objetivo NOVO (ainda sem id; fica ativo por omissao). */
+    /** Construtor para um objetivo NOVO (sem id; fica ativo por omissao). */
     public ObjetivoPoupanca(OrcamentoAnual orcamentoAnual, String descricao,
                             BigDecimal valorAlvo, LocalDate prazo) {
-        this(0, orcamentoAnual, descricao, valorAlvo, prazo, true);
+        this(null, orcamentoAnual, descricao, valorAlvo, prazo, true);
     }
 
-    /** Construtor completo (usado, por exemplo, ao ler da base de dados). */
-    public ObjetivoPoupanca(int id, OrcamentoAnual orcamentoAnual, String descricao,
+    /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
+    public ObjetivoPoupanca(Long id, OrcamentoAnual orcamentoAnual, String descricao,
                             BigDecimal valorAlvo, LocalDate prazo, boolean ativo) {
-        this.id = id;
+        setId(id);
         setOrcamentoAnual(orcamentoAnual);
         setDescricao(descricao);
         setValorAlvo(valorAlvo);
@@ -47,9 +47,14 @@ public class ObjetivoPoupanca {
 
     // ---------- Getters e setters ----------
 
-    public int getId() { return id; }
+    public Long getId() { return id; }
 
-    public void setId(int id) { this.id = id; }
+    public void setId(Long id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador deve ser positivo.");
+        }
+        this.id = id;
+    }
 
     public OrcamentoAnual getOrcamentoAnual() { return orcamentoAnual; }
 
@@ -63,13 +68,17 @@ public class ObjetivoPoupanca {
     public String getDescricao() { return descricao; }
 
     public void setDescricao(String descricao) {
-        if (descricao == null || descricao.isBlank()) {
+        if (descricao == null) {
             throw new IllegalArgumentException("A descricao do objetivo e obrigatoria.");
         }
-        if (descricao.length() > DESCRICAO_MAX) {
+        String limpa = descricao.trim();
+        if (limpa.isEmpty()) {
+            throw new IllegalArgumentException("A descricao do objetivo e obrigatoria.");
+        }
+        if (limpa.length() > DESCRICAO_MAX) {
             throw new IllegalArgumentException("A descricao nao pode ter mais de " + DESCRICAO_MAX + " carateres.");
         }
-        this.descricao = descricao.trim();
+        this.descricao = limpa;
     }
 
     public BigDecimal getValorAlvo() { return valorAlvo; }
@@ -99,17 +108,25 @@ public class ObjetivoPoupanca {
 
     // ---------- Metodos herdados de Object ----------
 
+    /**
+     * Dois objetivos sao iguais se tiverem o mesmo id atribuido.
+     * Sem id, so sao iguais a si proprios.
+     */
     @Override
     public boolean equals(Object obj) {
         if (this == obj) return true;
         if (!(obj instanceof ObjetivoPoupanca)) return false;
         ObjetivoPoupanca outro = (ObjetivoPoupanca) obj;
-        return id != 0 && id == outro.id;   // so compara ids de objetos ja gravados
+        return id != null && id.equals(outro.id);
     }
 
+    /**
+     * Valor constante por classe, para o hashCode nao mudar quando o id e atribuido
+     * (um HashSet deixaria de encontrar o objeto). Ver a nota no DocumentoPdf.
+     */
     @Override
     public int hashCode() {
-        return Integer.hashCode(id);
+        return ObjetivoPoupanca.class.hashCode();
     }
 
     @Override
