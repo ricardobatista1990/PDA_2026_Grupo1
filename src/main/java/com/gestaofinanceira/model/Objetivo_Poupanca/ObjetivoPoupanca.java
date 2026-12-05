@@ -1,4 +1,4 @@
-package org.example.model.Objetivo_Poupanca;
+package com.gestaofinanceira.model.Objetivo_Poupanca;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
