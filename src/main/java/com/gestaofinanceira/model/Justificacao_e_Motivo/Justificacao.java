@@ -1,5 +1,6 @@
-package com.gestaofinanceira.model.Justificacao_e_Motivo;
+package org.example.model.Justificacao_e_Motivo;
 
+import com.gestaofinanceira.model.movimento.Movimento;
 import java.time.LocalDateTime;
 
 /**
@@ -15,21 +16,21 @@ import java.time.LocalDateTime;
  */
 public class Justificacao {
 
-    private int id;                          // 0 = ainda nao gravada na BD
-    private Movimento movimento;             // associacao: cada justificacao pertence a 1 movimento
-    private MotivoJustificacao motivoJustificacao; // associacao: cada justificacao tem 1 motivo
-    private String nota;                     // opcional (TEXT na BD); null = sem nota
+    private Long id;                               // null = ainda nao gravada na BD
+    private Movimento movimento;                   // cada justificacao pertence a 1 movimento
+    private MotivoJustificacao motivoJustificacao; // cada justificacao tem 1 motivo
+    private String nota;                           // opcional (TEXT na BD); null = sem nota
     private LocalDateTime data;
 
     /** Construtor para uma justificacao NOVA (data e hora atuais). */
     public Justificacao(Movimento movimento, MotivoJustificacao motivoJustificacao, String nota) {
-        this(0, movimento, motivoJustificacao, nota, LocalDateTime.now());
+        this(null, movimento, motivoJustificacao, nota, LocalDateTime.now());
     }
 
-    /** Construtor completo (usado, por exemplo, ao ler da base de dados). */
-    public Justificacao(int id, Movimento movimento, MotivoJustificacao motivoJustificacao,
+    /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
+    public Justificacao(Long id, Movimento movimento, MotivoJustificacao motivoJustificacao,
                         String nota, LocalDateTime data) {
-        this.id = id;
+        setId(id);
         setMovimento(movimento);
         setMotivoJustificacao(motivoJustificacao);
         setNota(nota);
@@ -38,9 +39,14 @@ public class Justificacao {
 
     // ---------- Getters e setters ----------
 
-    public int getId() { return id; }
+    public Long getId() { return id; }
 
-    public void setId(int id) { this.id = id; }
+    public void setId(Long id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador deve ser positivo.");
+        }
+        this.id = id;
+    }
 
     public Movimento getMovimento() { return movimento; }
 
@@ -78,17 +84,25 @@ public class Justificacao {
 
     // ---------- Metodos herdados de Object ----------
 
+    /**
+     * Duas justificacoes sao iguais se tiverem o mesmo id atribuido.
+     * Sem id, so sao iguais a si proprias.
+     */
     @Override
     public boolean equals(Object obj) {
         if (this == obj) return true;
         if (!(obj instanceof Justificacao)) return false;
         Justificacao outra = (Justificacao) obj;
-        return id != 0 && id == outra.id;   // so compara ids de objetos ja gravados
+        return id != null && id.equals(outra.id);
     }
 
+    /**
+     * Valor constante por classe, para o hashCode nao mudar quando o id e atribuido
+     * (um HashSet deixaria de encontrar o objeto). Ver a nota no DocumentoPdf.
+     */
     @Override
     public int hashCode() {
-        return Integer.hashCode(id);
+        return Justificacao.class.hashCode();
     }
 
     @Override
