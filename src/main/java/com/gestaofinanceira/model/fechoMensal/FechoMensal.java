@@ -1,8 +1,9 @@
 package com.gestaofinanceira.model.fechoMensal;
 
+import com.gestaofinanceira.model.agregado.Agregado;
+
 import java.io.Serializable;
 import java.time.LocalDateTime;
-import java.util.Objects;
 
 /**
  * Representa o fecho mensal das contas de um agregado familiar.
@@ -158,30 +159,17 @@ public class FechoMensal implements Serializable {
 
     // === Métodos Auxiliares do Java (equals, hashCode, toString) ===
 
-    // Compara se dois objetos FechoMensal representam o mesmo registo (pelo ID ou pela combinação agregado + ano + mês).
+    // Compara se dois objetos FechoMensal representam o mesmo registo (apenas pelo ID).
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        FechoMensal that = (FechoMensal) o;
-
-        if (this.id != null && that.id != null) {
-            return Objects.equals(this.id, that.id);
-        }
-
-        Integer thisAgregadoId = (this.agregado != null) ? this.agregado.getId() : null;
-        Integer thatAgregadoId = (that.agregado != null) ? that.agregado.getId() : null;
-
-        return Objects.equals(thisAgregadoId, thatAgregadoId)
-                && Objects.equals(this.ano, that.ano)
-                && Objects.equals(this.mes, that.mes);
+        return o instanceof FechoMensal outro && id != null && id.equals(outro.id);
     }
 
-    // Gera um código numérico para identificar o objeto rapidamente em listas e tabelas de pesquisa.
+    // Devolve um hash constante baseado na classe, consistente com o equals (que depende apenas do ID).
     @Override
     public int hashCode() {
-        Integer agregadoId = (this.agregado != null) ? this.agregado.getId() : null;
-        return Objects.hash(this.id, agregadoId, this.ano, this.mes);
+        return FechoMensal.class.hashCode();
     }
 
     // Transforma os dados do objeto num texto legível para facilitar a leitura durante testes e depuração (debug).
