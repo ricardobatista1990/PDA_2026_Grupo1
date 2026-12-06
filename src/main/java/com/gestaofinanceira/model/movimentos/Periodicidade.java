@@ -2,22 +2,27 @@ package com.gestaofinanceira.model.movimentos;
 
 import java.util.Objects;
 
-// Guarda uma frequência, como semanal ou mensal, e os dias entre repetições.
+/**
+ * Representa o intervalo de repetição de despesas recorrentes.
+ * Mapeamento da tabela SQL: periodicidade
+ */
 public class Periodicidade {
 
-    // === Atributos ===
-    // Guardam o ID, o nome, a descrição e o intervalo em dias.
+    // -- Atributos --
+
+    // Dados que identificam e descrevem a periodicidade.
     private Integer id;
     private String designacao;
     private String descricao;
     private Integer numeroDias;
 
-    // === Construtores ===
-    // Cria uma periodicidade vazia para preencher mais tarde.
+    // -- Construtores --
+
+    // Cria uma periodicidade sem valores definidos.
     public Periodicidade() {
     }
 
-    // Cria uma periodicidade com todos os dados e valida cada valor.
+    // Cria uma periodicidade com todos os dados.
     public Periodicidade(Integer id, String designacao, String descricao, Integer numeroDias) {
         setId(id);
         setDesignacao(designacao);
@@ -25,26 +30,35 @@ public class Periodicidade {
         setNumeroDias(numeroDias);
     }
 
-    // Cria uma periodicidade sem ID, que pode ser atribuído mais tarde.
+    // Cria uma periodicidade sem identificador.
     public Periodicidade(String designacao, String descricao, Integer numeroDias) {
         this(null, designacao, descricao, numeroDias);
     }
 
-    // === Getters e Setters ===
-    // Devolve ou guarda o ID da periodicidade.
+    // -- Getters e Setters --
+
+    // Devolve o identificador da periodicidade.
     public Integer getId() {
         return id;
     }
 
+    // Guarda o identificador, impedindo valores inválidos ou alterações.
     public void setId(Integer id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador da periodicidade deve ser positivo.");
+        }
+        if (this.id != null && id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador da periodicidade já foi atribuído e não pode ser alterado.");
+        }
         this.id = id;
     }
 
-    // Devolve ou guarda o nome, que não pode ficar vazio.
+    // Devolve a designação da periodicidade.
     public String getDesignacao() {
         return designacao;
     }
 
+    // Guarda uma designação válida.
     public void setDesignacao(String designacao) {
         if (designacao == null || designacao.trim().isEmpty()) {
             throw new IllegalArgumentException("A designação da periodicidade é obrigatória.");
@@ -52,11 +66,12 @@ public class Periodicidade {
         this.designacao = designacao.trim();
     }
 
-    // Devolve ou guarda a descrição, que não pode ficar vazia.
+    // Devolve a descrição da periodicidade.
     public String getDescricao() {
         return descricao;
     }
 
+    // Guarda uma descrição válida.
     public void setDescricao(String descricao) {
         if (descricao == null || descricao.trim().isEmpty()) {
             throw new IllegalArgumentException("A descrição da periodicidade é obrigatória.");
@@ -64,11 +79,12 @@ public class Periodicidade {
         this.descricao = descricao.trim();
     }
 
-    // Devolve ou guarda quantos dias passam entre repetições.
+    // Devolve o número de dias do intervalo.
     public Integer getNumeroDias() {
         return numeroDias;
     }
 
+    // Guarda um número de dias maior que zero.
     public void setNumeroDias(Integer numeroDias) {
         if (numeroDias == null || numeroDias <= 0) {
             throw new IllegalArgumentException("O número de dias de intervalo deve ser estritamente superior a zero.");
@@ -76,28 +92,26 @@ public class Periodicidade {
         this.numeroDias = numeroDias;
     }
 
-    // === Métodos ===
-    // Compara duas periodicidades pelo ID ou pelo nome.
+    // -- Métodos Auxiliares --
+
+    // Verifica se duas periodicidades têm o mesmo identificador.
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        Periodicidade that = (Periodicidade) o;
-
-        if (id != null && that.id != null) {
-            return Objects.equals(id, that.id);
+        if (this == o) {
+            return true;
         }
-
-        return designacao != null && designacao.equalsIgnoreCase(that.designacao);
+        return o instanceof Periodicidade outra
+                && id != null
+                && id.equals(outra.id);
     }
 
-    // Cria um valor usado para organizar e encontrar esta periodicidade.
+    // Devolve o código usado para organizar a periodicidade em listas.
     @Override
     public int hashCode() {
-        return Objects.hash(id, designacao != null ? designacao.toLowerCase() : null);
+        return Periodicidade.class.hashCode();
     }
 
-    // Junta os dados principais da periodicidade numa linha de texto.
+    // Devolve um texto simples com os dados principais da periodicidade.
     @Override
     public String toString() {
         return "Periodicidade{" +

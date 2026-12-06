@@ -3,13 +3,16 @@ package com.gestaofinanceira.model.movimentos;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Objects;
 
-// Representa um ganho ou uma despesa registada.
+/**
+ * Entidade central transacional representando um ganho ou despesa real.
+ * Mapeamento da tabela SQL: movimento
+ */
 public class Movimento {
 
-    // === Atributos ===
-    // Guardam os dados do movimento, como o valor, as datas e as pessoas ou categorias relacionadas.
+    // -- Atributos --
+
+    // Dados que identificam e descrevem o movimento.
     private Integer id;
     private Utilizador utilizador;
     private Agregado agregado;
@@ -26,16 +29,20 @@ public class Movimento {
     private Boolean visivel = true;
     private Boolean ativo = true;
 
-    // === Construtores ===
-    // Cria um movimento vazio e define a data e os estados padrão.
+    // -- Construtores --
+
+    // Cria um movimento vazio com a data atual e opções ativadas.
     public Movimento() {
         this.dataRegisto = LocalDateTime.now();
         this.visivel = true;
         this.ativo = true;
     }
 
-    // Cria um movimento com todos os dados indicados.
-    public Movimento(Integer id, Utilizador utilizador, Agregado agregado, Rubrica rubrica, Fornecedor fornecedor, DespesaRecorrente despesaRecorrente, FechoMensal fechoMensal, BigDecimal valor, LocalDate dataDocumento, LocalDateTime dataRegisto, String descricao, String nomeComercial, Boolean necessario, Boolean visivel, Boolean ativo) {
+    // Cria um movimento com todos os dados.
+    public Movimento(Integer id, Utilizador utilizador, Agregado agregado, Rubrica rubrica, Fornecedor fornecedor,
+            DespesaRecorrente despesaRecorrente, FechoMensal fechoMensal, BigDecimal valor,
+            LocalDate dataDocumento, LocalDateTime dataRegisto, String descricao, String nomeComercial,
+            Boolean necessario, Boolean visivel, Boolean ativo) {
         setId(id);
         setUtilizador(utilizador);
         setAgregado(agregado);
@@ -45,35 +52,45 @@ public class Movimento {
         setFechoMensal(fechoMensal);
         setValor(valor);
         setDataDocumento(dataDocumento);
-        setDataRegisto(dataRegisto != null ? dataRegisto : LocalDateTime.now());
+        setDataRegisto(dataRegisto);
         setDescricao(descricao);
         setNomeComercial(nomeComercial);
         setNecessario(necessario);
-        setVisivel(visivel != null ? visivel : true);
-        setAtivo(ativo != null ? ativo : true);
+        setVisivel(visivel);
+        setAtivo(ativo);
     }
 
-    // Cria um movimento manual novo, sem ID nem dados opcionais.
-    public Movimento(Utilizador utilizador, Agregado agregado, Rubrica rubrica, BigDecimal valor, LocalDate dataDocumento, String descricao, Boolean necessario) {
-        this(null, utilizador, agregado, rubrica, null, null, null,
-             valor, dataDocumento, LocalDateTime.now(), descricao, null, necessario, true, true);
+    // Cria um movimento simples sem dados opcionais.
+    public Movimento(Utilizador utilizador, Agregado agregado, Rubrica rubrica, BigDecimal valor,
+            LocalDate dataDocumento, String descricao, Boolean necessario) {
+        this(null, utilizador, agregado, rubrica, null, null, null, valor, dataDocumento, LocalDateTime.now(),
+                descricao, null, necessario, true, true);
     }
 
-    // === Getters e Setters ===
-    // Devolve ou guarda o ID do movimento.
+    // -- Getters e Setters --
+
+    // Devolve o identificador do movimento.
     public Integer getId() {
         return id;
     }
 
+    // Guarda o identificador, impedindo valores inválidos ou alterações.
     public void setId(Integer id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador do movimento deve ser positivo.");
+        }
+        if (this.id != null && id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador do movimento já foi atribuído e não pode ser alterado.");
+        }
         this.id = id;
     }
 
-    // Devolve ou guarda o utilizador que registou o movimento.
+    // Devolve o utilizador que criou o movimento.
     public Utilizador getUtilizador() {
         return utilizador;
     }
 
+    // Guarda o utilizador que criou o movimento.
     public void setUtilizador(Utilizador utilizador) {
         if (utilizador == null) {
             throw new IllegalArgumentException("O utilizador autor do movimento é obrigatório.");
@@ -81,11 +98,12 @@ public class Movimento {
         this.utilizador = utilizador;
     }
 
-    // Devolve ou guarda o agregado a que o movimento pertence.
+    // Devolve o agregado associado ao movimento.
     public Agregado getAgregado() {
         return agregado;
     }
 
+    // Guarda o agregado associado ao movimento.
     public void setAgregado(Agregado agregado) {
         if (agregado == null) {
             throw new IllegalArgumentException("O agregado associado ao movimento é obrigatório.");
@@ -93,11 +111,12 @@ public class Movimento {
         this.agregado = agregado;
     }
 
-    // Devolve ou guarda a rubrica usada para classificar o movimento.
+    // Devolve a rubrica do movimento.
     public Rubrica getRubrica() {
         return rubrica;
     }
 
+    // Guarda a rubrica do movimento.
     public void setRubrica(Rubrica rubrica) {
         if (rubrica == null) {
             throw new IllegalArgumentException("A rubrica do movimento é obrigatória.");
@@ -105,38 +124,42 @@ public class Movimento {
         this.rubrica = rubrica;
     }
 
-    // Devolve ou guarda o fornecedor, se existir.
+    // Devolve o fornecedor do movimento.
     public Fornecedor getFornecedor() {
         return fornecedor;
     }
 
+    // Guarda o fornecedor do movimento.
     public void setFornecedor(Fornecedor fornecedor) {
         this.fornecedor = fornecedor;
     }
 
-    // Devolve ou guarda a despesa recorrente relacionada, se existir.
+    // Devolve a despesa recorrente associada.
     public DespesaRecorrente getDespesaRecorrente() {
         return despesaRecorrente;
     }
 
+    // Guarda a despesa recorrente associada.
     public void setDespesaRecorrente(DespesaRecorrente despesaRecorrente) {
         this.despesaRecorrente = despesaRecorrente;
     }
 
-    // Devolve ou guarda o fecho mensal relacionado, se existir.
+    // Devolve o fecho mensal associado.
     public FechoMensal getFechoMensal() {
         return fechoMensal;
     }
 
+    // Guarda o fecho mensal associado.
     public void setFechoMensal(FechoMensal fechoMensal) {
         this.fechoMensal = fechoMensal;
     }
 
-    // Devolve ou guarda o valor do movimento, que tem de ser maior que zero.
+    // Devolve o valor do movimento.
     public BigDecimal getValor() {
         return valor;
     }
 
+    // Guarda um valor positivo para o movimento.
     public void setValor(BigDecimal valor) {
         if (valor == null) {
             throw new IllegalArgumentException("O montante do movimento não pode ser nulo.");
@@ -147,11 +170,12 @@ public class Movimento {
         this.valor = valor;
     }
 
-    // Devolve ou guarda a data a que o movimento diz respeito.
+    // Devolve a data do documento.
     public LocalDate getDataDocumento() {
         return dataDocumento;
     }
 
+    // Guarda a data do documento.
     public void setDataDocumento(LocalDate dataDocumento) {
         if (dataDocumento == null) {
             throw new IllegalArgumentException("A data do documento (ótica económica) é obrigatória.");
@@ -159,20 +183,22 @@ public class Movimento {
         this.dataDocumento = dataDocumento;
     }
 
-    // Devolve ou guarda a data e a hora em que o movimento foi registado.
+    // Devolve a data de registo.
     public LocalDateTime getDataRegisto() {
         return dataRegisto;
     }
 
+    // Guarda a data de registo ou usa a data atual.
     public void setDataRegisto(LocalDateTime dataRegisto) {
-        this.dataRegisto = (dataRegisto != null) ? dataRegisto : LocalDateTime.now();
+        this.dataRegisto = dataRegisto != null ? dataRegisto : LocalDateTime.now();
     }
 
-    // Devolve ou guarda a descrição, que não pode ficar vazia.
+    // Devolve a descrição do movimento.
     public String getDescricao() {
         return descricao;
     }
 
+    // Guarda uma descrição válida.
     public void setDescricao(String descricao) {
         if (descricao == null || descricao.trim().isEmpty()) {
             throw new IllegalArgumentException("A descrição do movimento é obrigatória.");
@@ -180,26 +206,27 @@ public class Movimento {
         this.descricao = descricao.trim();
     }
 
-    // Devolve ou guarda o nome comercial, se tiver sido indicado.
+    // Devolve o nome comercial do movimento.
     public String getNomeComercial() {
         return nomeComercial;
     }
 
+    // Guarda o nome comercial ou deixa-o vazio.
     public void setNomeComercial(String nomeComercial) {
-        this.nomeComercial = (nomeComercial != null && !nomeComercial.trim().isEmpty())
-                ? nomeComercial.trim()
-                : null;
+        this.nomeComercial = (nomeComercial != null && !nomeComercial.trim().isEmpty()) ? nomeComercial.trim() : null;
     }
 
-    // Devolve ou guarda se o movimento é necessário.
+    // Devolve a indicação de movimento necessário.
     public Boolean isNecessario() {
         return necessario;
     }
 
+    // Devolve a indicação de movimento necessário.
     public Boolean getNecessario() {
         return necessario;
     }
 
+    // Guarda a indicação de movimento necessário.
     public void setNecessario(Boolean necessario) {
         if (necessario == null) {
             throw new IllegalArgumentException("A indicação se o movimento é necessário ou supérfluo é obrigatória.");
@@ -207,49 +234,56 @@ public class Movimento {
         this.necessario = necessario;
     }
 
-    // Devolve ou guarda se o movimento deve aparecer.
+    // Devolve a indicação de movimento visível.
     public Boolean isVisivel() {
         return visivel;
     }
 
+    // Devolve a indicação de movimento visível.
     public Boolean getVisivel() {
         return visivel;
     }
 
+    // Guarda a indicação de visibilidade.
     public void setVisivel(Boolean visivel) {
-        this.visivel = (visivel != null) ? visivel : true;
+        this.visivel = visivel != null ? visivel : true;
     }
 
-    // Devolve ou guarda se o movimento está ativo.
+    // Devolve a indicação de movimento ativo.
     public Boolean isAtivo() {
         return ativo;
     }
 
+    // Devolve a indicação de movimento ativo.
     public Boolean getAtivo() {
         return ativo;
     }
 
+    // Guarda a indicação de atividade.
     public void setAtivo(Boolean ativo) {
-        this.ativo = (ativo != null) ? ativo : true;
+        this.ativo = ativo != null ? ativo : true;
     }
 
-    // === Métodos ===
-    // Compara dois movimentos através do seu ID.
+    // -- Métodos Auxiliares --
+
+    // Verifica se dois movimentos têm o mesmo identificador.
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        Movimento movimento = (Movimento) o;
-        return Objects.equals(id, movimento.id);
+        if (this == o) {
+            return true;
+        }
+        return o instanceof Movimento outro
+                && id != null
+                && id.equals(outro.id);
     }
 
-    // Cria um valor usado para organizar e encontrar este movimento.
+    // Devolve o código usado para organizar o movimento em listas.
     @Override
     public int hashCode() {
-        return Objects.hash(id);
+        return Movimento.class.hashCode();
     }
 
-    // Junta alguns dos dados do movimento numa linha de texto.
+    // Devolve um texto simples com os dados principais do movimento.
     @Override
     public String toString() {
         return "Movimento{" +

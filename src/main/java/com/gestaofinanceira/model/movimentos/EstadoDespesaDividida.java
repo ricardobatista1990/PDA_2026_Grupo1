@@ -2,49 +2,61 @@ package com.gestaofinanceira.model.movimentos;
 
 import java.util.Objects;
 
-// Guarda um estado possível para uma parte de uma despesa dividida.
+/**
+ * Representa o estado de resposta de um membro a uma despesa dividida.
+ * Mapeamento da tabela SQL: estado_despesa_dividida
+ */
 public class EstadoDespesaDividida {
 
-    // === Atributos ===
-    // Guardam o ID, o nome e a descrição do estado.
+    // -- Atributos --
+
+    // Dados que identificam e descrevem o estado.
     private Integer id;
     private String designacao;
     private String descricao;
 
-    // === Construtores ===
-    // Cria um estado vazio para preencher mais tarde.
+    // -- Construtores --
+
+    // Cria um estado sem valores definidos.
     public EstadoDespesaDividida() {
     }
 
-    // Cria um estado com todos os dados indicados.
+    // Cria um estado com todos os dados.
     public EstadoDespesaDividida(Integer id, String designacao, String descricao) {
         setId(id);
         setDesignacao(designacao);
         setDescricao(descricao);
     }
 
-    // Cria um estado sem ID, que pode ser atribuído mais tarde.
+    // Cria um estado sem identificador.
     public EstadoDespesaDividida(String designacao, String descricao) {
         this(null, designacao, descricao);
     }
 
-    // === Getters e Setters ===
-    // Devolve o ID deste estado.
+    // -- Getters e Setters --
+
+    // Devolve o identificador do estado.
     public Integer getId() {
         return id;
     }
 
-    // Guarda o ID deste estado.
+    // Guarda o identificador, impedindo valores inválidos ou alterações.
     public void setId(Integer id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador do estado deve ser positivo.");
+        }
+        if (this.id != null && id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador do estado já foi atribuído e não pode ser alterado.");
+        }
         this.id = id;
     }
 
-    // Devolve o nome do estado.
+    // Devolve a designação do estado.
     public String getDesignacao() {
         return designacao;
     }
 
-    // Guarda o nome e impede que fique vazio.
+    // Guarda a designação depois de remover espaços em excesso.
     public void setDesignacao(String designacao) {
         if (designacao == null || designacao.trim().isEmpty()) {
             throw new IllegalArgumentException("A designação do estado é obrigatória.");
@@ -57,7 +69,7 @@ public class EstadoDespesaDividida {
         return descricao;
     }
 
-    // Guarda a descrição e impede que fique vazia.
+    // Guarda a descrição depois de remover espaços em excesso.
     public void setDescricao(String descricao) {
         if (descricao == null || descricao.trim().isEmpty()) {
             throw new IllegalArgumentException("A descrição do estado é obrigatória.");
@@ -65,28 +77,27 @@ public class EstadoDespesaDividida {
         this.descricao = descricao.trim();
     }
 
-    // === Métodos ===
-    // Compara dois estados pelo ID ou, se não tiverem ID, pelo nome.
+    // -- Métodos Auxiliares --
+
+    // Verifica se dois estados têm a mesma designação.
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        EstadoDespesaDividida that = (EstadoDespesaDividida) o;
-
-        if (id != null && that.id != null) {
-            return Objects.equals(id, that.id);
+        if (this == o) {
+            return true;
         }
-
-        return designacao != null && designacao.equalsIgnoreCase(that.designacao);
+        if (!(o instanceof EstadoDespesaDividida outro)) {
+            return false;
+        }
+        return designacao != null && designacao.equalsIgnoreCase(outro.designacao);
     }
 
-    // Cria um valor usado para organizar e encontrar este estado.
+    // Devolve o código usado para organizar o estado em listas.
     @Override
     public int hashCode() {
-        return Objects.hash(id, designacao != null ? designacao.toLowerCase() : null);
+        return Objects.hash(designacao != null ? designacao.trim().toLowerCase() : null);
     }
 
-    // Junta os dados do estado numa linha de texto.
+    // Devolve um texto simples com os dados do estado.
     @Override
     public String toString() {
         return "EstadoDespesaDividida{" +

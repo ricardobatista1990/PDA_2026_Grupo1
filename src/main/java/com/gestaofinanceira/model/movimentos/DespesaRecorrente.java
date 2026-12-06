@@ -1,55 +1,66 @@
 package com.gestaofinanceira.model.movimentos;
 
 import java.time.LocalDate;
-import java.util.Objects;
 
-// Representa uma despesa que se repete durante um período.
+/**
+ * Configuração de uma despesa periódica que origina séries de movimentos.
+ * Mapeamento da tabela SQL: despesa_recorrente
+ */
 public class DespesaRecorrente {
 
-    // === Atributos ===
-    // Guardam o ID, a frequência, as datas e se a despesa está ativa.
+    // -- Atributos --
+
+    // Dados que identificam e configuram a despesa recorrente.
     private Integer id;
     private Periodicidade periodicidade;
     private LocalDate dataInicio;
     private LocalDate dataFim;
     private Boolean ativa = true;
 
-    // === Construtores ===
-    // Cria uma despesa recorrente vazia para preencher mais tarde.
+    // -- Construtores --
+
+    // Cria uma despesa recorrente sem valores definidos.
     public DespesaRecorrente() {
     }
 
-    // Cria uma despesa recorrente com os dados indicados.
-    public DespesaRecorrente(Integer id, Periodicidade periodicidade, LocalDate dataInicio,
-                             LocalDate dataFim, Boolean ativa) {
+    // Cria uma despesa recorrente com todos os dados.
+    public DespesaRecorrente(Integer id, Periodicidade periodicidade, LocalDate dataInicio, LocalDate dataFim,
+            Boolean ativa) {
         setId(id);
         setPeriodicidade(periodicidade);
         setDatas(dataInicio, dataFim);
-        setAtiva(ativa != null ? ativa : true);
+        setAtiva(ativa);
     }
 
-    // Cria uma nova despesa sem ID, que pode ser definido mais tarde.
+    // Cria uma despesa recorrente sem identificador e ativa por defeito.
     public DespesaRecorrente(Periodicidade periodicidade, LocalDate dataInicio, LocalDate dataFim) {
         this(null, periodicidade, dataInicio, dataFim, true);
     }
 
-    // === Getters e Setters ===
-    // Devolve o ID desta despesa.
+    // -- Getters e Setters --
+
+    // Devolve o identificador da despesa recorrente.
     public Integer getId() {
         return id;
     }
 
-    // Guarda o ID desta despesa.
+    // Guarda o identificador, impedindo valores inválidos ou alterações.
     public void setId(Integer id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador da despesa recorrente deve ser positivo.");
+        }
+        if (this.id != null && id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador da despesa recorrente já foi atribuído e não pode ser alterado.");
+        }
         this.id = id;
     }
 
-    // Devolve a frequência com que a despesa se repete.
+    // Devolve a periodicidade da despesa.
     public Periodicidade getPeriodicidade() {
         return periodicidade;
     }
 
-    // Guarda a frequência e impede que fique por preencher.
+    // Guarda a periodicidade da despesa.
     public void setPeriodicidade(Periodicidade periodicidade) {
         if (periodicidade == null) {
             throw new IllegalArgumentException("A periodicidade da despesa recorrente é obrigatória.");
@@ -57,17 +68,17 @@ public class DespesaRecorrente {
         this.periodicidade = periodicidade;
     }
 
-    // Devolve a data em que a despesa começa.
+    // Devolve a data em que a recorrência começa.
     public LocalDate getDataInicio() {
         return dataInicio;
     }
 
-    // Devolve a data em que a despesa termina.
+    // Devolve a data em que a recorrência termina.
     public LocalDate getDataFim() {
         return dataFim;
     }
 
-    // Define as duas datas e verifica se são válidas.
+    // Guarda as duas datas depois de confirmar que são válidas.
     public void setDatas(LocalDate dataInicio, LocalDate dataFim) {
         if (dataInicio == null) {
             throw new IllegalArgumentException("A data de início da recorrência é obrigatória.");
@@ -82,48 +93,51 @@ public class DespesaRecorrente {
         this.dataFim = dataFim;
     }
 
-    // Atualiza a data de início sem deixar as datas fora de ordem.
+    // Guarda uma nova data de início.
     public void setDataInicio(LocalDate dataInicio) {
         setDatas(dataInicio, this.dataFim != null ? this.dataFim : dataInicio);
     }
 
-    // Atualiza a data de fim sem deixar as datas fora de ordem.
+    // Guarda uma nova data de fim.
     public void setDataFim(LocalDate dataFim) {
         setDatas(this.dataInicio != null ? this.dataInicio : dataFim, dataFim);
     }
 
-    // Diz se esta despesa está ativa.
+    // Devolve o estado da despesa recorrente.
     public Boolean isAtiva() {
         return ativa;
     }
 
-    // Devolve o estado atual desta despesa.
+    // Devolve o estado da despesa recorrente.
     public Boolean getAtiva() {
         return ativa;
     }
 
-    // Define se a despesa está ativa; se não for indicado, fica ativa.
+    // Guarda o estado da despesa, usando ativa quando não é indicado.
     public void setAtiva(Boolean ativa) {
-        this.ativa = (ativa != null) ? ativa : true;
+        this.ativa = ativa != null ? ativa : true;
     }
 
-    // === Métodos ===
-    // Verifica se duas despesas recorrentes são a mesma, comparando os IDs.
+    // -- Métodos Auxiliares --
+
+    // Verifica se duas despesas recorrentes têm o mesmo identificador.
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        DespesaRecorrente that = (DespesaRecorrente) o;
-        return Objects.equals(id, that.id);
+        if (this == o) {
+            return true;
+        }
+        return o instanceof DespesaRecorrente outra
+                && id != null
+                && id.equals(outra.id);
     }
 
-    // Cria um valor usado para organizar e encontrar esta despesa.
+    // Devolve o código usado para organizar a despesa em listas.
     @Override
     public int hashCode() {
-        return Objects.hash(id);
+        return DespesaRecorrente.class.hashCode();
     }
 
-    // Junta os dados principais da despesa numa linha de texto.
+    // Devolve um texto simples com os dados principais da despesa.
     @Override
     public String toString() {
         return "DespesaRecorrente{" +
