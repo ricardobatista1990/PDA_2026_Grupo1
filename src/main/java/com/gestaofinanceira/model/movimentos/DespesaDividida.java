@@ -1,5 +1,7 @@
 package com.gestaofinanceira.model.movimentos;
 
+import com.gestaofinanceira.model.utilizador.Utilizador;
+
 import java.math.BigDecimal;
 
 /**
@@ -56,7 +58,7 @@ public class DespesaDividida {
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador da despesa dividida deve ser positivo.");
         }
-        if (this.id != null && id != null && !this.id.equals(id)) {
+        if (this.id != null && !this.id.equals(id)) {
             throw new IllegalStateException("O identificador da despesa dividida já foi atribuído e não pode ser alterado.");
         }
         this.id = id;

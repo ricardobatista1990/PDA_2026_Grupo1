@@ -45,7 +45,7 @@ public class EstadoDespesaDividida {
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador do estado deve ser positivo.");
         }
-        if (this.id != null && id != null && !this.id.equals(id)) {
+        if (this.id != null && !this.id.equals(id)) {
             throw new IllegalStateException("O identificador do estado já foi atribuído e não pode ser alterado.");
         }
         this.id = id;

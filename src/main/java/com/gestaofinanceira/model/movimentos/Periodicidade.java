@@ -47,7 +47,7 @@ public class Periodicidade {
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador da periodicidade deve ser positivo.");
         }
-        if (this.id != null && id != null && !this.id.equals(id)) {
+        if (this.id != null && !this.id.equals(id)) {
             throw new IllegalStateException("O identificador da periodicidade já foi atribuído e não pode ser alterado.");
         }
         this.id = id;

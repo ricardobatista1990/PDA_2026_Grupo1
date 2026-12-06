@@ -1,5 +1,11 @@
 package com.gestaofinanceira.model.movimentos;
 
+import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.fechomensal.FechoMensal;
+import com.gestaofinanceira.model.fornecedor.Fornecedor;
+import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -79,7 +85,7 @@ public class Movimento {
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador do movimento deve ser positivo.");
         }
-        if (this.id != null && id != null && !this.id.equals(id)) {
+        if (this.id != null && !this.id.equals(id)) {
             throw new IllegalStateException("O identificador do movimento já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
