@@ -1,4 +1,4 @@
-package com.gestaofinanceira.model.fechoMensal;
+package com.gestaofinanceira.model.fechomensal;
 
 import com.gestaofinanceira.model.agregado.Agregado;
 
@@ -57,6 +57,12 @@ public class FechoMensal implements Serializable {
     }
 
     public void setId(Integer id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador deve ser positivo.");
+        }
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído.");
+        }
         this.id = id;
     }
 

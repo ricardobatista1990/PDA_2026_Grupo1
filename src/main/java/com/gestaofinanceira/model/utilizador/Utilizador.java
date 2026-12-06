@@ -45,7 +45,9 @@ public class Utilizador {
     //Construtor completo
     public Utilizador(Integer id, TipoUtilizador tipoUtilizador, String nome, String email, String nif, String palavraPasse, LocalDateTime dataRegisto, LocalDateTime ultimoLogin, 
                     int tentativasFalhadas, boolean bloqueado, LocalDateTime dataBloqueio, boolean ativo){
-                        setId(id);
+                        if (id != null){
+                            setId(id);
+                        }
                         setTipoUtilizador(tipoUtilizador);
                         setNome(nome);
                         setEmail(email);
@@ -64,7 +66,10 @@ public class Utilizador {
     }
 
     public void setId(Integer id){
-        if (id != null && id <= 0){
+        if (this.id != null){
+            throw new IllegalStateException("O id do utilizador já foi atribuído e não pode ser alterado.");
+        }
+        if (id == null || id <= 0){
             throw new IllegalArgumentException("O id do utilizador deve ser um número positivo.");
         }
         this.id = id;
