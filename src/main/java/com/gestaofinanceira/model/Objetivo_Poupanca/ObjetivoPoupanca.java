@@ -1,4 +1,5 @@
 package com.gestaofinanceira.model.Objetivo_Poupanca;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
