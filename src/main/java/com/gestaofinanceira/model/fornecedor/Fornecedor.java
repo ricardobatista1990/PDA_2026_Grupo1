@@ -1,6 +1,5 @@
 package com.gestaofinanceira.model.fornecedor;
 
-import java.util.Objects;
 import com.gestaofinanceira.model.integracao.Validavel;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
@@ -47,7 +46,7 @@ public class Fornecedor implements Validavel, Cloneable {
     /** Fornecedor lido da BD (SELECT). */
     public Fornecedor(Integer id, String nif, String denominacao, String cae, boolean validado,
                       Integer validadoPorId, boolean ativo) {
-        this.id = id;
+        setId(id);
         setNif(nif);
         setDenominacao(denominacao);
         setCae(cae);
@@ -61,6 +60,9 @@ public class Fornecedor implements Validavel, Cloneable {
     }
 
     public void setId(Integer id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador deve ser positivo.");
+        }
         this.id = id;
     }
 
@@ -221,7 +223,12 @@ public class Fornecedor implements Validavel, Cloneable {
         }
     }
 
-    /** Dois fornecedores são iguais se tiverem o mesmo NIF (UNIQUE na BD). */
+    /**
+     * Dois fornecedores são iguais se forem o mesmo objeto ou se tiverem o mesmo id.
+     * Só usa o id (nunca atributos editáveis como o NIF): sem id, dois objetos são sempre
+     * diferentes. Detetar um NIF repetido antes de guardar é papel do service/repository
+     * (o SQL tem UNIQUE em nif).
+     */
     @Override
     public boolean equals(Object obj) {
         if (this == obj) {
@@ -231,12 +238,18 @@ public class Fornecedor implements Validavel, Cloneable {
             return false;
         }
         Fornecedor outro = (Fornecedor) obj;
-        return Objects.equals(nif, outro.nif);
+        return id != null && id.equals(outro.id);
     }
 
+    /**
+     * Constante de propósito: o id muda de null para um valor depois do INSERT e o NIF
+     * pode ser editado, por isso nenhum dos dois serve para o hashCode. Assim o código
+     * não muda ao longo da vida do objeto e um Fornecedor guardado num HashSet/HashMap
+     * continua a ser encontrado depois de ser persistido.
+     */
     @Override
     public int hashCode() {
-        return Objects.hash(nif);
+        return Fornecedor.class.hashCode();
     }
 
     @Override
