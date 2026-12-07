@@ -1,0 +1,109 @@
+package com.gestaofinanceira.model.movimentos;
+
+import java.util.Objects;
+
+/**
+ * Representa o estado de resposta de um membro a uma despesa dividida.
+ * Mapeamento da tabela SQL: estado_despesa_dividida
+ */
+public class EstadoDespesaDividida {
+
+    // -- Atributos --
+
+    // Dados que identificam e descrevem o estado.
+    private Integer id;
+    private String designacao;
+    private String descricao;
+
+    // -- Construtores --
+
+    // Cria um estado sem valores definidos.
+    public EstadoDespesaDividida() {
+    }
+
+    // Cria um estado com todos os dados.
+    public EstadoDespesaDividida(Integer id, String designacao, String descricao) {
+        setId(id);
+        setDesignacao(designacao);
+        setDescricao(descricao);
+    }
+
+    // Cria um estado sem identificador.
+    public EstadoDespesaDividida(String designacao, String descricao) {
+        this(null, designacao, descricao);
+    }
+
+    // -- Getters e Setters --
+
+    // Devolve o identificador do estado.
+    public Integer getId() {
+        return id;
+    }
+
+    // Guarda o identificador, impedindo valores inválidos ou alterações.
+    public void setId(Integer id) {
+        if (id != null && id <= 0) {
+            throw new IllegalArgumentException("O identificador do estado deve ser positivo.");
+        }
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador do estado já foi atribuído e não pode ser alterado.");
+        }
+        this.id = id;
+    }
+
+    // Devolve a designação do estado.
+    public String getDesignacao() {
+        return designacao;
+    }
+
+    // Guarda a designação depois de remover espaços em excesso.
+    public void setDesignacao(String designacao) {
+        if (designacao == null || designacao.trim().isEmpty()) {
+            throw new IllegalArgumentException("A designação do estado é obrigatória.");
+        }
+        this.designacao = designacao.trim();
+    }
+
+    // Devolve a descrição do estado.
+    public String getDescricao() {
+        return descricao;
+    }
+
+    // Guarda a descrição depois de remover espaços em excesso.
+    public void setDescricao(String descricao) {
+        if (descricao == null || descricao.trim().isEmpty()) {
+            throw new IllegalArgumentException("A descrição do estado é obrigatória.");
+        }
+        this.descricao = descricao.trim();
+    }
+
+    // -- Métodos Auxiliares --
+
+    // Verifica se dois estados têm a mesma designação.
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof EstadoDespesaDividida outro)) {
+            return false;
+        }
+        return designacao != null && designacao.equalsIgnoreCase(outro.designacao);
+    }
+
+    // Devolve o código usado para organizar o estado em listas.
+    @Override
+    public int hashCode() {
+        return Objects.hash(designacao != null ? designacao.trim().toLowerCase() : null);
+    }
+
+    // Devolve um texto simples com os dados do estado.
+    @Override
+    public String toString() {
+        return "EstadoDespesaDividida{" +
+                "id=" + id +
+                ", designacao='" + designacao + '\'' +
+                ", descricao='" + descricao + '\'' +
+                '}';
+    }
+}
