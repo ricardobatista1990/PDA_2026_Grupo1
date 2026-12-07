@@ -1,5 +1,7 @@
 package com.gestaofinanceira.model.fechomensal;
 
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.agregado.Agregado;
 
 import java.io.Serializable;
@@ -9,7 +11,7 @@ import java.time.LocalDateTime;
  * Representa o fecho mensal das contas de um agregado familiar.
  * Serve para controlar se um determinado mês está fechado (bloqueado) ou aberto para novos movimentos.
  */
-public class FechoMensal implements Serializable {
+public class FechoMensal implements Serializable, EntidadeIdentificavel {
 
     // === Atributos ===
 
@@ -17,7 +19,7 @@ public class FechoMensal implements Serializable {
     private static final long serialVersionUID = 1L;
 
     // Guarda os dados principais de cada fecho mensal (correspondem às colunas da base de dados).
-    private Integer id;
+    private Long id;
     private Agregado agregado;
     private Integer ano;
     private Integer mes;
@@ -41,7 +43,7 @@ public class FechoMensal implements Serializable {
     }
 
     // Construtor completo: recebe todos os dados e usa os métodos "set" para garantir que as regras de validação são aplicadas.
-    public FechoMensal(Integer id, Agregado agregado, Integer ano, Integer mes, LocalDateTime dataFecho, LocalDateTime dataReabertura) {
+    public FechoMensal(Long id, Agregado agregado, Integer ano, Integer mes, LocalDateTime dataFecho, LocalDateTime dataReabertura) {
         setId(id);
         setAgregado(agregado);
         setAno(ano);
@@ -52,11 +54,11 @@ public class FechoMensal implements Serializable {
     // === Getters e Setters ===
 
     // Devolve e altera o identificador único (ID) do registo.
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(Integer id) {
+    public void setId(Long id) {
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador deve ser positivo.");
         }
@@ -80,7 +82,7 @@ public class FechoMensal implements Serializable {
     }
 
     // Atalho seguro para obter o ID do agregado sem risco de dar erro caso o agregado ainda não exista.
-    public Integer getAgregadoId() {
+    public Long getAgregadoId() {
         return agregado != null ? agregado.getId() : null;
     }
 
@@ -181,7 +183,7 @@ public class FechoMensal implements Serializable {
     // Transforma os dados do objeto num texto legível para facilitar a leitura durante testes e depuração (debug).
     @Override
     public String toString() {
-        Integer agregadoId = (this.agregado != null) ? this.agregado.getId() : null;
+        Long agregadoId = (this.agregado != null) ? this.agregado.getId() : null;
         String agregadoNome = (this.agregado != null) ? this.agregado.getNome() : null;
 
         return "FechoMensal{" +

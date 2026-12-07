@@ -1,4 +1,8 @@
 package com.gestaofinanceira.model.Objetivo_Poupanca;
+
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 
 import java.math.BigDecimal;
@@ -18,7 +22,7 @@ import java.time.LocalDate;
  * O progresso NAO e guardado nem calculado aqui. O cartao indica que deve ser derivado
  * no service, por isso esta classe nao tem calcularProgresso() nem calcularValorMensal().
  */
-public class ObjetivoPoupanca {
+public class ObjetivoPoupanca implements EntidadeIdentificavel {
 
     private static final int DESCRICAO_MAX = 255; // VARCHAR(255) na base de dados
 
@@ -38,6 +42,7 @@ public class ObjetivoPoupanca {
     /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
     public ObjetivoPoupanca(Long id, OrcamentoAnual orcamentoAnual, String descricao,
                             BigDecimal valorAlvo, LocalDate prazo, boolean ativo) {
+        ValidacaoId.validar(id);
         setId(id);
         setOrcamentoAnual(orcamentoAnual);
         setDescricao(descricao);
@@ -51,8 +56,9 @@ public class ObjetivoPoupanca {
     public Long getId() { return id; }
 
     public void setId(Long id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador deve ser positivo.");
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

@@ -1,26 +1,30 @@
 package com.gestaofinanceira.model.convite;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Objects;
 
-public final class Convite {
+public final class Convite implements EntidadeIdentificavel {
     private static final String REGEX_EMAIL = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$";
 
     private Long id;
-    private final long agregadoId;
-    private final long tipoUtilizadorId;
+    private final Long agregadoId;
+    private final Long tipoUtilizadorId;
     private final String email;
     private final LocalDateTime dataEnvio;
     private LocalDateTime dataResposta;
     private EstadoConvite estado;
 
-    public Convite(long agregadoId, TipoUtilizador tipoUtilizador, EstadoConvite pendente, String email) {
+    public Convite(Long agregadoId, TipoUtilizador tipoUtilizador, EstadoConvite pendente, String email) {
         this(agregadoId, tipoUtilizador, pendente, email, LocalDateTime.now());
     }
 
-    public Convite(long agregadoId, TipoUtilizador tipoUtilizador, EstadoConvite pendente, String email,
+    public Convite(Long agregadoId, TipoUtilizador tipoUtilizador, EstadoConvite pendente, String email,
                    LocalDateTime dataEnvio) {
         this(null, agregadoId, tipoUtilizador, pendente, email, dataEnvio, null);
         if (!EstadoConvite.PENDENTE.equals(estado.getDesignacao()) || !estado.isAtivo()) {
@@ -28,12 +32,13 @@ public final class Convite {
         }
     }
 
-    public Convite(Long id, long agregadoId, TipoUtilizador tipoUtilizador, EstadoConvite estado, String email,
+    public Convite(Long id, Long agregadoId, TipoUtilizador tipoUtilizador, EstadoConvite estado, String email,
                    LocalDateTime dataEnvio, LocalDateTime dataResposta) {
+        ValidacaoId.validar(id);
         if (id != null) {
             setId(id);
         }
-        if (agregadoId <= 0) {
+        if (agregadoId == null || agregadoId <= 0) {
             throw new IllegalArgumentException("O identificador do agregado deve ser positivo.");
         }
         this.agregadoId = agregadoId;
@@ -45,7 +50,7 @@ public final class Convite {
         this.dataResposta = dataResposta;
     }
 
-    private static long validarTipoUtilizador(TipoUtilizador tipoUtilizador) {
+    private static Long validarTipoUtilizador(TipoUtilizador tipoUtilizador) {
         if (tipoUtilizador == null || tipoUtilizador.getId() == null || tipoUtilizador.getId() <= 0) {
             throw new IllegalArgumentException("Indica um tipo de utilizador registado no catálogo.");
         }
@@ -91,20 +96,18 @@ public final class Convite {
     }
 
     public void setId(Long id) {
-        if (id == null || id <= 0) {
-            throw new IllegalArgumentException("O identificador do convite deve ser positivo.");
-        }
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador do convite já foi atribuído.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }
 
-    public long getAgregadoId() {
+    public Long getAgregadoId() {
         return agregadoId;
     }
 
-    public long getTipoUtilizadorId() {
+    public Long getTipoUtilizadorId() {
         return tipoUtilizadorId;
     }
 

@@ -1,21 +1,26 @@
 package com.gestaofinanceira.model.convite;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.util.Set;
 
-public final class EstadoConvite {
+public final class EstadoConvite implements EntidadeIdentificavel {
     public static final String PENDENTE = "Pendente";
     public static final String ACEITE = "Aceite";
     public static final String RECUSADO = "Recusado";
     public static final String EXPIRADO = "Expirado";
     public static final String CANCELADO = "Cancelado";
 
-    private final long id;
+    private Long id;
     private final String designacao;
     private final String descricao;
     private boolean ativo;
 
-    public EstadoConvite(long id, String designacao, String descricao, boolean ativo) {
-        if (id <= 0) {
+    public EstadoConvite(Long id, String designacao, String descricao, boolean ativo) {
+        ValidacaoId.validar(id);
+        if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador do estado deve ser positivo.");
         }
         if (designacao == null || !Set.of(PENDENTE, ACEITE, RECUSADO, EXPIRADO, CANCELADO).contains(designacao)) {
@@ -30,7 +35,14 @@ public final class EstadoConvite {
         this.ativo = ativo;
     }
 
-    public long getId() { return id; }
+    public Long getId() { return id; }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
+        }
+        this.id = id;
+    }
     public String getDesignacao() { return designacao; }
     public String getDescricao() { return descricao; }
     public boolean isAtivo() { return ativo; }

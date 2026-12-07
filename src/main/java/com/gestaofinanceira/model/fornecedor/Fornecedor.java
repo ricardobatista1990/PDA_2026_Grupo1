@@ -1,5 +1,7 @@
 package com.gestaofinanceira.model.fornecedor;
 
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.integracao.Validavel;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
@@ -12,19 +14,19 @@ import com.gestaofinanceira.model.integracao.ValidacaoException;
  *  - validado pela API:     validado = true,  validadoPorId = null
  *  - validado manualmente:  validado = true,  validadoPorId = id do Administrador
  */
-public class Fornecedor implements Validavel, Cloneable {
+public class Fornecedor implements Validavel, Cloneable, EntidadeIdentificavel {
 
     // Tamanhos das colunas VARCHAR
     public static final int MAX_NIF = 20;
     public static final int MAX_DENOMINACAO = 255;
     public static final int MAX_CAE = 10;
 
-    private Integer id;              // null enquanto não foi guardado na BD
+    private Long id;              // null enquanto não foi guardado na BD
     private String nif;              // UNIQUE
     private String denominacao;
     private String cae;
     private boolean validado;
-    private Integer validadoPorId;   // FK utilizador (Administrador); null = não validado ou validado pela API
+    private Long validadoPorId;   // FK utilizador (Administrador); null = não validado ou validado pela API
     private boolean ativo;
 
     /** Formulário "Novo fornecedor" vazio (ativo e não validado, como na BD). */
@@ -44,8 +46,8 @@ public class Fornecedor implements Validavel, Cloneable {
     }
 
     /** Fornecedor lido da BD (SELECT). */
-    public Fornecedor(Integer id, String nif, String denominacao, String cae, boolean validado,
-                      Integer validadoPorId, boolean ativo) {
+    public Fornecedor(Long id, String nif, String denominacao, String cae, boolean validado,
+                      Long validadoPorId, boolean ativo) {
         setId(id);
         setNif(nif);
         setDenominacao(denominacao);
@@ -55,7 +57,7 @@ public class Fornecedor implements Validavel, Cloneable {
         this.ativo = ativo;
     }
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
@@ -64,7 +66,7 @@ public class Fornecedor implements Validavel, Cloneable {
      * atribuição o id não pode ser trocado nem apagado; repetir o mesmo valor é aceite.
      * Usar null num fornecedor que ainda não tem id não altera nada.
      */
-    public void setId(Integer id) {
+    public void setId(Long id) {
         if (id == null) {
             if (this.id != null) {
                 throw new IllegalStateException("O identificador já foi atribuído e não pode ser apagado.");
@@ -120,12 +122,12 @@ public class Fornecedor implements Validavel, Cloneable {
         this.validado = validado;
     }
 
-    public Integer getValidadoPorId() {
+    public Long getValidadoPorId() {
         return validadoPorId;
     }
 
     /** null = não validado ou validado pela API; se indicado, o id tem de ser positivo. */
-    public void setValidadoPorId(Integer validadoPorId) {
+    public void setValidadoPorId(Long validadoPorId) {
         if (validadoPorId != null && validadoPorId <= 0) {
             throw new IllegalArgumentException("O identificador do administrador deve ser positivo.");
         }
@@ -154,7 +156,7 @@ public class Fornecedor implements Validavel, Cloneable {
     }
 
     /** Um Administrador confirmou os dados à mão. */
-    public void validarManualmente(int administradorId) {
+    public void validarManualmente(Long administradorId) {
         if (administradorId <= 0) {
             throw new IllegalArgumentException("O identificador do administrador deve ser positivo.");
         }

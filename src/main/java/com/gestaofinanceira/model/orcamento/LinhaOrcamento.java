@@ -1,5 +1,9 @@
 package com.gestaofinanceira.model.orcamento;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.rubrica.Rubrica;
 
 import java.math.BigDecimal;
@@ -27,7 +31,7 @@ import java.util.Objects;
  *
  * @author Ricardo Batista
  */
-public final class LinhaOrcamento {
+public final class LinhaOrcamento implements EntidadeIdentificavel {
 
     public static final int CASAS_DECIMAIS = 2;
     public static final int MESES_POR_ANO = 12;
@@ -41,7 +45,7 @@ public final class LinhaOrcamento {
      */
     public static final RoundingMode ARREDONDAMENTO_MENSAL = RoundingMode.HALF_UP;
 
-    private Integer id;                           // null = ainda não gravada
+    private Long id;                           // null = ainda não gravada
     private final OrcamentoAnual orcamentoAnual;
     private final Rubrica rubrica;
     private BigDecimal valorPrevisto;             // valor ANUAL
@@ -70,8 +74,9 @@ public final class LinhaOrcamento {
      * Construtor completo (por exemplo, ao ler da base de dados).
      * Não verifica se o orçamento está fechado, para se poderem carregar linhas de anos já fechados.
      */
-    public LinhaOrcamento(Integer id, OrcamentoAnual orcamentoAnual, Rubrica rubrica,
+    public LinhaOrcamento(Long id, OrcamentoAnual orcamentoAnual, Rubrica rubrica,
                           BigDecimal valorPrevisto, BigDecimal percentagemRendimento) {
+        ValidacaoId.validar(id);
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador da linha deve ser positivo.");
         }
@@ -164,17 +169,15 @@ public final class LinhaOrcamento {
 
     // ---------------------------------------------------------------- getters / setters
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
     /** Atribuído uma única vez, quando o MySQL gera o AUTO_INCREMENT. */
-    public void setId(Integer id) {
-        if (id == null || id <= 0) {
-            throw new IllegalArgumentException("O identificador da linha deve ser positivo.");
-        }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador da linha já foi atribuído.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

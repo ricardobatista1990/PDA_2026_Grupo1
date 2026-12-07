@@ -1,5 +1,9 @@
 package com.gestaofinanceira.model.membro;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.convite.Convite;
@@ -10,13 +14,13 @@ import java.time.LocalDateTime;
 /**
  * Representa a participação (classe de associação) de um utilizador num agregado.
  */
-public class Membro {
+public class Membro implements EntidadeIdentificavel {
 
     // Limites compatíveis com DECIMAL(12,2) na base de dados
     public static final BigDecimal MAX_RENDIMENTO_MENSAL = new BigDecimal("9999999999.99");
     public static final int MAX_CASAS_DECIMAIS = 2;
 
-    private Integer id;
+    private Long id;
     private Utilizador utilizador;
     private Agregado agregado;
     private PapelAgregado papelAgregado;
@@ -67,9 +71,10 @@ public class Membro {
      * @param dataSaida          data e hora de saída do agregado (opcional, maior ou igual à entrada)
      * @throws IllegalArgumentException se algum argumento ou invariante for inválido
      */
-    public Membro(Integer id, Utilizador utilizador, Agregado agregado, PapelAgregado papelAgregado,
+    public Membro(Long id, Utilizador utilizador, Agregado agregado, PapelAgregado papelAgregado,
                   EstadoParticipacao estadoParticipacao, Convite convite, TipoTrabalhador tipoTrabalhador,
                   BigDecimal rendimentoMensal, LocalDateTime dataEntrada, LocalDateTime dataSaida) {
+        ValidacaoId.validar(id);
         setId(id);
         setUtilizador(utilizador);
         setAgregado(agregado);
@@ -87,7 +92,7 @@ public class Membro {
      *
      * @return identificador ou {@code null} se ainda não estiver persistido
      */
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
@@ -97,9 +102,10 @@ public class Membro {
      * @param id identificador positivo ou {@code null}
      * @throws IllegalArgumentException se {@code id} for menor ou igual a zero
      */
-    public void setId(Integer id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O id do membro deve ser um número positivo.");
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

@@ -1,5 +1,9 @@
 package com.gestaofinanceira.model.orcamento;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.agregado.Agregado;
 
 import java.time.LocalDateTime;
@@ -24,7 +28,7 @@ import java.util.Objects;
  *
  * @author Ricardo Batista
  */
-public final class OrcamentoAnual {
+public final class OrcamentoAnual implements EntidadeIdentificavel {
 
     public static final int ANO_MINIMO = 2000;
     public static final int ANO_MAXIMO = 2100;
@@ -32,7 +36,7 @@ public final class OrcamentoAnual {
     /** Estado derivado das datas; não existe coluna na base de dados. */
     public enum Estado { RASCUNHO, CONFIRMADO, FECHADO }
 
-    private Integer id;                     // null = ainda não gravado
+    private Long id;                     // null = ainda não gravado
     private final Agregado agregado;
     private final int ano;
     private LocalDateTime dataConfirmacao;  // null = por confirmar
@@ -48,8 +52,9 @@ public final class OrcamentoAnual {
     }
 
     /** Construtor completo (por exemplo, ao ler da base de dados). */
-    public OrcamentoAnual(Integer id, Agregado agregado, int ano,
+    public OrcamentoAnual(Long id, Agregado agregado, int ano,
                           LocalDateTime dataConfirmacao, LocalDateTime dataFecho, boolean ativo) {
+        ValidacaoId.validar(id);
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador do orçamento deve ser positivo.");
         }
@@ -141,17 +146,15 @@ public final class OrcamentoAnual {
 
     // ---------------------------------------------------------------- getters / setters
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
     /** Atribuído uma única vez, quando o MySQL gera o AUTO_INCREMENT. */
-    public void setId(Integer id) {
-        if (id == null || id <= 0) {
-            throw new IllegalArgumentException("O identificador do orçamento deve ser positivo.");
-        }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador do orçamento já foi atribuído.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

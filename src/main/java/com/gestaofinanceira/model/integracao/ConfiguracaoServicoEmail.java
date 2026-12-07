@@ -47,7 +47,7 @@ public class ConfiguracaoServicoEmail extends ConfiguracaoBase {
     }
 
     /** Configuração lida da BD (SELECT). */
-    public ConfiguracaoServicoEmail(Integer id, String servidor, int porta,
+    public ConfiguracaoServicoEmail(Long id, String servidor, int porta,
                                     MetodoAutenticacao metodoAutenticacao,
                                     MetodoEncriptacao metodoEncriptacao, String utilizador,
                                     String palavraPasse, boolean ativo) {

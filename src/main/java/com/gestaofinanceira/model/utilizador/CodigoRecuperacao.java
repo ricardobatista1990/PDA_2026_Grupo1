@@ -1,5 +1,9 @@
 package com.gestaofinanceira.model.utilizador;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.time.LocalDateTime;
 
 /**
@@ -10,11 +14,11 @@ import java.time.LocalDateTime;
  * nunca o código em texto simples. Depois de emitido ou carregado, os dados originais
  * do pedido ({@code utilizador}, {@code codigo} e {@code dataExpiracao}) são preservados.
  */
-public class CodigoRecuperacao {
+public class CodigoRecuperacao implements EntidadeIdentificavel {
 
     public static final int MAX_CODIGO = 255;
 
-    private Integer id;
+    private Long id;
     private Utilizador utilizador;
     private String codigo; // O servico de recuperacao calcula o hash antes; o modelo apenas recebe e guarda esse valor (nunca texto simples)
     private LocalDateTime dataExpiracao;
@@ -52,8 +56,9 @@ public class CodigoRecuperacao {
      * @param ativo         estado lógico do registo
      * @throws IllegalArgumentException se algum argumento violar os invariantes da entidade
      */
-    public CodigoRecuperacao(Integer id, Utilizador utilizador, String codigo,
+    public CodigoRecuperacao(Long id, Utilizador utilizador, String codigo,
                              LocalDateTime dataExpiracao, boolean usado, boolean ativo) {
+        ValidacaoId.validar(id);
         setId(id);
         setUtilizador(utilizador);
         setCodigo(codigo);
@@ -67,7 +72,7 @@ public class CodigoRecuperacao {
      *
      * @return id na base de dados ou {@code null} se ainda não persistido
      */
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
@@ -81,12 +86,10 @@ public class CodigoRecuperacao {
      * @throws IllegalArgumentException se {@code id} não for nulo e for menor ou igual a zero
      * @throws IllegalStateException    se o identificador já tiver sido atribuído anteriormente
      */
-    public void setId(Integer id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O id do código de recuperação deve ser um número positivo.");
-        }
-        if (this.id != null) {
-            throw new IllegalStateException("O id do código de recuperação já foi atribuído e não pode ser alterado.");
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }
@@ -105,7 +108,7 @@ public class CodigoRecuperacao {
      *
      * @return id do {@code Utilizador} ou {@code null}
      */
-    public Integer getUtilizadorId() {
+    public Long getUtilizadorId() {
         return utilizador != null ? utilizador.getId() : null;
     }
 

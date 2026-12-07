@@ -1,5 +1,7 @@
 package com.gestaofinanceira.model.notificacao;
 
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.util.Objects;
 import com.gestaofinanceira.model.integracao.Validavel;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
@@ -8,13 +10,13 @@ import com.gestaofinanceira.model.integracao.ValidacaoException;
  * Categoria de uma notificação (ex.: convite, recuperação de palavra-passe, alerta).
  * Tabela: tipo_notificacao.
  */
-public class TipoNotificacao implements Validavel, Cloneable {
+public class TipoNotificacao implements Validavel, Cloneable, EntidadeIdentificavel {
 
     // Tamanhos das colunas VARCHAR
     public static final int MAX_DESIGNACAO = 100;
     public static final int MAX_DESCRICAO = 255;
 
-    private Integer id;           // null enquanto não foi guardado na BD
+    private Long id;           // null enquanto não foi guardado na BD
     private String designacao;    // UNIQUE
     private String descricao;
     private boolean ativo;
@@ -33,18 +35,18 @@ public class TipoNotificacao implements Validavel, Cloneable {
     }
 
     /** Tipo lido da BD (SELECT). */
-    public TipoNotificacao(Integer id, String designacao, String descricao, boolean ativo) {
+    public TipoNotificacao(Long id, String designacao, String descricao, boolean ativo) {
         this.id = id;
         setDesignacao(designacao);
         setDescricao(descricao);
         this.ativo = ativo;
     }
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(Integer id) {
+    public void setId(Long id) {
         this.id = id;
     }
 

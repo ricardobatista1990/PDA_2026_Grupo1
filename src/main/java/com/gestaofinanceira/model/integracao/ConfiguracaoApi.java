@@ -36,7 +36,7 @@ public class ConfiguracaoApi extends ConfiguracaoBase {
     }
 
     /** Configuração lida da BD (SELECT). */
-    public ConfiguracaoApi(Integer id, String nome, String url, String chave, String segredo,
+    public ConfiguracaoApi(Long id, String nome, String url, String chave, String segredo,
                            int limitePedidos, boolean ativo) {
         super(id, ativo);
         setNome(nome);

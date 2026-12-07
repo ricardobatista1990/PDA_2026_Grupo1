@@ -1,14 +1,18 @@
 package com.gestaofinanceira.model.Ajuda_e_Suporte;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 /**
  * Categoria de ajuda (chatbot). Relacao reflexiva: uma categoria pode ter uma categoria-pai.
  * Tabela SQL: categoria_ajuda (id, nome, categoria_pai_id, ativo)
  */
-public class CategoriaAjuda {
+public class CategoriaAjuda implements EntidadeIdentificavel {
 
     private static final int NOME_MAX = 100; // VARCHAR(100) na base de dados
 
-    private Integer id;                  // null = ainda nao gravada; depois de atribuido, nao pode mudar
+    private Long id;                  // null = ainda nao gravada; depois de atribuido, nao pode mudar
     private String nome;
     private CategoriaAjuda categoriaPai; // null = categoria de topo
     private boolean ativo;
@@ -19,7 +23,8 @@ public class CategoriaAjuda {
     }
 
     /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
-    public CategoriaAjuda(Integer id, String nome, CategoriaAjuda categoriaPai, boolean ativo) {
+    public CategoriaAjuda(Long id, String nome, CategoriaAjuda categoriaPai, boolean ativo) {
+        ValidacaoId.validar(id);
         if (id != null) {
             validarId(id);
         }
@@ -31,17 +36,17 @@ public class CategoriaAjuda {
 
     // ---------- Getters e setters ----------
 
-    public Integer getId() { return id; }
+    public Long getId() { return id; }
 
     /**
      * Atribui o id depois de a categoria ser gravada. So pode ser feito uma vez.
      * Depois de atribuido, o id nao pode ser alterado.
      */
-    public void setId(Integer id) {
-        if (this.id != null) {
-            throw new IllegalStateException("O id ja foi atribuido e nao pode ser alterado.");
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
-        validarId(id);
         this.id = id;
     }
 
@@ -88,7 +93,7 @@ public class CategoriaAjuda {
 
     // ---------- Validacao do id (privado) ----------
 
-    private static void validarId(Integer id) {
+    private static void validarId(Long id) {
         if (id == null || id <= 0) {
             throw new IllegalArgumentException("O id tem de ser um numero positivo.");
         }
