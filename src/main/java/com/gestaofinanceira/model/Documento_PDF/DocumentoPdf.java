@@ -1,6 +1,6 @@
 package com.gestaofinanceira.model.Documento_PDF;
 
-import com.gestaofinanceira.model.movimento.Movimento;
+import com.gestaofinanceira.model.movimentos.Movimento;
 import java.util.Objects;
 
 /**
