@@ -1,4 +1,4 @@
-package com.gestaofinanceira.model.proposta_orcamento;
+package com.gestaofinanceira.model.propostaorcamento;
 
 /**
  * Estado da proposta de orçamento para um membro (PK2, cartão D09).

@@ -1,4 +1,4 @@
-package com.gestaofinanceira.model.proposta_orcamento;
+package com.gestaofinanceira.model.propostaorcamento;
 
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
@@ -12,16 +12,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.CASAS_DECIMAIS;
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.CEM;
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.contem;
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.exigirLinhasDoOrcamento;
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.exigirRubricaDeGastoAtiva;
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.isGasto;
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.mesmoAgregado;
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.paraDuasCasas;
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.procurarLinha;
-import static com.gestaofinanceira.model.proposta_orcamento.RegrasProposta.validarPercentagem;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.CASAS_DECIMAIS;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.CEM;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.contem;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.exigirLinhasDoOrcamento;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.exigirRubricaDeGastoAtiva;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.isGasto;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.mesmoAgregado;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.paraDuasCasas;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.procurarLinha;
+import static com.gestaofinanceira.model.propostaorcamento.RegrasProposta.validarPercentagem;
 
 /**
  * Gerar a proposta de orçamento anual (PK2, cartão D09, UC12), de três formas:
@@ -150,6 +150,7 @@ public final class PropostaOrcamento {
         }
 
         // 1.º for: só verifica (nada é criado se houver um erro)
+        List<Rubrica> rubricasVerificadas = new ArrayList<>();
         BigDecimal somaPercentagens = BigDecimal.ZERO;
         for (Map.Entry<Rubrica, BigDecimal> entrada : percentagensPorRubrica.entrySet()) {
             Rubrica rubrica = Objects.requireNonNull(entrada.getKey(), "A rubrica é obrigatória.");
@@ -157,6 +158,10 @@ public final class PropostaOrcamento {
             if (procurarLinha(linhasExistentes, rubrica) != null) {
                 throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
             }
+            if (contem(rubricasVerificadas, rubrica)) {
+                throw new IllegalArgumentException("A mesma rubrica foi indicada duas vezes.");
+            }
+            rubricasVerificadas.add(rubrica);
             somaPercentagens = somaPercentagens.add(
                     validarPercentagem(entrada.getValue(), "A percentagem de \"" + rubrica.getNome() + "\""));
         }
@@ -165,11 +170,16 @@ public final class PropostaOrcamento {
                     + " %) ultrapassa a percentagem a distribuir (" + aDistribuir + " %).");
         }
 
-        // 2.º for: cria as linhas
+        // A diferença entre totais acumulados atribui cada cêntimo uma única vez.
+        BigDecimal totalExato = BigDecimal.ZERO;
+        BigDecimal totalAtribuido = BigDecimal.ZERO;
         List<LinhaOrcamento> proposta = new ArrayList<>();
         for (Map.Entry<Rubrica, BigDecimal> entrada : percentagensPorRubrica.entrySet()) {
             BigDecimal percentagem = paraDuasCasas(entrada.getValue(), "A percentagem");
-            BigDecimal valor = rendimentoAnual.multiply(percentagem).divide(CEM, CASAS_DECIMAIS, RoundingMode.HALF_UP);
+            totalExato = totalExato.add(rendimentoAnual.multiply(percentagem).divide(CEM));
+            BigDecimal novoTotal = totalExato.setScale(CASAS_DECIMAIS, RoundingMode.HALF_UP);
+            BigDecimal valor = novoTotal.subtract(totalAtribuido);
+            totalAtribuido = novoTotal;
             proposta.add(new LinhaOrcamento(orcamento, entrada.getKey(), valor, percentagem));
         }
         return List.copyOf(proposta);

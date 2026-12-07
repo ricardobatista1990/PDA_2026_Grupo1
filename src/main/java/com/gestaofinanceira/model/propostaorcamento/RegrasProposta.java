@@ -1,4 +1,4 @@
-package com.gestaofinanceira.model.proposta_orcamento;
+package com.gestaofinanceira.model.propostaorcamento;
 
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
