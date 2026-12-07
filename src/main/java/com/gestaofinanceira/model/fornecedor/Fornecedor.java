@@ -1,6 +1,7 @@
 package com.gestaofinanceira.model.fornecedor;
 
 import com.gestaofinanceira.model.EntidadeIdentificavel;
+import com.gestaofinanceira.model.ValidacaoId;
 
 import com.gestaofinanceira.model.integracao.Validavel;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
@@ -67,19 +68,7 @@ public class Fornecedor implements Validavel, Cloneable, EntidadeIdentificavel {
      * Usar null num fornecedor que ainda não tem id não altera nada.
      */
     public void setId(Long id) {
-        if (id == null) {
-            if (this.id != null) {
-                throw new IllegalStateException("O identificador já foi atribuído e não pode ser apagado.");
-            }
-            return;
-        }
-        if (id <= 0) {
-            throw new IllegalArgumentException("O identificador deve ser positivo.");
-        }
-        if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador já foi atribuído e não pode ser trocado.");
-        }
-        this.id = id;
+        this.id = ValidacaoId.atribuir(this.id, id);
     }
 
     public String getNif() {
@@ -128,9 +117,7 @@ public class Fornecedor implements Validavel, Cloneable, EntidadeIdentificavel {
 
     /** null = não validado ou validado pela API; se indicado, o id tem de ser positivo. */
     public void setValidadoPorId(Long validadoPorId) {
-        if (validadoPorId != null && validadoPorId <= 0) {
-            throw new IllegalArgumentException("O identificador do administrador deve ser positivo.");
-        }
+        ValidacaoId.validar(validadoPorId);
         this.validadoPorId = validadoPorId;
     }
 
@@ -157,9 +144,7 @@ public class Fornecedor implements Validavel, Cloneable, EntidadeIdentificavel {
 
     /** Um Administrador confirmou os dados à mão. */
     public void validarManualmente(Long administradorId) {
-        if (administradorId <= 0) {
-            throw new IllegalArgumentException("O identificador do administrador deve ser positivo.");
-        }
+        ValidacaoId.validar(administradorId);
         // só altera o estado depois de o id estar validado
         this.validado = true;
         this.validadoPorId = administradorId;

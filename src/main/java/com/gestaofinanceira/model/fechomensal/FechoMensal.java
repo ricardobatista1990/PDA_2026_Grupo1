@@ -1,6 +1,7 @@
 package com.gestaofinanceira.model.fechomensal;
 
 import com.gestaofinanceira.model.EntidadeIdentificavel;
+import com.gestaofinanceira.model.ValidacaoId;
 
 import com.gestaofinanceira.model.agregado.Agregado;
 
@@ -59,13 +60,7 @@ public class FechoMensal implements Serializable, EntidadeIdentificavel {
     }
 
     public void setId(Long id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador deve ser positivo.");
-        }
-        if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador já foi atribuído.");
-        }
-        this.id = id;
+        this.id = ValidacaoId.atribuir(this.id, id);
     }
 
     // Devolve o agregado familiar associado a este fecho.

@@ -1,6 +1,7 @@
 package com.gestaofinanceira.model.notificacao;
 
 import com.gestaofinanceira.model.EntidadeIdentificavel;
+import com.gestaofinanceira.model.ValidacaoId;
 
 import java.util.Objects;
 import com.gestaofinanceira.model.integracao.Validavel;
@@ -36,7 +37,7 @@ public class TipoNotificacao implements Validavel, Cloneable, EntidadeIdentifica
 
     /** Tipo lido da BD (SELECT). */
     public TipoNotificacao(Long id, String designacao, String descricao, boolean ativo) {
-        this.id = id;
+        setId(id);
         setDesignacao(designacao);
         setDescricao(descricao);
         this.ativo = ativo;
@@ -47,7 +48,7 @@ public class TipoNotificacao implements Validavel, Cloneable, EntidadeIdentifica
     }
 
     public void setId(Long id) {
-        this.id = id;
+        this.id = ValidacaoId.atribuir(this.id, id);
     }
 
     public String getDesignacao() {

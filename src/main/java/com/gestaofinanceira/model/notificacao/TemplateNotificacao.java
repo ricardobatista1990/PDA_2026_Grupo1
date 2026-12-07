@@ -1,6 +1,7 @@
 package com.gestaofinanceira.model.notificacao;
 
 import com.gestaofinanceira.model.EntidadeIdentificavel;
+import com.gestaofinanceira.model.ValidacaoId;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
@@ -40,7 +41,7 @@ public class TemplateNotificacao implements Validavel, Cloneable, EntidadeIdenti
     /** Template lido da BD (SELECT). O DAO é que constrói o TipoNotificacao a partir do tipo_notificacao_id. */
     public TemplateNotificacao(Long id, TipoNotificacao tipoNotificacao, String assunto,
                                String conteudo, boolean ativo) {
-        this.id = id;
+        setId(id);
         this.tipoNotificacao = tipoNotificacao;
         setAssunto(assunto);
         setConteudo(conteudo);
@@ -52,7 +53,7 @@ public class TemplateNotificacao implements Validavel, Cloneable, EntidadeIdenti
     }
 
     public void setId(Long id) {
-        this.id = id;
+        this.id = ValidacaoId.atribuir(this.id, id);
     }
 
     public TipoNotificacao getTipoNotificacao() {

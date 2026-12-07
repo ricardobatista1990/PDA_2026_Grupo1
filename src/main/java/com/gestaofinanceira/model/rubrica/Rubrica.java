@@ -6,35 +6,60 @@ import com.gestaofinanceira.model.ValidacaoId;
 import java.util.Objects;
 
 /**
- * Rubrica do sistema. A categoria é um atributo próprio da rubrica e não
- * deve ser confundida com a designação do tipo de rubrica.
+ * Rubrica do sistema. A categoria deriva sempre do TipoRubrica (regra M06);
+ * não existe uma categoria independente que possa divergir do tipo.
  */
 public class Rubrica implements EntidadeIdentificavel {
     private Long id;
     private String nome;
-    private String categoria;
     private TipoRubrica tipoRubrica;
     private boolean ativo;
 
-    public Rubrica(String nome, String categoria, TipoRubrica tipoRubrica) {
-        this(null, nome, categoria, tipoRubrica, true);
+    public Rubrica(String nome, TipoRubrica tipoRubrica) {
+        this(null, nome, tipoRubrica, true);
     }
 
-    public Rubrica(long id, String nome, String categoria, TipoRubrica tipoRubrica) {
-        this(Long.valueOf(id), nome, categoria, tipoRubrica, true);
-    }
-
-    public Rubrica(Long id, String nome, String categoria,
-                   TipoRubrica tipoRubrica, boolean ativo) {
+    public Rubrica(Long id, String nome, TipoRubrica tipoRubrica, boolean ativo) {
         ValidacaoId.validar(id);
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador da rubrica deve ser positivo.");
         }
         this.id = id;
         this.nome = validarTexto(nome, "O nome", 100);
-        this.categoria = validarTexto(categoria, "A categoria", 100);
         this.tipoRubrica = Objects.requireNonNull(tipoRubrica, "Indica o tipo da rubrica.");
         this.ativo = ativo;
+    }
+
+    /**
+     * Construtor legado mantido para compatibilidade. A categoria recebida tem
+     * de corresponder ao tipo; não é guardada como atributo independente.
+     */
+    @Deprecated
+    public Rubrica(String nome, String categoria, TipoRubrica tipoRubrica) {
+        this(nome, tipoRubrica);
+        validarCategoriaLegada(categoria, tipoRubrica);
+    }
+
+    /** Construtor legado com ID primitivo, mantido por compatibilidade. */
+    @Deprecated
+    public Rubrica(long id, String nome, String categoria, TipoRubrica tipoRubrica) {
+        this(Long.valueOf(id), nome, categoria, tipoRubrica, true);
+    }
+
+    /** Construtor legado completo, mantido por compatibilidade. */
+    @Deprecated
+    public Rubrica(Long id, String nome, String categoria, TipoRubrica tipoRubrica, boolean ativo) {
+        this(id, nome, tipoRubrica, ativo);
+        validarCategoriaLegada(categoria, tipoRubrica);
+    }
+
+    private static void validarCategoriaLegada(String categoria, TipoRubrica tipoRubrica) {
+        Objects.requireNonNull(tipoRubrica, "Indica o tipo da rubrica.");
+        String recebida = validarTexto(categoria, "A categoria", 100);
+        if (!tipoRubrica.getCategoria().equalsIgnoreCase(recebida)) {
+            throw new IllegalArgumentException("A categoria da rubrica tem de corresponder ao tipo: "
+                    + tipoRubrica.getCategoria() + ".");
+        }
     }
 
     private static String validarTexto(String valor, String campo, int maximo) {
@@ -72,11 +97,16 @@ public class Rubrica implements EntidadeIdentificavel {
     }
 
     public String getCategoria() {
-        return categoria;
+        return tipoRubrica.getCategoria();
     }
 
+    /**
+     * Compatibilidade com código antigo: não permite editar a categoria;
+     * só aceita o valor que já deriva do tipo associado.
+     */
+    @Deprecated
     public void setCategoria(String categoria) {
-        this.categoria = validarTexto(categoria, "A categoria", 100);
+        validarCategoriaLegada(categoria, tipoRubrica);
     }
 
     public TipoRubrica getTipoRubrica() {

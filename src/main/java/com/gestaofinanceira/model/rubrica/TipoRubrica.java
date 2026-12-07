@@ -7,15 +7,11 @@ import com.gestaofinanceira.model.ValidacaoId;
  * Catálogo persistente correspondente à tabela tipo_rubrica.
  */
 public final class TipoRubrica implements EntidadeIdentificavel {
-    public static final String DESPESA = "Despesa";
+    public static final String GASTO = "Gasto";
     public static final String RENDIMENTO = "Rendimento";
-
-    /**
-     * Alias temporário para compatibilidade com código que ainda use GASTO.
-     * O valor canónico definido no SQL é "Despesa".
-     */
+    /** Alias legado para código que use a designação SQL "Despesa". */
     @Deprecated
-    public static final String GASTO = DESPESA;
+    public static final String DESPESA = GASTO;
 
     private Long id;
     private final String designacao;
@@ -28,12 +24,12 @@ public final class TipoRubrica implements EntidadeIdentificavel {
         }
 
         String nome;
-        if (DESPESA.equalsIgnoreCase(designacao) || "Gasto".equalsIgnoreCase(designacao)) {
-            nome = DESPESA;
+        if (GASTO.equalsIgnoreCase(designacao) || "Despesa".equalsIgnoreCase(designacao)) {
+            nome = GASTO;
         } else if (RENDIMENTO.equalsIgnoreCase(designacao)) {
             nome = RENDIMENTO;
         } else {
-            throw new IllegalArgumentException("Indica Despesa ou Rendimento.");
+            throw new IllegalArgumentException("Indica Gasto ou Rendimento.");
         }
 
         if (descricao == null || descricao.isBlank()
@@ -68,9 +64,8 @@ public final class TipoRubrica implements EntidadeIdentificavel {
     }
 
     /**
-     * Mantido por compatibilidade; a propriedade persistida chama-se designacao.
+     * Categoria derivada da designação do tipo, conforme a regra M06.
      */
-    @Deprecated
     public String getCategoria() {
         return designacao;
     }

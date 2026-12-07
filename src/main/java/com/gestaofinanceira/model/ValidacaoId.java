@@ -11,4 +11,16 @@ public final class ValidacaoId {
             throw new IllegalArgumentException("O identificador deve estar entre 1 e " + MAX_INT_UNSIGNED + ".");
         }
     }
+
+    /**
+     * Aplica o contrato comum: null antes da persistência, primeira atribuição válida,
+     * repetição do mesmo ID aceite e troca/remoção depois da atribuição rejeitada.
+     */
+    public static Long atribuir(Long atual, Long novo) {
+        validar(novo);
+        if (atual != null && !atual.equals(novo)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser trocado ou apagado.");
+        }
+        return novo == null ? atual : novo;
+    }
 }
