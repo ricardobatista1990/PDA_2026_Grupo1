@@ -51,7 +51,7 @@ public class Fornecedor implements Validavel, Cloneable {
         setDenominacao(denominacao);
         setCae(cae);
         this.validado = validado;
-        this.validadoPorId = validadoPorId;
+        setValidadoPorId(validadoPorId);
         this.ativo = ativo;
     }
 
@@ -59,9 +59,23 @@ public class Fornecedor implements Validavel, Cloneable {
         return id;
     }
 
+    /**
+     * Atribui o id (o repositório chama-o depois do INSERT). Depois da primeira
+     * atribuição o id não pode ser trocado nem apagado; repetir o mesmo valor é aceite.
+     * Usar null num fornecedor que ainda não tem id não altera nada.
+     */
     public void setId(Integer id) {
-        if (id != null && id <= 0) {
+        if (id == null) {
+            if (this.id != null) {
+                throw new IllegalStateException("O identificador já foi atribuído e não pode ser apagado.");
+            }
+            return;
+        }
+        if (id <= 0) {
             throw new IllegalArgumentException("O identificador deve ser positivo.");
+        }
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser trocado.");
         }
         this.id = id;
     }
@@ -103,7 +117,11 @@ public class Fornecedor implements Validavel, Cloneable {
         return validadoPorId;
     }
 
+    /** null = não validado ou validado pela API; se indicado, o id tem de ser positivo. */
     public void setValidadoPorId(Integer validadoPorId) {
+        if (validadoPorId != null && validadoPorId <= 0) {
+            throw new IllegalArgumentException("O identificador do administrador deve ser positivo.");
+        }
         this.validadoPorId = validadoPorId;
     }
 
@@ -130,6 +148,10 @@ public class Fornecedor implements Validavel, Cloneable {
 
     /** Um Administrador confirmou os dados à mão. */
     public void validarManualmente(int administradorId) {
+        if (administradorId <= 0) {
+            throw new IllegalArgumentException("O identificador do administrador deve ser positivo.");
+        }
+        // só altera o estado depois de o id estar validado
         this.validado = true;
         this.validadoPorId = administradorId;
     }
