@@ -86,7 +86,14 @@ public class Fornecedor implements Validavel, Cloneable {
 
     /** Remove todos os espaços ("501 964 843" passa a "501964843"). */
     public void setNif(String nif) {
-        this.nif = nif == null ? null : nif.replace(" ", "");
+        String novoNif = null;
+        if (nif != null) {
+            novoNif = nif.replace(" ", "");
+        }
+        if (!java.util.Objects.equals(this.nif, novoNif)) {
+            invalidar();
+            this.nif = novoNif;
+        }
     }
 
     public String getDenominacao() {
