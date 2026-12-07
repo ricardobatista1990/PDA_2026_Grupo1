@@ -1,5 +1,9 @@
 package com.gestaofinanceira.model.movimentos;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
@@ -14,12 +18,12 @@ import java.time.LocalDateTime;
  * Entidade central transacional representando um ganho ou despesa real.
  * Mapeamento da tabela SQL: movimento
  */
-public class Movimento {
+public class Movimento implements EntidadeIdentificavel {
 
     // -- Atributos --
 
     // Dados que identificam e descrevem o movimento.
-    private Integer id;
+    private Long id;
     private Utilizador utilizador;
     private Agregado agregado;
     private Rubrica rubrica;
@@ -45,10 +49,11 @@ public class Movimento {
     }
 
     // Cria um movimento com todos os dados.
-    public Movimento(Integer id, Utilizador utilizador, Agregado agregado, Rubrica rubrica, Fornecedor fornecedor,
+    public Movimento(Long id, Utilizador utilizador, Agregado agregado, Rubrica rubrica, Fornecedor fornecedor,
             DespesaRecorrente despesaRecorrente, FechoMensal fechoMensal, BigDecimal valor,
             LocalDate dataDocumento, LocalDateTime dataRegisto, String descricao, String nomeComercial,
             Boolean necessario, Boolean visivel, Boolean ativo) {
+        ValidacaoId.validar(id);
         setId(id);
         setUtilizador(utilizador);
         setAgregado(agregado);
@@ -76,17 +81,15 @@ public class Movimento {
     // -- Getters e Setters --
 
     // Devolve o identificador do movimento.
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
     // Guarda o identificador, impedindo valores inválidos ou alterações.
-    public void setId(Integer id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do movimento deve ser positivo.");
-        }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador do movimento já foi atribuído e não pode ser alterado.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

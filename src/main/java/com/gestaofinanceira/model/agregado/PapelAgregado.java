@@ -1,17 +1,22 @@
 package com.gestaofinanceira.model.agregado;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 /** O papel pertence à participação. Cada agregado tem um gestor de cada vez. */
-public final class PapelAgregado {
+public final class PapelAgregado implements EntidadeIdentificavel {
     public static final String GESTOR = "Gestor";
     public static final String MEMBRO = "Membro";
     public static final String CRIANCA = "Crianca";
 
-    private final Integer id;
+    private Long id;
     private final String designacao;
     private final String descricao;
 
-    public PapelAgregado(Integer id, String designacao, String descricao) {
-        if (id == null || id <= 0) {
+    public PapelAgregado(Long id, String designacao, String descricao) {
+        ValidacaoId.validar(id);
+        if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador do papel deve ser positivo.");
         }
         this.id = id;
@@ -27,8 +32,16 @@ public final class PapelAgregado {
         return valor;
     }
 
-    public Integer getId() {
+    public Long getId() {
         return id;
+    }
+
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
+        }
+        this.id = id;
     }
 
     public String getDesignacao() {
@@ -41,12 +54,12 @@ public final class PapelAgregado {
 
     @Override
     public boolean equals(Object objeto) {
-        return objeto instanceof PapelAgregado outro && id.equals(outro.id);
+        return objeto instanceof PapelAgregado outro && id != null && id.equals(outro.id);
     }
 
     @Override
     public int hashCode() {
-        return Integer.hashCode(id);
+        return PapelAgregado.class.hashCode();
     }
 
     @Override

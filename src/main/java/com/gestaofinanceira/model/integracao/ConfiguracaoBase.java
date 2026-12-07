@@ -1,14 +1,18 @@
 package com.gestaofinanceira.model.integracao;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
 /**
  * Parte comum às tabelas de configuração: chave primária (id) e eliminação
  * lógica (ativo, RN-12). Também concentra os métodos auxiliares de validação.
  */
-public abstract class ConfiguracaoBase implements Validavel, Cloneable {
+public abstract class ConfiguracaoBase implements Validavel, Cloneable, EntidadeIdentificavel {
 
-    private Integer id;       // null enquanto não foi guardada na BD
+    private Long id;       // null enquanto não foi guardada na BD
     private boolean ativo;
 
     /** Configuração nova (ainda sem id), ativa por omissão como na BD. */
@@ -18,18 +22,20 @@ public abstract class ConfiguracaoBase implements Validavel, Cloneable {
     }
 
     /** Configuração lida da BD. */
-    protected ConfiguracaoBase(Integer id, boolean ativo) {
+    protected ConfiguracaoBase(Long id, boolean ativo) {
+        ValidacaoId.validar(id);
         setId(id);
         this.ativo = ativo;
     }
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(Integer id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O id deve ser um número positivo.");
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

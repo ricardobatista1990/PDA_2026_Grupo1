@@ -1,5 +1,9 @@
 package com.gestaofinanceira.model.alertas;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.membro.Membro;
 
 import java.util.Objects;
@@ -23,12 +27,12 @@ import java.util.Objects;
  *
  * @author Ricardo Batista
  */
-public final class ConfiguracaoAlertas {
+public final class ConfiguracaoAlertas implements EntidadeIdentificavel {
 
     public static final int LIMIAR_AVISO_PREDEFINIDO = 80;
     public static final int LIMIAR_EXCESSO_PREDEFINIDO = 100;
 
-    private Integer id;                // null = ainda não gravada
+    private Long id;                // null = ainda não gravada
     private final Membro membro;
     private int limiarAviso;
     private int limiarExcesso;
@@ -45,7 +49,8 @@ public final class ConfiguracaoAlertas {
     }
 
     /** Construtor completo (por exemplo, ao ler da base de dados). */
-    public ConfiguracaoAlertas(Integer id, Membro membro, int limiarAviso, int limiarExcesso, boolean ativo) {
+    public ConfiguracaoAlertas(Long id, Membro membro, int limiarAviso, int limiarExcesso, boolean ativo) {
+        ValidacaoId.validar(id);
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador da configuração deve ser positivo.");
         }
@@ -87,17 +92,15 @@ public final class ConfiguracaoAlertas {
 
     // ---------------------------------------------------------------- getters / setters
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
     /** Atribuído uma única vez, quando o MySQL gera o AUTO_INCREMENT. */
-    public void setId(Integer id) {
-        if (id == null || id <= 0) {
-            throw new IllegalArgumentException("O identificador da configuração deve ser positivo.");
-        }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador da configuração já foi atribuído.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

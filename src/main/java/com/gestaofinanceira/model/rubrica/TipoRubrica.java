@@ -1,36 +1,58 @@
 package com.gestaofinanceira.model.rubrica;
 
-public final class TipoRubrica {
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+import com.gestaofinanceira.model.ValidacaoId;
+
+/**
+ * Catálogo persistente correspondente à tabela tipo_rubrica.
+ */
+public final class TipoRubrica implements EntidadeIdentificavel {
     public static final String GASTO = "Gasto";
     public static final String RENDIMENTO = "Rendimento";
+    /** Alias legado para código que use a designação SQL "Despesa". */
+    @Deprecated
+    public static final String DESPESA = GASTO;
 
-    private final long id;
+    private Long id;
     private final String designacao;
     private final String descricao;
 
-    public TipoRubrica(long id, String designacao, String descricao) {
-        if (id <= 0) {
+    public TipoRubrica(Long id, String designacao, String descricao) {
+        ValidacaoId.validar(id);
+        if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador do tipo deve ser positivo.");
         }
-        // O catálogo atual do MySQL usa "Despesa". No modelo, ambos os nomes representam Gasto.
+
         String nome;
-        if ("Despesa".equalsIgnoreCase(designacao) || GASTO.equalsIgnoreCase(designacao)) {
+        if (GASTO.equalsIgnoreCase(designacao) || "Despesa".equalsIgnoreCase(designacao)) {
             nome = GASTO;
         } else if (RENDIMENTO.equalsIgnoreCase(designacao)) {
             nome = RENDIMENTO;
         } else {
             throw new IllegalArgumentException("Indica Gasto ou Rendimento.");
         }
-        if (descricao == null || descricao.isBlank() || descricao.codePointCount(0, descricao.length()) > 255) {
+
+        if (descricao == null || descricao.isBlank()
+                || descricao.codePointCount(0, descricao.length()) > 255) {
             throw new IllegalArgumentException("A descrição deve ter entre 1 e 255 caracteres.");
         }
         this.id = id;
         this.designacao = nome;
-        this.descricao = descricao;
+        this.descricao = descricao.strip();
     }
 
-    public long getId() {
+    @Override
+    public Long getId() {
         return id;
+    }
+
+    @Override
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
+        }
+        this.id = id;
     }
 
     public String getDesignacao() {
@@ -41,6 +63,9 @@ public final class TipoRubrica {
         return descricao;
     }
 
+    /**
+     * Categoria derivada da designação do tipo, conforme a regra M06.
+     */
     public String getCategoria() {
         return designacao;
     }

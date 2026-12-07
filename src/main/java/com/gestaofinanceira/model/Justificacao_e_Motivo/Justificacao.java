@@ -1,6 +1,10 @@
 package com.gestaofinanceira.model.Justificacao_e_Motivo;
 
-import com.gestaofinanceira.model.movimento.Movimento;
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
+import com.gestaofinanceira.model.movimentos.Movimento;
 import java.time.LocalDateTime;
 
 /**
@@ -14,7 +18,7 @@ import java.time.LocalDateTime;
  *  - O SQL nao impede que um movimento tenha varias justificacoes. Essa restricao
  *    so se acrescenta depois de validar a multiplicidade com o relatorio.
  */
-public class Justificacao {
+public class Justificacao implements EntidadeIdentificavel {
 
     private Long id;                               // null = ainda nao gravada na BD
     private Movimento movimento;                   // cada justificacao pertence a 1 movimento
@@ -30,6 +34,7 @@ public class Justificacao {
     /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
     public Justificacao(Long id, Movimento movimento, MotivoJustificacao motivoJustificacao,
                         String nota, LocalDateTime data) {
+        ValidacaoId.validar(id);
         setId(id);
         setMovimento(movimento);
         setMotivoJustificacao(motivoJustificacao);
@@ -42,8 +47,9 @@ public class Justificacao {
     public Long getId() { return id; }
 
     public void setId(Long id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador deve ser positivo.");
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

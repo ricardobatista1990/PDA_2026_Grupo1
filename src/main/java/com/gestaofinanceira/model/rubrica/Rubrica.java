@@ -1,8 +1,15 @@
 package com.gestaofinanceira.model.rubrica;
 
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+import com.gestaofinanceira.model.ValidacaoId;
+
 import java.util.Objects;
 
-public class Rubrica {
+/**
+ * Rubrica do sistema. A categoria deriva sempre do TipoRubrica (regra M06);
+ * não existe uma categoria independente que possa divergir do tipo.
+ */
+public class Rubrica implements EntidadeIdentificavel {
     private Long id;
     private String nome;
     private TipoRubrica tipoRubrica;
@@ -12,40 +19,71 @@ public class Rubrica {
         this(null, nome, tipoRubrica, true);
     }
 
-    public Rubrica(long id, String nome, TipoRubrica tipoRubrica) {
-        this(Long.valueOf(id), nome, tipoRubrica, true);
-    }
-
     public Rubrica(Long id, String nome, TipoRubrica tipoRubrica, boolean ativo) {
+        ValidacaoId.validar(id);
         if (id != null && id <= 0) {
             throw new IllegalArgumentException("O identificador da rubrica deve ser positivo.");
         }
         this.id = id;
-        this.nome = validarNome(nome);
+        this.nome = validarTexto(nome, "O nome", 100);
         this.tipoRubrica = Objects.requireNonNull(tipoRubrica, "Indica o tipo da rubrica.");
         this.ativo = ativo;
     }
 
-    private static String validarNome(String nome) {
-        if (nome != null) {
-            nome = nome.strip();
-        }
-        if (nome == null || nome.isBlank() || nome.codePointCount(0, nome.length()) > 100) {
-            throw new IllegalArgumentException("O nome deve ter entre 1 e 100 caracteres.");
-        }
-        return nome;
+    /**
+     * Construtor legado mantido para compatibilidade. A categoria recebida tem
+     * de corresponder ao tipo; não é guardada como atributo independente.
+     */
+    @Deprecated
+    public Rubrica(String nome, String categoria, TipoRubrica tipoRubrica) {
+        this(nome, tipoRubrica);
+        validarCategoriaLegada(categoria, tipoRubrica);
     }
 
+    /** Construtor legado com ID primitivo, mantido por compatibilidade. */
+    @Deprecated
+    public Rubrica(long id, String nome, String categoria, TipoRubrica tipoRubrica) {
+        this(Long.valueOf(id), nome, categoria, tipoRubrica, true);
+    }
+
+    /** Construtor legado completo, mantido por compatibilidade. */
+    @Deprecated
+    public Rubrica(Long id, String nome, String categoria, TipoRubrica tipoRubrica, boolean ativo) {
+        this(id, nome, tipoRubrica, ativo);
+        validarCategoriaLegada(categoria, tipoRubrica);
+    }
+
+    private static void validarCategoriaLegada(String categoria, TipoRubrica tipoRubrica) {
+        Objects.requireNonNull(tipoRubrica, "Indica o tipo da rubrica.");
+        String recebida = validarTexto(categoria, "A categoria", 100);
+        if (!tipoRubrica.getCategoria().equalsIgnoreCase(recebida)) {
+            throw new IllegalArgumentException("A categoria da rubrica tem de corresponder ao tipo: "
+                    + tipoRubrica.getCategoria() + ".");
+        }
+    }
+
+    private static String validarTexto(String valor, String campo, int maximo) {
+        if (valor != null) {
+            valor = valor.strip();
+        }
+        if (valor == null || valor.isBlank()
+                || valor.codePointCount(0, valor.length()) > maximo) {
+            throw new IllegalArgumentException(
+                    campo + " deve ter entre 1 e " + maximo + " caracteres.");
+        }
+        return valor;
+    }
+
+    @Override
     public Long getId() {
         return id;
     }
 
+    @Override
     public void setId(Long id) {
-        if (id == null || id <= 0) {
-            throw new IllegalArgumentException("O identificador da rubrica deve ser positivo.");
-        }
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador da rubrica já foi atribuído.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }
@@ -55,11 +93,20 @@ public class Rubrica {
     }
 
     public void setNome(String nome) {
-        this.nome = validarNome(nome);
+        this.nome = validarTexto(nome, "O nome", 100);
     }
 
     public String getCategoria() {
         return tipoRubrica.getCategoria();
+    }
+
+    /**
+     * Compatibilidade com código antigo: não permite editar a categoria;
+     * só aceita o valor que já deriva do tipo associado.
+     */
+    @Deprecated
+    public void setCategoria(String categoria) {
+        validarCategoriaLegada(categoria, tipoRubrica);
     }
 
     public TipoRubrica getTipoRubrica() {

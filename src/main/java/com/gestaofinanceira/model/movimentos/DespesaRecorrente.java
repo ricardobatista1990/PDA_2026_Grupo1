@@ -1,17 +1,21 @@
 package com.gestaofinanceira.model.movimentos;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.time.LocalDate;
 
 /**
  * Configuração de uma despesa periódica que origina séries de movimentos.
  * Mapeamento da tabela SQL: despesa_recorrente
  */
-public class DespesaRecorrente {
+public class DespesaRecorrente implements EntidadeIdentificavel {
 
     // -- Atributos --
 
     // Dados que identificam e configuram a despesa recorrente.
-    private Integer id;
+    private Long id;
     private Periodicidade periodicidade;
     private LocalDate dataInicio;
     private LocalDate dataFim;
@@ -24,8 +28,9 @@ public class DespesaRecorrente {
     }
 
     // Cria uma despesa recorrente com todos os dados.
-    public DespesaRecorrente(Integer id, Periodicidade periodicidade, LocalDate dataInicio, LocalDate dataFim,
+    public DespesaRecorrente(Long id, Periodicidade periodicidade, LocalDate dataInicio, LocalDate dataFim,
             Boolean ativa) {
+        ValidacaoId.validar(id);
         setId(id);
         setPeriodicidade(periodicidade);
         setDatas(dataInicio, dataFim);
@@ -40,17 +45,15 @@ public class DespesaRecorrente {
     // -- Getters e Setters --
 
     // Devolve o identificador da despesa recorrente.
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
     // Guarda o identificador, impedindo valores inválidos ou alterações.
-    public void setId(Integer id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador da despesa recorrente deve ser positivo.");
-        }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador da despesa recorrente já foi atribuído e não pode ser alterado.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

@@ -1,17 +1,21 @@
 package com.gestaofinanceira.model.movimentos;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.util.Objects;
 
 /**
  * Representa o intervalo de repetição de despesas recorrentes.
  * Mapeamento da tabela SQL: periodicidade
  */
-public class Periodicidade {
+public class Periodicidade implements EntidadeIdentificavel {
 
     // -- Atributos --
 
     // Dados que identificam e descrevem a periodicidade.
-    private Integer id;
+    private Long id;
     private String designacao;
     private String descricao;
     private Integer numeroDias;
@@ -23,7 +27,8 @@ public class Periodicidade {
     }
 
     // Cria uma periodicidade com todos os dados.
-    public Periodicidade(Integer id, String designacao, String descricao, Integer numeroDias) {
+    public Periodicidade(Long id, String designacao, String descricao, Integer numeroDias) {
+        ValidacaoId.validar(id);
         setId(id);
         setDesignacao(designacao);
         setDescricao(descricao);
@@ -38,17 +43,15 @@ public class Periodicidade {
     // -- Getters e Setters --
 
     // Devolve o identificador da periodicidade.
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
     // Guarda o identificador, impedindo valores inválidos ou alterações.
-    public void setId(Integer id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador da periodicidade deve ser positivo.");
-        }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador da periodicidade já foi atribuído e não pode ser alterado.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

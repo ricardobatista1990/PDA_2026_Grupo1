@@ -1,17 +1,21 @@
 package com.gestaofinanceira.model.movimentos;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.util.Objects;
 
 /**
  * Representa o estado de resposta de um membro a uma despesa dividida.
  * Mapeamento da tabela SQL: estado_despesa_dividida
  */
-public class EstadoDespesaDividida {
+public class EstadoDespesaDividida implements EntidadeIdentificavel {
 
     // -- Atributos --
 
     // Dados que identificam e descrevem o estado.
-    private Integer id;
+    private Long id;
     private String designacao;
     private String descricao;
 
@@ -22,7 +26,8 @@ public class EstadoDespesaDividida {
     }
 
     // Cria um estado com todos os dados.
-    public EstadoDespesaDividida(Integer id, String designacao, String descricao) {
+    public EstadoDespesaDividida(Long id, String designacao, String descricao) {
+        ValidacaoId.validar(id);
         setId(id);
         setDesignacao(designacao);
         setDescricao(descricao);
@@ -36,17 +41,15 @@ public class EstadoDespesaDividida {
     // -- Getters e Setters --
 
     // Devolve o identificador do estado.
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
     // Guarda o identificador, impedindo valores inválidos ou alterações.
-    public void setId(Integer id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do estado deve ser positivo.");
-        }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador do estado já foi atribuído e não pode ser alterado.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

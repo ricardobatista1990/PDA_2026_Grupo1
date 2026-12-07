@@ -1,5 +1,8 @@
 package com.gestaofinanceira.model.notificacao;
 
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+import com.gestaofinanceira.model.ValidacaoId;
+
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import com.gestaofinanceira.model.integracao.Validavel;
@@ -9,13 +12,13 @@ import com.gestaofinanceira.model.integracao.ValidacaoException;
  * Modelo de texto (assunto + conteúdo) usado para gerar as notificações de um
  * determinado tipo. Tabela: template_notificacao.
  */
-public class TemplateNotificacao implements Validavel, Cloneable {
+public class TemplateNotificacao implements Validavel, Cloneable, EntidadeIdentificavel {
 
     // Limites das colunas
     public static final int MAX_ASSUNTO = 255;          // VARCHAR(255)
     public static final int MAX_CONTEUDO_BYTES = 65535; // TEXT do MySQL
 
-    private Integer id;                       // null enquanto não foi guardado na BD
+    private Long id;                       // null enquanto não foi guardado na BD
     private TipoNotificacao tipoNotificacao;  // FK tipo_notificacao_id (guarda-se o objeto, não só o id)
     private String assunto;
     private String conteudo;
@@ -36,21 +39,21 @@ public class TemplateNotificacao implements Validavel, Cloneable {
     }
 
     /** Template lido da BD (SELECT). O DAO é que constrói o TipoNotificacao a partir do tipo_notificacao_id. */
-    public TemplateNotificacao(Integer id, TipoNotificacao tipoNotificacao, String assunto,
+    public TemplateNotificacao(Long id, TipoNotificacao tipoNotificacao, String assunto,
                                String conteudo, boolean ativo) {
-        this.id = id;
+        setId(id);
         this.tipoNotificacao = tipoNotificacao;
         setAssunto(assunto);
         setConteudo(conteudo);
         this.ativo = ativo;
     }
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(Integer id) {
-        this.id = id;
+    public void setId(Long id) {
+        this.id = ValidacaoId.atribuir(this.id, id);
     }
 
     public TipoNotificacao getTipoNotificacao() {

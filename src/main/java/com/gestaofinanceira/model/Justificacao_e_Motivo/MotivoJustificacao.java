@@ -1,5 +1,9 @@
 package com.gestaofinanceira.model.Justificacao_e_Motivo;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 /**
  * Motivo pre-definido para justificar um movimento.
  * Tabela SQL: motivo_justificacao (id, designacao, descricao)
@@ -7,7 +11,7 @@ package com.gestaofinanceira.model.Justificacao_e_Motivo;
  * Valores iniciais no SQL: Imprevisto, Despesa sazonal, Orcamento mal estimado,
  * Gasto por impulso e Outro (este ultimo com o detalhe na nota da justificacao).
  */
-public class MotivoJustificacao {
+public class MotivoJustificacao implements EntidadeIdentificavel {
 
     private static final int DESIGNACAO_MAX = 100; // VARCHAR(100) na base de dados
     private static final int DESCRICAO_MAX = 255;  // VARCHAR(255) na base de dados
@@ -23,6 +27,7 @@ public class MotivoJustificacao {
 
     /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
     public MotivoJustificacao(Long id, String designacao, String descricao) {
+        ValidacaoId.validar(id);
         setId(id);
         setDesignacao(designacao);
         setDescricao(descricao);
@@ -33,8 +38,9 @@ public class MotivoJustificacao {
     public Long getId() { return id; }
 
     public void setId(Long id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador deve ser positivo.");
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

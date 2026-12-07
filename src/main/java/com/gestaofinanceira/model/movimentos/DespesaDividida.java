@@ -1,5 +1,9 @@
 package com.gestaofinanceira.model.movimentos;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.math.BigDecimal;
@@ -8,7 +12,7 @@ import java.math.BigDecimal;
  * Representa a imputação de uma parcela de uma despesa comum a um membro do agregado.
  * Mapeamento da tabela SQL: despesa_dividida
  */
-public class DespesaDividida {
+public class DespesaDividida implements EntidadeIdentificavel {
 
     // -- Atributos --
 
@@ -16,7 +20,7 @@ public class DespesaDividida {
     private static final BigDecimal CEM = new BigDecimal("100.00");
 
     // Dados que identificam e descrevem a despesa dividida.
-    private Integer id;
+    private Long id;
     private Movimento movimento;
     private Utilizador utilizador;
     private EstadoDespesaDividida estadoDespesaDividida;
@@ -30,8 +34,9 @@ public class DespesaDividida {
     }
 
     // Cria uma despesa dividida com todos os dados.
-    public DespesaDividida(Integer id, Movimento movimento, Utilizador utilizador,
+    public DespesaDividida(Long id, Movimento movimento, Utilizador utilizador,
             EstadoDespesaDividida estadoDespesaDividida, BigDecimal percentagem, BigDecimal valor) {
+        ValidacaoId.validar(id);
         setId(id);
         setMovimento(movimento);
         setUtilizador(utilizador);
@@ -49,17 +54,15 @@ public class DespesaDividida {
     // -- Getters e Setters --
 
     // Devolve o identificador da despesa dividida.
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
     // Guarda o identificador, impedindo valores inválidos ou alterações.
-    public void setId(Integer id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador da despesa dividida deve ser positivo.");
-        }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador da despesa dividida já foi atribuído e não pode ser alterado.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }
