@@ -144,7 +144,7 @@ public class Fornecedor implements Validavel, Cloneable, EntidadeIdentificavel {
 
     /** Um Administrador confirmou os dados à mão. */
     public void validarManualmente(Long administradorId) {
-        ValidacaoId.validar(administradorId);
+        ValidacaoId.validarObrigatorio(administradorId, "O identificador do Administrador é obrigatório.");
         // só altera o estado depois de o id estar validado
         this.validado = true;
         this.validadoPorId = administradorId;

@@ -12,6 +12,14 @@ public final class ValidacaoId {
         }
     }
 
+    /** Exige um identificador obrigatório dentro do intervalo de INT UNSIGNED. */
+    public static void validarObrigatorio(Long id, String mensagemNulo) {
+        if (id == null) {
+            throw new IllegalArgumentException(mensagemNulo);
+        }
+        validar(id);
+    }
+
     /**
      * Aplica o contrato comum: null antes da persistência, primeira atribuição válida,
      * repetição do mesmo ID aceite e troca/remoção depois da atribuição rejeitada.

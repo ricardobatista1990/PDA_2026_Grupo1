@@ -38,9 +38,7 @@ public final class Convite implements EntidadeIdentificavel {
         if (id != null) {
             setId(id);
         }
-        if (agregadoId == null || agregadoId <= 0) {
-            throw new IllegalArgumentException("O identificador do agregado deve ser positivo.");
-        }
+        ValidacaoId.validarObrigatorio(agregadoId, "O identificador do agregado é obrigatório.");
         this.agregadoId = agregadoId;
         this.tipoUtilizadorId = validarTipoUtilizador(tipoUtilizador);
         this.email = normalizarEmail(email);
