@@ -151,8 +151,8 @@ public class Membro implements EntidadeIdentificavel {
         if (agregado == null) {
             throw new IllegalArgumentException("O agregado do membro é obrigatório.");
         }
-        if (this.convite != null && agregado.getId() != null
-                && this.convite.getAgregadoId() != agregado.getId().longValue()) {
+        if (this.convite != null && (agregado.getId() == null
+                || this.convite.getAgregadoId() != agregado.getId().longValue())) {
             throw new IllegalArgumentException("O agregado não coincide com o agregado do convite associado.");
         }
         this.agregado = agregado;
@@ -223,9 +223,9 @@ public class Membro implements EntidadeIdentificavel {
      * @throws IllegalArgumentException se o convite pertencer a outro agregado
      */
     public void setConvite(Convite convite) {
-        if (convite != null && this.agregado != null && this.agregado.getId() != null
-                && convite.getAgregadoId() != this.agregado.getId().longValue()) {
-            throw new IllegalArgumentException("O convite associado pertence a um agregado diferente.");
+        if (convite != null && (this.agregado == null || this.agregado.getId() == null
+                || convite.getAgregadoId() != this.agregado.getId().longValue())) {
+            throw new IllegalArgumentException("O agregado do membro deve ter o mesmo ID que o agregado do convite.");
         }
         this.convite = convite;
     }

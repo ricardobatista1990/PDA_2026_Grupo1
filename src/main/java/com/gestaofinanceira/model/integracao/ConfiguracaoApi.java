@@ -100,7 +100,7 @@ public class ConfiguracaoApi extends ConfiguracaoBase {
             java.net.URI endereco = new java.net.URI(url);
             String esquema = endereco.getScheme();
             if (endereco.getHost() == null || (!"http".equalsIgnoreCase(esquema) && !"https".equalsIgnoreCase(esquema))
-                    || endereco.getPort() > 65535) {
+                    || endereco.getPort() == 0 || endereco.getPort() > 65535) {
                 throw new ValidacaoException("url", "Indica um endereço HTTP ou HTTPS com servidor e porta válidos.");
             }
         } catch (java.net.URISyntaxException erro) {
