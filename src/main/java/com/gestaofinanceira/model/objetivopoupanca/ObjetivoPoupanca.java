@@ -97,6 +97,9 @@ public class ObjetivoPoupanca implements EntidadeIdentificavel {
         if (valorAlvo.signum() <= 0) {   // signum(): -1 se negativo, 0 se zero, 1 se positivo
             throw new IllegalArgumentException("O valor alvo tem de ser positivo.");
         }
+        if (valorAlvo.stripTrailingZeros().scale() > 2 || valorAlvo.compareTo(new BigDecimal("9999999999.99")) > 0) {
+            throw new IllegalArgumentException("O campo valorAlvo excede o limite ou a precisão permitida.");
+        }
         this.valorAlvo = valorAlvo;
     }
 

@@ -63,7 +63,11 @@ public class EstadoDespesaDividida implements EntidadeIdentificavel {
         if (designacao == null || designacao.trim().isEmpty()) {
             throw new IllegalArgumentException("A designação do estado é obrigatória.");
         }
-        this.designacao = designacao.trim();
+        String texto = designacao.trim();
+        if (texto != null && texto.codePointCount(0, texto.length()) > 100) {
+            throw new IllegalArgumentException("O campo designacao excede 100 caracteres.");
+        }
+        this.designacao = texto;
     }
 
     // Devolve a descrição do estado.
@@ -76,7 +80,11 @@ public class EstadoDespesaDividida implements EntidadeIdentificavel {
         if (descricao == null || descricao.trim().isEmpty()) {
             throw new IllegalArgumentException("A descrição do estado é obrigatória.");
         }
-        this.descricao = descricao.trim();
+        String texto = descricao.trim();
+        if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
+            throw new IllegalArgumentException("O campo descricao excede 255 caracteres.");
+        }
+        this.descricao = texto;
     }
 
     // -- Métodos Auxiliares --

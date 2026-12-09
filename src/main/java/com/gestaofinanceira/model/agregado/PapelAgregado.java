@@ -16,9 +16,6 @@ public final class PapelAgregado implements EntidadeIdentificavel {
 
     public PapelAgregado(Long id, String designacao, String descricao) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do papel deve ser positivo.");
-        }
         this.id = id;
         this.designacao = validarTexto(designacao, 100, "designação");
         this.descricao = validarTexto(descricao, 255, "descrição");

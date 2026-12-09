@@ -98,12 +98,12 @@ public class DespesaRecorrente implements EntidadeIdentificavel {
 
     // Guarda uma nova data de início.
     public void setDataInicio(LocalDate dataInicio) {
-        setDatas(dataInicio, this.dataFim != null ? this.dataFim : dataInicio);
+        setDatas(dataInicio, this.dataFim);
     }
 
     // Guarda uma nova data de fim.
     public void setDataFim(LocalDate dataFim) {
-        setDatas(this.dataInicio != null ? this.dataInicio : dataFim, dataFim);
+        setDatas(this.dataInicio, dataFim);
     }
 
     // Devolve o estado da despesa recorrente.

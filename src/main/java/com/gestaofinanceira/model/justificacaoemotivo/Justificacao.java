@@ -76,7 +76,14 @@ public class Justificacao implements EntidadeIdentificavel {
 
     /** Nota opcional: texto vazio ou so com espacos fica como null. */
     public void setNota(String nota) {
-        this.nota = (nota == null || nota.isBlank()) ? null : nota.trim();
+        String texto = null;
+        if (nota != null && !nota.isBlank()) {
+            texto = nota.trim();
+            if (texto.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 65_535) {
+                throw new IllegalArgumentException("A nota excede o limite de 65 535 bytes.");
+            }
+        }
+        this.nota = texto;
     }
 
     public LocalDateTime getData() { return data; }

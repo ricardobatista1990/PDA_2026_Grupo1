@@ -119,6 +119,9 @@ public class DespesaDividida implements EntidadeIdentificavel {
         if (percentagem.compareTo(BigDecimal.ZERO) <= 0 || percentagem.compareTo(CEM) > 0) {
             throw new IllegalArgumentException("A percentagem da divisão deve ser superior a 0 e inferior ou igual a 100.");
         }
+        if (percentagem.stripTrailingZeros().scale() > 2 || percentagem.compareTo(new BigDecimal("100")) > 0) {
+            throw new IllegalArgumentException("O campo percentagem excede o limite ou a precisão permitida.");
+        }
         this.percentagem = percentagem;
     }
 
@@ -134,6 +137,9 @@ public class DespesaDividida implements EntidadeIdentificavel {
         }
         if (valor.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("O valor monetário imputado deve ser estritamente superior a zero.");
+        }
+        if (valor.stripTrailingZeros().scale() > 2 || valor.compareTo(new BigDecimal("9999999999.99")) > 0) {
+            throw new IllegalArgumentException("O campo valor excede o limite ou a precisão permitida.");
         }
         this.valor = valor;
     }

@@ -184,6 +184,9 @@ public class Movimento implements EntidadeIdentificavel {
         if (valor.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("O montante do movimento deve ser estritamente superior a zero.");
         }
+        if (valor.stripTrailingZeros().scale() > 2 || valor.compareTo(new BigDecimal("9999999999.99")) > 0) {
+            throw new IllegalArgumentException("O campo valor excede o limite ou a precisão permitida.");
+        }
         this.valor = valor;
     }
 
@@ -220,7 +223,11 @@ public class Movimento implements EntidadeIdentificavel {
         if (descricao == null || descricao.trim().isEmpty()) {
             throw new IllegalArgumentException("A descrição do movimento é obrigatória.");
         }
-        this.descricao = descricao.trim();
+        String texto = descricao.trim();
+        if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
+            throw new IllegalArgumentException("O campo descricao excede 255 caracteres.");
+        }
+        this.descricao = texto;
     }
 
     // Devolve o nome comercial do movimento.
@@ -230,7 +237,11 @@ public class Movimento implements EntidadeIdentificavel {
 
     // Guarda o nome comercial ou deixa-o vazio.
     public void setNomeComercial(String nomeComercial) {
-        this.nomeComercial = (nomeComercial != null && !nomeComercial.trim().isEmpty()) ? nomeComercial.trim() : null;
+        String texto = (nomeComercial != null && !nomeComercial.trim().isEmpty()) ? nomeComercial.trim() : null;
+        if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
+            throw new IllegalArgumentException("O campo nomeComercial excede 255 caracteres.");
+        }
+        this.nomeComercial = texto;
     }
 
     // Devolve a indicação de movimento necessário.

@@ -20,9 +20,6 @@ public final class EstadoConvite implements EntidadeIdentificavel {
 
     public EstadoConvite(Long id, String designacao, String descricao, boolean ativo) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do estado deve ser positivo.");
-        }
         if (designacao == null || !Set.of(PENDENTE, ACEITE, RECUSADO, EXPIRADO, CANCELADO).contains(designacao)) {
             throw new IllegalArgumentException("Designação de estado desconhecida.");
         }

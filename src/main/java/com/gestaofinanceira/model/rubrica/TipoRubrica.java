@@ -19,9 +19,6 @@ public final class TipoRubrica implements EntidadeIdentificavel {
 
     public TipoRubrica(Long id, String designacao, String descricao) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do tipo deve ser positivo.");
-        }
 
         String nome;
         if (GASTO.equalsIgnoreCase(designacao) || "Despesa".equalsIgnoreCase(designacao)) {
