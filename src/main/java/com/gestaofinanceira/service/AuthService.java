@@ -50,6 +50,7 @@ public final class AuthService {
     private final EstadoParticipacao estadoAtivo;
     private final Clock relogio;
 
+    private final List<Utilizador> utilizadores;
     private final Map<String, Utilizador> utilizadoresPorEmail;
     private final List<Agregado> agregados;
     private final List<Membro> membros;
@@ -86,6 +87,7 @@ public final class AuthService {
         this.papelGestor = papelGestor;
         this.estadoAtivo = estadoAtivo;
         this.relogio = relogio;
+        this.utilizadores = new ArrayList<>();
         this.utilizadoresPorEmail = new LinkedHashMap<>();
         this.agregados = new ArrayList<>();
         this.membros = new ArrayList<>();
@@ -137,6 +139,7 @@ public final class AuthService {
                                           String palavraPasse, String nomeAgregado) {
         validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
         validarPalavraPasseTexto(palavraPasse);
+        sincronizarIndiceEmails();
 
         String emailNormalizado = normalizarEmail(email);
         if (emailNormalizado == null) {
@@ -179,11 +182,75 @@ public final class AuthService {
         );
 
         // Só guarda em memória depois de todas as entidades estarem válidas (registo atómico)
+        utilizadores.add(utilizador);
         utilizadoresPorEmail.put(utilizador.getEmail(), utilizador);
         agregados.add(agregado);
         membros.add(membro);
 
         return new ResultadoRegisto(utilizador, agregado, membro);
+    }
+
+    /**
+     * Altera o e-mail de uma conta registada, garantindo a unicidade e mantendo o índice coerente.
+     *
+     * @param utilizador conta registada cujo e-mail será atualizado
+     * @param novoEmail  novo endereço de e-mail único
+     * @return o utilizador atualizado
+     * @throws IllegalArgumentException se o utilizador for nulo ou o novo e-mail for inválido
+     * @throws IllegalStateException    se o utilizador não estiver registado ou se o novo e-mail já estiver em uso por outra conta
+     */
+    public Utilizador alterarEmail(Utilizador utilizador, String novoEmail) {
+        if (utilizador == null) {
+            throw new IllegalArgumentException("O utilizador é obrigatório.");
+        }
+        sincronizarIndiceEmails();
+        if (!estaRegistado(utilizador)) {
+            throw new IllegalStateException("O utilizador indicado não está registado neste serviço.");
+        }
+
+        String novoEmailNormalizado = normalizarEmail(novoEmail);
+        if (novoEmailNormalizado == null) {
+            throw new IllegalArgumentException("O novo e-mail do utilizador é obrigatório.");
+        }
+
+        Utilizador existente = utilizadoresPorEmail.get(novoEmailNormalizado);
+        if (existente != null && existente != utilizador) {
+            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+        }
+
+        String emailAnterior = normalizarEmail(utilizador.getEmail());
+        utilizador.setEmail(novoEmailNormalizado);
+        String emailAtualizado = normalizarEmail(utilizador.getEmail());
+
+        if (emailAnterior != null && !emailAnterior.equals(emailAtualizado)) {
+            utilizadoresPorEmail.remove(emailAnterior);
+        }
+        utilizadoresPorEmail.put(emailAtualizado, utilizador);
+
+        return utilizador;
+    }
+
+    /**
+     * Altera o e-mail de uma conta registada identificada pelo seu e-mail atual,
+     * garantindo a unicidade e mantendo o índice coerente.
+     *
+     * @param emailAtual endereço de e-mail atual da conta registada
+     * @param novoEmail  novo endereço de e-mail único
+     * @return o utilizador atualizado
+     * @throws IllegalArgumentException se algum dos e-mails for nulo, vazio ou inválido
+     * @throws IllegalStateException    se não existir conta com {@code emailAtual} ou se {@code novoEmail} já pertencer a outra conta
+     */
+    public Utilizador alterarEmail(String emailAtual, String novoEmail) {
+        sincronizarIndiceEmails();
+        String emailAtualNormalizado = normalizarEmail(emailAtual);
+        if (emailAtualNormalizado == null) {
+            throw new IllegalArgumentException("O e-mail atual do utilizador é obrigatório.");
+        }
+        Utilizador utilizador = utilizadoresPorEmail.get(emailAtualNormalizado);
+        if (utilizador == null) {
+            throw new IllegalStateException("Não existe nenhuma conta registada com o e-mail atual indicado.");
+        }
+        return alterarEmail(utilizador, novoEmail);
     }
 
     /**
@@ -228,8 +295,10 @@ public final class AuthService {
      *
      * @param email endereço de e-mail a pesquisar
      * @return {@code true} se existir; {@code false} caso contrário
+     * @throws IllegalStateException se tiver ocorrido conflito de e-mail por mutação externa de contas registadas
      */
     public boolean existeEmail(String email) {
+        sincronizarIndiceEmails();
         String emailNormalizado = normalizarEmail(email);
         return emailNormalizado != null && utilizadoresPorEmail.containsKey(emailNormalizado);
     }
@@ -239,8 +308,10 @@ public final class AuthService {
      *
      * @param email endereço de e-mail
      * @return {@link Optional} com o utilizador encontrado ou vazio se não existir
+     * @throws IllegalStateException se tiver ocorrido conflito de e-mail por mutação externa de contas registadas
      */
     public Optional<Utilizador> procurarPorEmail(String email) {
+        sincronizarIndiceEmails();
         String emailNormalizado = normalizarEmail(email);
         if (emailNormalizado == null) {
             return Optional.empty();
@@ -252,9 +323,11 @@ public final class AuthService {
      * Devolve uma vista não modificável dos utilizadores registados em memória.
      *
      * @return lista de utilizadores
+     * @throws IllegalStateException se tiver ocorrido conflito de e-mail por mutação externa de contas registadas
      */
     public List<Utilizador> listarUtilizadores() {
-        return Collections.unmodifiableList(new ArrayList<>(utilizadoresPorEmail.values()));
+        sincronizarIndiceEmails();
+        return Collections.unmodifiableList(new ArrayList<>(utilizadores));
     }
 
     /**
@@ -273,6 +346,47 @@ public final class AuthService {
      */
     public List<Membro> listarMembros() {
         return Collections.unmodifiableList(new ArrayList<>(membros));
+    }
+
+    private boolean estaRegistado(Utilizador alvo) {
+        for (Utilizador registado : utilizadores) {
+            if (registado == alvo) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void sincronizarIndiceEmails() {
+        boolean desatualizado = utilizadoresPorEmail.size() != utilizadores.size();
+        if (!desatualizado) {
+            for (Utilizador utilizador : utilizadores) {
+                String emailAtual = normalizarEmail(utilizador.getEmail());
+                if (emailAtual == null || utilizadoresPorEmail.get(emailAtual) != utilizador) {
+                    desatualizado = true;
+                    break;
+                }
+            }
+        }
+        if (!desatualizado) {
+            return;
+        }
+
+        Map<String, Utilizador> novoIndice = new LinkedHashMap<>();
+        for (Utilizador utilizador : utilizadores) {
+            String emailAtual = normalizarEmail(utilizador.getEmail());
+            if (emailAtual == null) {
+                throw new IllegalStateException("Existe um utilizador registado sem e-mail válido.");
+            }
+            Utilizador existente = novoIndice.putIfAbsent(emailAtual, utilizador);
+            if (existente != null && existente != utilizador) {
+                throw new IllegalStateException(
+                        "Conflito de unicidade detetado: existem múltiplas contas com o e-mail '" + emailAtual + "'.");
+            }
+        }
+
+        utilizadoresPorEmail.clear();
+        utilizadoresPorEmail.putAll(novoIndice);
     }
 
     private static void validarCatalogo(TipoUtilizador tipoAdulto, PapelAgregado papelGestor,
