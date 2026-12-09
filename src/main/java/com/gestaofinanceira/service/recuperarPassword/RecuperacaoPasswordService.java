@@ -1,5 +1,7 @@
-package com.gestaofinanceira.service;
+package com.gestaofinanceira.service.recuperarPassword;
 
+import com.gestaofinanceira.service.NotificacaoService;
+import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
