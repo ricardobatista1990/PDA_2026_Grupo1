@@ -60,9 +60,9 @@ public class Movimento implements EntidadeIdentificavel {
         setRubrica(rubrica);
         setFornecedor(fornecedor);
         setDespesaRecorrente(despesaRecorrente);
-        setFechoMensal(fechoMensal);
         setValor(valor);
         setDataDocumento(dataDocumento);
+        setFechoMensal(fechoMensal);
         setDataRegisto(dataRegisto);
         setDescricao(descricao);
         setNomeComercial(nomeComercial);
@@ -162,12 +162,23 @@ public class Movimento implements EntidadeIdentificavel {
     // Guarda o fecho mensal associado.
     public void setFechoMensal(FechoMensal fechoMensal) {
         validarAgregadoDoFecho(agregado, fechoMensal);
+        validarPeriodoDoFecho(dataDocumento, fechoMensal);
         this.fechoMensal = fechoMensal;
     }
 
     private static void validarAgregadoDoFecho(Agregado agregado, FechoMensal fechoMensal) {
         if (fechoMensal != null && (agregado == null || !agregado.equals(fechoMensal.getAgregado()))) {
             throw new IllegalArgumentException("O fecho mensal deve pertencer ao agregado do movimento.");
+        }
+    }
+
+    private static void validarPeriodoDoFecho(LocalDate dataDocumento, FechoMensal fechoMensal) {
+        if (fechoMensal == null) {
+            return;
+        }
+        if (dataDocumento == null || !Integer.valueOf(dataDocumento.getYear()).equals(fechoMensal.getAno())
+                || !Integer.valueOf(dataDocumento.getMonthValue()).equals(fechoMensal.getMes())) {
+            throw new IllegalArgumentException("O fecho mensal deve corresponder ao mês da data do documento.");
         }
     }
 
@@ -200,6 +211,7 @@ public class Movimento implements EntidadeIdentificavel {
         if (dataDocumento == null) {
             throw new IllegalArgumentException("A data do documento (ótica económica) é obrigatória.");
         }
+        validarPeriodoDoFecho(dataDocumento, fechoMensal);
         this.dataDocumento = dataDocumento;
     }
 

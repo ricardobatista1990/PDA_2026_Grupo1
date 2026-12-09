@@ -5,19 +5,17 @@ import com.gestaofinanceira.model.ValidacaoId;
 
 import com.gestaofinanceira.model.agregado.Agregado;
 
-import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
  * Representa o fecho mensal das contas de um agregado familiar.
  * Serve para controlar se um determinado mês está fechado (bloqueado) ou aberto para novos movimentos.
  */
-public class FechoMensal implements Serializable, EntidadeIdentificavel {
+public class FechoMensal implements EntidadeIdentificavel {
 
     // === Atributos ===
 
     // Número de versão usado pelo Java para garantir compatibilidade ao guardar ou enviar este objeto.
-    private static final long serialVersionUID = 1L;
 
     // Guarda os dados principais de cada fecho mensal (correspondem às colunas da base de dados).
     private Long id;
