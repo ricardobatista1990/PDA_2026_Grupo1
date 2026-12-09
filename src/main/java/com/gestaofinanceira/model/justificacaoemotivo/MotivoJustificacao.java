@@ -1,4 +1,4 @@
-package com.gestaofinanceira.model.Justificacao_e_Motivo;
+package com.gestaofinanceira.model.justificacaoemotivo;
 
 import com.gestaofinanceira.model.ValidacaoId;
 

@@ -77,9 +77,6 @@ public final class LinhaOrcamento implements EntidadeIdentificavel {
     public LinhaOrcamento(Long id, OrcamentoAnual orcamentoAnual, Rubrica rubrica,
                           BigDecimal valorPrevisto, BigDecimal percentagemRendimento) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador da linha deve ser positivo.");
-        }
         this.id = id;
         this.orcamentoAnual = Objects.requireNonNull(orcamentoAnual, "O orçamento anual é obrigatório.");
         this.rubrica = Objects.requireNonNull(rubrica, "A rubrica é obrigatória.");

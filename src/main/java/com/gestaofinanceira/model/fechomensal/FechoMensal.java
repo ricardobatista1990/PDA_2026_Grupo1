@@ -5,19 +5,15 @@ import com.gestaofinanceira.model.ValidacaoId;
 
 import com.gestaofinanceira.model.agregado.Agregado;
 
-import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
  * Representa o fecho mensal das contas de um agregado familiar.
  * Serve para controlar se um determinado mês está fechado (bloqueado) ou aberto para novos movimentos.
  */
-public class FechoMensal implements Serializable, EntidadeIdentificavel {
+public class FechoMensal implements EntidadeIdentificavel {
 
     // === Atributos ===
-
-    // Número de versão usado pelo Java para garantir compatibilidade ao guardar ou enviar este objeto.
-    private static final long serialVersionUID = 1L;
 
     // Guarda os dados principais de cada fecho mensal (correspondem às colunas da base de dados).
     private Long id;
@@ -73,6 +69,9 @@ public class FechoMensal implements Serializable, EntidadeIdentificavel {
         if (agregado == null) {
             throw new IllegalArgumentException("O agregado associado ao fecho mensal é obrigatório.");
         }
+        if (this.agregado != null && !this.agregado.equals(agregado)) {
+            throw new IllegalStateException("O agregado do fecho mensal já foi definido.");
+        }
         this.agregado = agregado;
     }
 
@@ -91,6 +90,9 @@ public class FechoMensal implements Serializable, EntidadeIdentificavel {
         if (ano == null || ano < 2000 || ano > 2100) {
             throw new IllegalArgumentException("O ano do fecho mensal deve estar entre 2000 e 2100.");
         }
+        if (this.ano != null && !this.ano.equals(ano)) {
+            throw new IllegalStateException("O ano do fecho mensal já foi definido.");
+        }
         this.ano = ano;
     }
 
@@ -103,6 +105,9 @@ public class FechoMensal implements Serializable, EntidadeIdentificavel {
     public void setMes(Integer mes) {
         if (mes == null || mes < 1 || mes > 12) {
             throw new IllegalArgumentException("O mês do fecho mensal deve estar entre 1 e 12.");
+        }
+        if (this.mes != null && !this.mes.equals(mes)) {
+            throw new IllegalStateException("O mes do fecho mensal já foi definido.");
         }
         this.mes = mes;
     }
@@ -130,7 +135,10 @@ public class FechoMensal implements Serializable, EntidadeIdentificavel {
 
     // Define a data de reabertura, garantindo que acontece depois (ou no mesmo instante) da data de fecho.
     public void setDataReabertura(LocalDateTime dataReabertura) {
-        if (dataReabertura != null && this.dataFecho != null && dataReabertura.isBefore(this.dataFecho)) {
+        if (dataReabertura != null && this.dataFecho == null) {
+            throw new IllegalStateException("É necessário fechar antes de reabrir.");
+        }
+        if (dataReabertura != null && dataReabertura.isBefore(this.dataFecho)) {
             throw new IllegalArgumentException("A data de reabertura deve ser igual ou posterior à data de fecho.");
         }
         this.dataReabertura = dataReabertura;

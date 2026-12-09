@@ -18,7 +18,7 @@ public class Periodicidade implements EntidadeIdentificavel {
     private Long id;
     private String designacao;
     private String descricao;
-    private Integer numeroDias;
+    private Long numeroDias;
 
     // -- Construtores --
 
@@ -27,7 +27,7 @@ public class Periodicidade implements EntidadeIdentificavel {
     }
 
     // Cria uma periodicidade com todos os dados.
-    public Periodicidade(Long id, String designacao, String descricao, Integer numeroDias) {
+    public Periodicidade(Long id, String designacao, String descricao, Long numeroDias) {
         ValidacaoId.validar(id);
         setId(id);
         setDesignacao(designacao);
@@ -36,7 +36,7 @@ public class Periodicidade implements EntidadeIdentificavel {
     }
 
     // Cria uma periodicidade sem identificador.
-    public Periodicidade(String designacao, String descricao, Integer numeroDias) {
+    public Periodicidade(String designacao, String descricao, Long numeroDias) {
         this(null, designacao, descricao, numeroDias);
     }
 
@@ -66,7 +66,11 @@ public class Periodicidade implements EntidadeIdentificavel {
         if (designacao == null || designacao.trim().isEmpty()) {
             throw new IllegalArgumentException("A designação da periodicidade é obrigatória.");
         }
-        this.designacao = designacao.trim();
+        String texto = designacao.trim();
+        if (texto != null && texto.codePointCount(0, texto.length()) > 100) {
+            throw new IllegalArgumentException("O campo designacao excede 100 caracteres.");
+        }
+        this.designacao = texto;
     }
 
     // Devolve a descrição da periodicidade.
@@ -79,17 +83,21 @@ public class Periodicidade implements EntidadeIdentificavel {
         if (descricao == null || descricao.trim().isEmpty()) {
             throw new IllegalArgumentException("A descrição da periodicidade é obrigatória.");
         }
-        this.descricao = descricao.trim();
+        String texto = descricao.trim();
+        if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
+            throw new IllegalArgumentException("O campo descricao excede 255 caracteres.");
+        }
+        this.descricao = texto;
     }
 
     // Devolve o número de dias do intervalo.
-    public Integer getNumeroDias() {
+    public Long getNumeroDias() {
         return numeroDias;
     }
 
     // Guarda um número de dias maior que zero.
-    public void setNumeroDias(Integer numeroDias) {
-        if (numeroDias == null || numeroDias <= 0) {
+    public void setNumeroDias(Long numeroDias) {
+        if (numeroDias == null || numeroDias <= 0 || numeroDias > ValidacaoId.MAX_INT_UNSIGNED) {
             throw new IllegalArgumentException("O número de dias de intervalo deve ser estritamente superior a zero.");
         }
         this.numeroDias = numeroDias;

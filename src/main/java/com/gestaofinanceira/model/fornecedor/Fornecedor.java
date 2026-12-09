@@ -108,7 +108,11 @@ public class Fornecedor implements Validavel, Cloneable, EntidadeIdentificavel {
     }
 
     public void setValidado(boolean validado) {
-        this.validado = validado;
+        if (!validado) {
+            invalidar();
+            return;
+        }
+        this.validado = true;
     }
 
     public Long getValidadoPorId() {
@@ -118,6 +122,9 @@ public class Fornecedor implements Validavel, Cloneable, EntidadeIdentificavel {
     /** null = não validado ou validado pela API; se indicado, o id tem de ser positivo. */
     public void setValidadoPorId(Long validadoPorId) {
         ValidacaoId.validar(validadoPorId);
+        if (validadoPorId != null && !validado) {
+            throw new IllegalStateException("O fornecedor tem de estar validado.");
+        }
         this.validadoPorId = validadoPorId;
     }
 

@@ -55,9 +55,6 @@ public final class OrcamentoAnual implements EntidadeIdentificavel {
     public OrcamentoAnual(Long id, Agregado agregado, int ano,
                           LocalDateTime dataConfirmacao, LocalDateTime dataFecho, boolean ativo) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do orçamento deve ser positivo.");
-        }
         this.id = id;
         this.agregado = Objects.requireNonNull(agregado, "O agregado é obrigatório.");
         this.ano = validarAno(ano);

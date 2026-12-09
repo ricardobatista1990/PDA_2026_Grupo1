@@ -63,7 +63,7 @@ public class CodigoRecuperacao implements EntidadeIdentificavel {
         setUtilizador(utilizador);
         setCodigo(codigo);
         setDataExpiracao(dataExpiracao);
-        setUsado(usado);
+        this.usado = usado;
         this.ativo = ativo;
     }
 
@@ -214,13 +214,6 @@ public class CodigoRecuperacao implements EntidadeIdentificavel {
      * @param usado estado de utilização
      * @throws IllegalStateException se o código já estiver marcado como utilizado e se tentar repô-lo como não utilizado
      */
-    public void setUsado(boolean usado) {
-        if (this.usado && !usado) {
-            throw new IllegalStateException("Um código de recuperação já utilizado não pode voltar ao estado por usar.");
-        }
-        this.usado = usado;
-    }
-
     /**
      * Marca o código como utilizado num determinado instante, garantindo que está
      * completo, ativo, ainda não utilizado e dentro do prazo de validade.

@@ -18,9 +18,6 @@ public final class Agregado implements EntidadeIdentificavel {
 
     public Agregado(Long id, String nome, LocalDateTime dataCriacao, boolean ativo) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do agregado deve ser positivo.");
-        }
         this.id = id;
         setNome(nome);
         if (dataCriacao == null) {

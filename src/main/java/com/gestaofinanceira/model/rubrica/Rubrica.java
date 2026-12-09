@@ -21,9 +21,6 @@ public class Rubrica implements EntidadeIdentificavel {
 
     public Rubrica(Long id, String nome, TipoRubrica tipoRubrica, boolean ativo) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador da rubrica deve ser positivo.");
-        }
         this.id = id;
         this.nome = validarTexto(nome, "O nome", 100);
         this.tipoRubrica = Objects.requireNonNull(tipoRubrica, "Indica o tipo da rubrica.");
@@ -123,5 +120,21 @@ public class Rubrica implements EntidadeIdentificavel {
 
     public void setAtivo(boolean ativo) {
         this.ativo = ativo;
+    }
+
+    @Override
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
+            return true;
+        }
+        if (!(objeto instanceof Rubrica outro)) {
+            return false;
+        }
+        return getId() != null && getId().equals(outro.getId());
+    }
+
+    @Override
+    public int hashCode() {
+        return Rubrica.class.hashCode();
     }
 }
