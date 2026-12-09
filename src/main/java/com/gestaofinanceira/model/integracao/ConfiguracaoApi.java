@@ -96,8 +96,15 @@ public class ConfiguracaoApi extends ConfiguracaoBase {
     public void validar() throws ValidacaoException {
         validarTexto("nome", nome, MAX_NOME, true);
         validarTexto("url", url, MAX_URL, true);
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            throw new ValidacaoException("url", "O URL tem de começar por http:// ou https://.");
+        try {
+            java.net.URI endereco = new java.net.URI(url);
+            String esquema = endereco.getScheme();
+            if (endereco.getHost() == null || (!"http".equalsIgnoreCase(esquema) && !"https".equalsIgnoreCase(esquema))
+                    || endereco.getPort() > 65535) {
+                throw new ValidacaoException("url", "Indica um endereço HTTP ou HTTPS com servidor e porta válidos.");
+            }
+        } catch (java.net.URISyntaxException erro) {
+            throw new ValidacaoException("url", "O endereço da API é inválido.");
         }
         validarTexto("chave", chave, MAX_CHAVE, true);
         validarTexto("segredo", segredo, MAX_SEGREDO, false);

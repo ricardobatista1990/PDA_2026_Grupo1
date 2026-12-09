@@ -29,6 +29,9 @@ public final class ConviteService {
     }
 
     public void responder(Convite convite, EstadoConvite resposta) {
+        if (resposta == null) {
+            throw new IllegalArgumentException("Indica o estado de resposta.");
+        }
         String nome = resposta.getDesignacao();
         if (!EstadoConvite.ACEITE.equals(nome) && !EstadoConvite.RECUSADO.equals(nome)) {
             throw new IllegalArgumentException("A resposta deve ser Aceite ou Recusado.");
@@ -39,7 +42,7 @@ public final class ConviteService {
     }
 
     public void cancelar(Convite convite, EstadoConvite cancelado) {
-        if (!EstadoConvite.CANCELADO.equals(cancelado.getDesignacao())) {
+        if (cancelado == null || !EstadoConvite.CANCELADO.equals(cancelado.getDesignacao())) {
             throw new IllegalArgumentException("Indica o estado Cancelado.");
         }
         consultarEstado(convite);
@@ -47,6 +50,9 @@ public final class ConviteService {
     }
 
     private void atualizarValidade(Convite convite, LocalDateTime agora) {
+        if (convite == null) {
+            throw new IllegalArgumentException("Indica o convite.");
+        }
         if (EstadoConvite.PENDENTE.equals(convite.getEstado().getDesignacao())
                 && !agora.isBefore(convite.getDataEnvio().plusDays(VALIDADE_DIAS))) {
             convite.mudarEstado(expirado, null);
