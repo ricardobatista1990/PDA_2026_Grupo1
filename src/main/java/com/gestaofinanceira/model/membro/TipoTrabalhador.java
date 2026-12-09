@@ -1,12 +1,15 @@
 package com.gestaofinanceira.model.membro;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.util.Locale;
-import java.util.Objects;
 
 /**
  * Representa o tipo de trabalhador de um membro no agregado.
  */
-public class TipoTrabalhador {
+public class TipoTrabalhador implements EntidadeIdentificavel {
 
     // Designações pré-definidas na base de dados
     public static final String DESIGNACAO_CONTA_OUTREM = "Trabalhador por conta de outrem";
@@ -15,7 +18,7 @@ public class TipoTrabalhador {
     public static final int MAX_DESIGNACAO = 100;
     public static final int MAX_DESCRICAO = 255;
 
-    private Integer id;
+    private Long id;
     private String designacao;
     private String descricao;
 
@@ -44,7 +47,8 @@ public class TipoTrabalhador {
      * @param descricao  descrição do tipo de trabalhador
      * @throws IllegalArgumentException se algum argumento for inválido
      */
-    public TipoTrabalhador(Integer id, String designacao, String descricao) {
+    public TipoTrabalhador(Long id, String designacao, String descricao) {
+        ValidacaoId.validar(id);
         setId(id);
         setDesignacao(designacao);
         setDescricao(descricao);
@@ -55,7 +59,7 @@ public class TipoTrabalhador {
      *
      * @return identificador ou {@code null} se ainda não estiver persistido
      */
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
@@ -65,9 +69,10 @@ public class TipoTrabalhador {
      * @param id identificador positivo ou {@code null}
      * @throws IllegalArgumentException se {@code id} for menor ou igual a zero
      */
-    public void setId(Integer id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O id do tipo de trabalhador deve ser um número positivo.");
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }
@@ -125,20 +130,19 @@ public class TipoTrabalhador {
     }
 
     @Override
-    public boolean equals(Object obj) {
-        if (this == obj) {
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof TipoTrabalhador)) {
+        if (!(objeto instanceof TipoTrabalhador outro)) {
             return false;
         }
-        TipoTrabalhador outro = (TipoTrabalhador) obj;
-        return this.designacao != null && this.designacao.equalsIgnoreCase(outro.designacao);
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(designacao == null ? null : designacao.toLowerCase(Locale.ROOT));
+        return TipoTrabalhador.class.hashCode();
     }
 
     @Override

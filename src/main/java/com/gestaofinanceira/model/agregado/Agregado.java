@@ -1,9 +1,13 @@
 package com.gestaofinanceira.model.agregado;
 
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.time.LocalDateTime;
 
-public final class Agregado {
-    private Integer id;
+public final class Agregado implements EntidadeIdentificavel {
+    private Long id;
     private String nome;
     private final LocalDateTime dataCriacao;
     private boolean ativo;
@@ -12,10 +16,8 @@ public final class Agregado {
         this(null, nome, LocalDateTime.now(), true);
     }
 
-    public Agregado(Integer id, String nome, LocalDateTime dataCriacao, boolean ativo) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do agregado deve ser positivo.");
-        }
+    public Agregado(Long id, String nome, LocalDateTime dataCriacao, boolean ativo) {
+        ValidacaoId.validar(id);
         this.id = id;
         setNome(nome);
         if (dataCriacao == null) {
@@ -25,16 +27,14 @@ public final class Agregado {
         this.ativo = ativo;
     }
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(Integer id) {
-        if (id == null || id <= 0) {
-            throw new IllegalArgumentException("O identificador do agregado deve ser positivo.");
-        }
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
         if (this.id != null && !this.id.equals(id)) {
-            throw new IllegalStateException("O identificador do agregado já foi atribuído.");
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }

@@ -1,6 +1,8 @@
 package com.gestaofinanceira.model.notificacao;
 
-import java.util.Objects;
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+import com.gestaofinanceira.model.ValidacaoId;
+
 import com.gestaofinanceira.model.integracao.Validavel;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
@@ -8,13 +10,13 @@ import com.gestaofinanceira.model.integracao.ValidacaoException;
  * Categoria de uma notificação (ex.: convite, recuperação de palavra-passe, alerta).
  * Tabela: tipo_notificacao.
  */
-public class TipoNotificacao implements Validavel, Cloneable {
+public class TipoNotificacao implements Validavel, Cloneable, EntidadeIdentificavel {
 
     // Tamanhos das colunas VARCHAR
     public static final int MAX_DESIGNACAO = 100;
     public static final int MAX_DESCRICAO = 255;
 
-    private Integer id;           // null enquanto não foi guardado na BD
+    private Long id;           // null enquanto não foi guardado na BD
     private String designacao;    // UNIQUE
     private String descricao;
     private boolean ativo;
@@ -33,19 +35,19 @@ public class TipoNotificacao implements Validavel, Cloneable {
     }
 
     /** Tipo lido da BD (SELECT). */
-    public TipoNotificacao(Integer id, String designacao, String descricao, boolean ativo) {
-        this.id = id;
+    public TipoNotificacao(Long id, String designacao, String descricao, boolean ativo) {
+        setId(id);
         setDesignacao(designacao);
         setDescricao(descricao);
         this.ativo = ativo;
     }
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(Integer id) {
-        this.id = id;
+    public void setId(Long id) {
+        this.id = ValidacaoId.atribuir(this.id, id);
     }
 
     public String getDesignacao() {
@@ -106,21 +108,19 @@ public class TipoNotificacao implements Validavel, Cloneable {
 
     /** Iguais se tiverem a mesma designação (UNIQUE na BD; a collation ignora maiúsculas). */
     @Override
-    public boolean equals(Object obj) {
-        if (this == obj) {
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof TipoNotificacao)) {
+        if (!(objeto instanceof TipoNotificacao outro)) {
             return false;
         }
-        TipoNotificacao outro = (TipoNotificacao) obj;
-        return designacao == null ? outro.designacao == null
-                : designacao.equalsIgnoreCase(outro.designacao);
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(designacao == null ? null : designacao.toLowerCase());
+        return TipoNotificacao.class.hashCode();
     }
 
     /** Usado pela ComboBox do JavaFX (escolher o tipo num template) para mostrar o texto. */

@@ -1,6 +1,5 @@
 package com.gestaofinanceira.model.integracao;
 
-import java.util.Objects;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
 /**
@@ -36,7 +35,7 @@ public class ConfiguracaoApi extends ConfiguracaoBase {
     }
 
     /** Configuração lida da BD (SELECT). */
-    public ConfiguracaoApi(Integer id, String nome, String url, String chave, String segredo,
+    public ConfiguracaoApi(Long id, String nome, String url, String chave, String segredo,
                            int limitePedidos, boolean ativo) {
         super(id, ativo);
         setNome(nome);
@@ -97,8 +96,15 @@ public class ConfiguracaoApi extends ConfiguracaoBase {
     public void validar() throws ValidacaoException {
         validarTexto("nome", nome, MAX_NOME, true);
         validarTexto("url", url, MAX_URL, true);
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            throw new ValidacaoException("url", "O URL tem de começar por http:// ou https://.");
+        try {
+            java.net.URI endereco = new java.net.URI(url);
+            String esquema = endereco.getScheme();
+            if (endereco.getHost() == null || (!"http".equalsIgnoreCase(esquema) && !"https".equalsIgnoreCase(esquema))
+                    || endereco.getPort() == 0 || endereco.getPort() > 65535) {
+                throw new ValidacaoException("url", "Indica um endereço HTTP ou HTTPS com servidor e porta válidos.");
+            }
+        } catch (java.net.URISyntaxException erro) {
+            throw new ValidacaoException("url", "O endereço da API é inválido.");
         }
         validarTexto("chave", chave, MAX_CHAVE, true);
         validarTexto("segredo", segredo, MAX_SEGREDO, false);
@@ -123,29 +129,19 @@ public class ConfiguracaoApi extends ConfiguracaoBase {
      * preenchido: dois objetos vazios não são iguais. Um com id e outro sem id: diferentes.
      */
     @Override
-    public boolean equals(Object obj) {
-        if (this == obj) {
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof ConfiguracaoApi)) {
+        if (!(objeto instanceof ConfiguracaoApi outro)) {
             return false;
         }
-        ConfiguracaoApi outra = (ConfiguracaoApi) obj;
-        if (getId() != null && outra.getId() != null) {
-            return getId().equals(outra.getId());
-        }
-        if (getId() == null && outra.getId() == null) {
-            return nome != null && !nome.isEmpty() && nome.equalsIgnoreCase(outra.nome);
-        }
-        return false;
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override
     public int hashCode() {
-        if (getId() != null) {
-            return Objects.hash(getId());
-        }
-        return Objects.hash(nome == null ? null : nome.toLowerCase());
+        return ConfiguracaoApi.class.hashCode();
     }
 
     /** Não inclui chave nem segredo, para não aparecerem em logs. */

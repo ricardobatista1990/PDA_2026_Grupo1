@@ -1,4 +1,8 @@
-package com.gestaofinanceira.model.Ajuda_e_Suporte;
+package com.gestaofinanceira.model.ajudaesuporte;
+
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
 
 import java.nio.charset.StandardCharsets;
 
@@ -8,12 +12,12 @@ import java.nio.charset.StandardCharsets;
  *
  * CategoriaAjuda esta no mesmo pacote, por isso nao e preciso import.
  */
-public class PerguntaFrequente {
+public class PerguntaFrequente implements EntidadeIdentificavel {
 
     private static final int PERGUNTA_MAX = 500;          // VARCHAR(500) na base de dados
     private static final int RESPOSTA_MAX_BYTES = 65535;  // TEXT na base de dados, medido em bytes UTF-8
 
-    private Integer id;                // null = ainda nao gravada; depois de atribuido, nao pode mudar
+    private Long id;                // null = ainda nao gravada; depois de atribuido, nao pode mudar
     private CategoriaAjuda categoria;  // cada pergunta pertence a 1 categoria
     private String pergunta;
     private String resposta;
@@ -25,8 +29,9 @@ public class PerguntaFrequente {
     }
 
     /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
-    public PerguntaFrequente(Integer id, CategoriaAjuda categoria, String pergunta,
+    public PerguntaFrequente(Long id, CategoriaAjuda categoria, String pergunta,
                              String resposta, boolean ativo) {
+        ValidacaoId.validar(id);
         if (id != null) {
             validarId(id);
         }
@@ -39,16 +44,16 @@ public class PerguntaFrequente {
 
     // ---------- Getters e setters ----------
 
-    public Integer getId() { return id; }
+    public Long getId() { return id; }
 
     /**
      * Atribui o id depois de a pergunta ser gravada. So pode ser feito uma vez.
      */
-    public void setId(Integer id) {
-        if (this.id != null) {
-            throw new IllegalStateException("O id ja foi atribuido e nao pode ser alterado.");
+    public void setId(Long id) {
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
-        validarId(id);
         this.id = id;
     }
 
@@ -109,7 +114,7 @@ public class PerguntaFrequente {
 
     // ---------- Validacao do id (privado) ----------
 
-    private static void validarId(Integer id) {
+    private static void validarId(Long id) {
         if (id == null || id <= 0) {
             throw new IllegalArgumentException("O id tem de ser um numero positivo.");
         }

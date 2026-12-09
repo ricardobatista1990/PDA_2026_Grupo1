@@ -1,6 +1,10 @@
-package com.gestaofinanceira.model.Documento_PDF;
+package com.gestaofinanceira.model.documentopdf;
 
-import com.gestaofinanceira.model.movimento.Movimento;
+import com.gestaofinanceira.model.ValidacaoId;
+
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
+import com.gestaofinanceira.model.movimentos.Movimento;
 import java.util.Objects;
 
 /**
@@ -13,7 +17,7 @@ import java.util.Objects;
  *    (UNIQUE em movimento_id) e na camada DAO, nao aqui.
  *  - Nao implementa OCR.
  */
-public class DocumentoPdf {
+public class DocumentoPdf implements EntidadeIdentificavel {
 
     private static final int NOME_MAX = 255;     // VARCHAR(255) na base de dados
     private static final int CAMINHO_MAX = 500;  // VARCHAR(500) na base de dados
@@ -30,6 +34,7 @@ public class DocumentoPdf {
 
     /** Construtor completo (usado, por exemplo, ao ler da base de dados). O id pode ser null. */
     public DocumentoPdf(Long id, Movimento movimento, String nomeFicheiro, String caminho) {
+        ValidacaoId.validar(id);
         setId(id);
         setMovimento(movimento);
         setNomeFicheiro(nomeFicheiro);
@@ -41,8 +46,9 @@ public class DocumentoPdf {
     public Long getId() { return id; }
 
     public void setId(Long id) {
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador deve ser positivo.");
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }
@@ -100,7 +106,7 @@ public class DocumentoPdf {
 
     @Override
     public int hashCode() {
-        return Objects.hash(id);
+        return DocumentoPdf.class.hashCode();
     }
 
     @Override

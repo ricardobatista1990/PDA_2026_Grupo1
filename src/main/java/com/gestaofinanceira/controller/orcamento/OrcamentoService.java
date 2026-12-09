@@ -1,0 +1,208 @@
+package com.gestaofinanceira.controller.orcamento;
+
+import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.model.rubrica.TipoRubrica;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Gerir o orçamento anual (PK2, cartão D08): UC07 Definir, UC15 Editar e UC16 Eliminar.
+ *
+ * <p>Regras que juntam vários objetos e que, por isso, não cabem no
+ * {@link OrcamentoAnual} nem na {@link LinhaOrcamento} (M18):
+ * <ul>
+ *   <li>um só orçamento por ano em cada agregado, mesmo eliminado (UNIQUE no SQL);</li>
+ *   <li>depois de confirmado (aceite), o orçamento já não pode ser alterado nem eliminado;</li>
+ *   <li>uma só linha por rubrica em cada orçamento;</li>
+ *   <li>totais, saldo previsto e aviso de orçamento deficitário (RF-ORC-06 e RF-ORC-07).</li>
+ * </ul>
+ *
+ * <p><b>Não grava nada</b> (sem JDBC/MySQL nesta fase): recebe as listas já carregadas,
+ * verifica as regras e devolve o resultado. Quem grava é o repository, mais tarde.
+ * A notificação dos membros (UC08) é do D11. As propostas automáticas e a cópia do ano
+ * anterior estão no D09 ({@code PropostaOrcamento}).
+ *
+ * @author Ricardo Batista
+ */
+public final class OrcamentoService {
+
+    // ================================================================ UC07 · Definir orçamento
+
+    /**
+     * Cria o orçamento de um ano (em preparação, ainda por confirmar).
+     *
+     * @param orcamentosDoAgregado os orçamentos que o agregado já tem (para não repetir o ano)
+     */
+    public OrcamentoAnual criarOrcamento(Agregado agregado, int ano, List<OrcamentoAnual> orcamentosDoAgregado) {
+        Objects.requireNonNull(agregado, "O agregado é obrigatório.");
+        Objects.requireNonNull(orcamentosDoAgregado, "Indica os orçamentos do agregado.");
+        for (OrcamentoAnual existente : orcamentosDoAgregado) {
+            if (!mesmoAgregado(existente.getAgregado(), agregado)) {
+                throw new IllegalArgumentException("Há orçamentos que não são deste agregado.");
+            }
+            if (existente.getAno() == ano) {
+                // UNIQUE (agregado_id, ano) no SQL: conta também os orçamentos eliminados (ativo = false)
+                throw new IllegalStateException(existente.isAtivo()
+                        ? "O agregado já tem um orçamento para " + ano + "."
+                        : "O orçamento de " + ano + " foi eliminado; reative-o em vez de criar outro.");
+            }
+        }
+        return new OrcamentoAnual(agregado, ano);   // valida o ano e se o agregado está ativo
+    }
+
+    /**
+     * Acrescenta uma linha introduzida à mão (valor ANUAL da rubrica).
+     *
+     * @param linhas as linhas que o orçamento já tem (para não repetir a rubrica)
+     */
+    public LinhaOrcamento adicionarLinha(OrcamentoAnual orcamento, List<LinhaOrcamento> linhas,
+                                         Rubrica rubrica, BigDecimal valorAnual) {
+        exigirLinhasDoOrcamento(orcamento, linhas);
+        Objects.requireNonNull(rubrica, "A rubrica é obrigatória.");
+        if (procurarLinha(linhas, rubrica) != null) {
+            throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
+        }
+        exigirEmPreparacao(orcamento);
+        // A LinhaOrcamento verifica: orçamento aberto e ativo, rubrica ativa, valor ≥ 0 com 2 casas.
+        return new LinhaOrcamento(orcamento, rubrica, valorAnual);
+    }
+
+    /**
+     * O Gestor confirma o orçamento (RF-ORC-05). Precisa de pelo menos uma linha.
+     * Se for deficitário, confirma na mesma: o resumo devolvido serve para mostrar o aviso (RF-ORC-07).
+     */
+    public ResumoOrcamento confirmarOrcamento(OrcamentoAnual orcamento, List<LinhaOrcamento> linhas) {
+        exigirLinhasDoOrcamento(orcamento, linhas);
+        if (linhas.isEmpty()) {
+            throw new IllegalStateException("O orçamento tem de ter pelo menos uma linha.");
+        }
+        orcamento.confirmar();   // recusa se já confirmado ou desativado
+        return calcularResumo(linhas);
+    }
+
+    /** Totais de rendimentos e de gastos, saldo previsto e se é deficitário (RF-ORC-06). */
+    public ResumoOrcamento calcularResumo(List<LinhaOrcamento> linhas) {
+        Objects.requireNonNull(linhas, "Indica as linhas do orçamento.");
+        BigDecimal rendimentos = BigDecimal.ZERO.setScale(LinhaOrcamento.CASAS_DECIMAIS);
+        BigDecimal gastos = BigDecimal.ZERO.setScale(LinhaOrcamento.CASAS_DECIMAIS);
+        for (LinhaOrcamento linha : linhas) {
+            if (isRendimento(linha.getRubrica())) {
+                rendimentos = rendimentos.add(linha.getValorPrevisto());
+            } else {
+                gastos = gastos.add(linha.getValorPrevisto());
+            }
+        }
+        return new ResumoOrcamento(rendimentos, gastos);
+    }
+
+    // ================================================================ UC15 · Editar orçamento
+
+    /**
+     * Muda o valor anual de uma linha e devolve o resumo atualizado (RF-ORC-06).
+     * Só enquanto o orçamento está em preparação: depois de confirmado é recusado.
+     */
+    public ResumoOrcamento alterarValor(OrcamentoAnual orcamento, List<LinhaOrcamento> linhas,
+                                        LinhaOrcamento linha, BigDecimal novoValorAnual) {
+        exigirLinhasDoOrcamento(orcamento, linhas);
+        exigirLinhaNaLista(linhas, linha);
+        exigirEmPreparacao(orcamento);
+        linha.setValorPrevisto(novoValorAnual);
+        return calcularResumo(linhas);
+    }
+
+    /**
+     * Tira uma linha do orçamento. Devolve a lista nova; a lista recebida não é alterada.
+     * O repository apaga depois a linha (no SQL, linha_orcamento não tem coluna ativo).
+     */
+    public List<LinhaOrcamento> removerLinha(OrcamentoAnual orcamento, List<LinhaOrcamento> linhas,
+                                             LinhaOrcamento linha) {
+        exigirLinhasDoOrcamento(orcamento, linhas);
+        exigirLinhaNaLista(linhas, linha);
+        exigirEmPreparacao(orcamento);
+        List<LinhaOrcamento> restantes = new ArrayList<>();
+        for (LinhaOrcamento l : linhas) {
+            if (l != linha) {
+                restantes.add(l);
+            }
+        }
+        return List.copyOf(restantes);
+    }
+
+    // ================================================================ UC16 · Eliminar orçamento
+
+    /** Eliminação lógica (RF-ORC-09, RN-12). Depois de confirmado já não pode ser eliminado. */
+    public void eliminarOrcamento(OrcamentoAnual orcamento) {
+        Objects.requireNonNull(orcamento, "O orçamento é obrigatório.");
+        if (!orcamento.isAtivo()) {
+            throw new IllegalStateException("O orçamento já está eliminado.");
+        }
+        if (orcamento.isConfirmado()) {
+            throw new IllegalStateException("O orçamento já foi confirmado; não pode ser eliminado.");
+        }
+        orcamento.desativar();
+    }
+
+    // ================================================================ ajudantes
+
+    /** Só se mexe num orçamento ativo e ainda por confirmar (depois de aceite fica fixo). */
+    private static void exigirEmPreparacao(OrcamentoAnual orcamento) {
+        if (!orcamento.isAtivo()) {
+            throw new IllegalStateException("O orçamento foi eliminado; não pode ser alterado.");
+        }
+        if (orcamento.isConfirmado()) {
+            throw new IllegalStateException("O orçamento já foi confirmado; não pode ser alterado.");
+        }
+    }
+
+    /** As linhas pertencem mesmo a este orçamento? */
+    private static void exigirLinhasDoOrcamento(OrcamentoAnual orcamento, List<LinhaOrcamento> linhas) {
+        Objects.requireNonNull(orcamento, "O orçamento é obrigatório.");
+        Objects.requireNonNull(linhas, "Indica as linhas do orçamento.");
+        for (LinhaOrcamento linha : linhas) {
+            OrcamentoAnual dono = linha.getOrcamentoAnual();
+            if (dono != orcamento && !mesmoId(dono.getId(), orcamento.getId())) {
+                throw new IllegalArgumentException("Há linhas que não pertencem a este orçamento.");
+            }
+        }
+    }
+
+    private static void exigirLinhaNaLista(List<LinhaOrcamento> linhas, LinhaOrcamento linha) {
+        Objects.requireNonNull(linha, "A linha é obrigatória.");
+        for (LinhaOrcamento l : linhas) {
+            if (l == linha) {
+                return;
+            }
+        }
+        throw new IllegalArgumentException("A linha não faz parte deste orçamento.");
+    }
+
+    /** Procura a linha da rubrica; devolve null se não houver. */
+    private static LinhaOrcamento procurarLinha(List<LinhaOrcamento> linhas, Rubrica rubrica) {
+        for (LinhaOrcamento linha : linhas) {
+            Rubrica r = linha.getRubrica();
+            if (r == rubrica || mesmoId(r.getId(), rubrica.getId())) {
+                return linha;
+            }
+        }
+        return null;
+    }
+
+    private static boolean mesmoAgregado(Agregado a, Agregado b) {
+        return a == b || mesmoId(a.getId(), b.getId());
+    }
+
+    /** Ids iguais e já gravados (equals, não ==: o id é um objeto Long). */
+    private static boolean mesmoId(Long a, Long b) {
+        return a != null && a.equals(b);
+    }
+
+    private static boolean isRendimento(Rubrica rubrica) {
+        return TipoRubrica.RENDIMENTO.equals(rubrica.getTipoRubrica().getDesignacao());
+    }
+}

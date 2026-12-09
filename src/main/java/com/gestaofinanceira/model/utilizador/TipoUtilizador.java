@@ -1,8 +1,11 @@
 package com.gestaofinanceira.model.utilizador;
 
-import java.util.Objects;
+import com.gestaofinanceira.model.ValidacaoId;
 
-public class TipoUtilizador {
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
+
+public class TipoUtilizador implements EntidadeIdentificavel {
     //Designacoes pre-defenidas na base de dados
     public static final String DESIGNACAO_ADMINISTRADOR = "Administrador";
     public static final String DESIGNACAO_ADULTO = "Adulto";
@@ -11,7 +14,7 @@ public class TipoUtilizador {
     public static final int MAX_DESIGNACAO = 100;
     public static final int MAX_DESCRICAO = 255;
 
-    private Integer id;
+    private Long id;
     private String designacao;
     private String descricao;
     private boolean ativo;
@@ -26,7 +29,8 @@ public class TipoUtilizador {
     }
 
     //Construtor completo (ex: ao carregar da base de dados)
-    public TipoUtilizador(Integer id, String designacao, String descricao, boolean ativo){
+    public TipoUtilizador(Long id, String designacao, String descricao, boolean ativo){
+        ValidacaoId.validar(id);
         if (id != null){
             setId(id);
         }
@@ -35,16 +39,14 @@ public class TipoUtilizador {
         setAtivo(ativo);
     }
 
-    public Integer getId(){
+    public Long getId(){
         return id;
     }
 
-    public void setId(Integer id){
-        if (this.id != null){
-            throw new IllegalStateException("O id do tipo de utilizador já foi atribuído e não pode ser alterado.");
-        }
-        if (id == null || id <= 0){
-            throw new IllegalArgumentException("O id do tipo de utilizador deve ser um número positivo.");
+    public void setId(Long id){
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }
@@ -95,23 +97,20 @@ public class TipoUtilizador {
         this.ativo = false;
     }
 
-    @Override 
-    public boolean equals(Object obj){
-        if (this == obj){
+    @Override
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof TipoUtilizador)){
+        if (!(objeto instanceof TipoUtilizador outro)) {
             return false;
         }
-        TipoUtilizador outro = (TipoUtilizador) obj;
-        return this.designacao == null 
-                ? outro.designacao == null 
-                : this.designacao.equalsIgnoreCase(outro.designacao);
+        return getId() != null && getId().equals(outro.getId());
     }
 
-    @Override 
-    public int hashCode(){
-        return Objects.hash(designacao == null ? null : designacao.toLowerCase());
+    @Override
+    public int hashCode() {
+        return TipoUtilizador.class.hashCode();
     }
 
     @Override 

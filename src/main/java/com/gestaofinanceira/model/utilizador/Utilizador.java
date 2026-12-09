@@ -1,9 +1,12 @@
 package com.gestaofinanceira.model.utilizador;
 
-import java.time.LocalDateTime;
-import java.util.Objects;
+import com.gestaofinanceira.model.ValidacaoId;
 
-public class Utilizador {
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
+import java.time.LocalDateTime;
+
+public class Utilizador implements EntidadeIdentificavel {
     public static final int MAX_NOME = 100;
     public static final int MAX_EMAIL = 255;
     public static final int TAMANHO_NIF = 9;
@@ -12,7 +15,7 @@ public class Utilizador {
     private static final String REGEX_EMAIL = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$";
     private static final String REGEX_NIF = "^[0-9]{9}$";
 
-    private Integer id;
+    private Long id;
     private TipoUtilizador tipoUtilizador;
     private String nome;
     private String email;
@@ -43,8 +46,9 @@ public class Utilizador {
     }
 
     //Construtor completo
-    public Utilizador(Integer id, TipoUtilizador tipoUtilizador, String nome, String email, String nif, String palavraPasse, LocalDateTime dataRegisto, LocalDateTime ultimoLogin, 
+    public Utilizador(Long id, TipoUtilizador tipoUtilizador, String nome, String email, String nif, String palavraPasse, LocalDateTime dataRegisto, LocalDateTime ultimoLogin, 
                     int tentativasFalhadas, boolean bloqueado, LocalDateTime dataBloqueio, boolean ativo){
+        ValidacaoId.validar(id);
                         if (id != null){
                             setId(id);
                         }
@@ -61,16 +65,14 @@ public class Utilizador {
                         setAtivo(ativo);
     }
 
-    public Integer getId(){
+    public Long getId(){
         return id;
     }
 
-    public void setId(Integer id){
-        if (this.id != null){
-            throw new IllegalStateException("O id do utilizador já foi atribuído e não pode ser alterado.");
-        }
-        if (id == null || id <= 0){
-            throw new IllegalArgumentException("O id do utilizador deve ser um número positivo.");
+    public void setId(Long id){
+        ValidacaoId.validar(id);
+        if (this.id != null && !this.id.equals(id)) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
         }
         this.id = id;
     }
@@ -79,7 +81,7 @@ public class Utilizador {
         return tipoUtilizador;
     }
 
-    public Integer getTipoUtilizadorId(){
+    public Long getTipoUtilizadorId(){
         return tipoUtilizador != null ? tipoUtilizador.getId() : null;
     }
 
@@ -113,7 +115,7 @@ public class Utilizador {
         if (email == null || email.trim().isEmpty()){
             throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
         }
-        String valorLimpo = email.trim().toLowerCase();
+        String valorLimpo = email.trim().toLowerCase(java.util.Locale.ROOT);
         if (valorLimpo.length() > MAX_EMAIL){
             throw new IllegalArgumentException("O e-mail não pode exceder " + MAX_EMAIL + " caracteres.");
         }
@@ -254,21 +256,20 @@ public class Utilizador {
         this.ativo = false;
     }
 
-    @Override 
-    public boolean equals(Object obj){
-        if (this == obj){
+    @Override
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof Utilizador)){
+        if (!(objeto instanceof Utilizador outro)) {
             return false;
         }
-        Utilizador outro = (Utilizador) obj;
-        return Objects.equals(this.email, outro.email);
+        return getId() != null && getId().equals(outro.getId());
     }
 
-    @Override 
-    public int hashCode(){
-        return Objects.hash(email);
+    @Override
+    public int hashCode() {
+        return Utilizador.class.hashCode();
     }
 
     @Override 
