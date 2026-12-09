@@ -117,6 +117,7 @@ public class Movimento implements EntidadeIdentificavel {
         if (agregado == null) {
             throw new IllegalArgumentException("O agregado associado ao movimento é obrigatório.");
         }
+        validarAgregadoDoFecho(agregado, fechoMensal);
         this.agregado = agregado;
     }
 
@@ -160,7 +161,14 @@ public class Movimento implements EntidadeIdentificavel {
 
     // Guarda o fecho mensal associado.
     public void setFechoMensal(FechoMensal fechoMensal) {
+        validarAgregadoDoFecho(agregado, fechoMensal);
         this.fechoMensal = fechoMensal;
+    }
+
+    private static void validarAgregadoDoFecho(Agregado agregado, FechoMensal fechoMensal) {
+        if (fechoMensal != null && (agregado == null || !agregado.equals(fechoMensal.getAgregado()))) {
+            throw new IllegalArgumentException("O fecho mensal deve pertencer ao agregado do movimento.");
+        }
     }
 
     // Devolve o valor do movimento.

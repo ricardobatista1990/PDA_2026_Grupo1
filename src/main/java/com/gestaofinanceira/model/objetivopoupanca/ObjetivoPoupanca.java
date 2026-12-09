@@ -1,4 +1,4 @@
-package com.gestaofinanceira.model.Objetivo_Poupanca;
+package com.gestaofinanceira.model.objetivopoupanca;
 
 import com.gestaofinanceira.model.ValidacaoId;
 

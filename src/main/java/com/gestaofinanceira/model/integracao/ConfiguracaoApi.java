@@ -1,6 +1,5 @@
 package com.gestaofinanceira.model.integracao;
 
-import java.util.Objects;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
 /**
@@ -123,29 +122,19 @@ public class ConfiguracaoApi extends ConfiguracaoBase {
      * preenchido: dois objetos vazios não são iguais. Um com id e outro sem id: diferentes.
      */
     @Override
-    public boolean equals(Object obj) {
-        if (this == obj) {
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof ConfiguracaoApi)) {
+        if (!(objeto instanceof ConfiguracaoApi outro)) {
             return false;
         }
-        ConfiguracaoApi outra = (ConfiguracaoApi) obj;
-        if (getId() != null && outra.getId() != null) {
-            return getId().equals(outra.getId());
-        }
-        if (getId() == null && outra.getId() == null) {
-            return nome != null && !nome.isEmpty() && nome.equalsIgnoreCase(outra.nome);
-        }
-        return false;
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override
     public int hashCode() {
-        if (getId() != null) {
-            return Objects.hash(getId());
-        }
-        return Objects.hash(nome == null ? null : nome.toLowerCase());
+        return ConfiguracaoApi.class.hashCode();
     }
 
     /** Não inclui chave nem segredo, para não aparecerem em logs. */

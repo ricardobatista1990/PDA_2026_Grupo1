@@ -16,8 +16,8 @@ public final class ConviteService {
     }
 
     public ConviteService(EstadoConvite expirado, Clock relogio) {
-        if (expirado == null || !EstadoConvite.EXPIRADO.equals(expirado.getDesignacao())) {
-            throw new IllegalArgumentException("Indica o estado Expirado do catálogo.");
+        if (expirado == null || !EstadoConvite.EXPIRADO.equals(expirado.getDesignacao()) || !expirado.isAtivo()) {
+            throw new IllegalArgumentException("Indica um estado Expirado ativo do catálogo.");
         }
         this.expirado = expirado;
         this.relogio = Objects.requireNonNull(relogio);

@@ -54,7 +54,13 @@ public final class PapelAgregado implements EntidadeIdentificavel {
 
     @Override
     public boolean equals(Object objeto) {
-        return objeto instanceof PapelAgregado outro && id != null && id.equals(outro.id);
+        if (this == objeto) {
+            return true;
+        }
+        if (!(objeto instanceof PapelAgregado outro)) {
+            return false;
+        }
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override

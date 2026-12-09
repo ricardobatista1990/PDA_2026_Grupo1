@@ -1,6 +1,5 @@
 package com.gestaofinanceira.model.integracao;
 
-import java.util.Objects;
 import com.gestaofinanceira.model.integracao.MetodoAutenticacao;
 import com.gestaofinanceira.model.integracao.MetodoEncriptacao;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
@@ -151,33 +150,19 @@ public class ConfiguracaoServicoEmail extends ConfiguracaoBase {
      * Um com id e outro sem id: diferentes.
      */
     @Override
-    public boolean equals(Object obj) {
-        if (this == obj) {
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof ConfiguracaoServicoEmail)) {
+        if (!(objeto instanceof ConfiguracaoServicoEmail outro)) {
             return false;
         }
-        ConfiguracaoServicoEmail outra = (ConfiguracaoServicoEmail) obj;
-        if (getId() != null && outra.getId() != null) {
-            return getId().equals(outra.getId());
-        }
-        if (getId() == null && outra.getId() == null) {
-            return servidor != null && !servidor.isEmpty()
-                    && utilizador != null && !utilizador.isEmpty()
-                    && servidor.equalsIgnoreCase(outra.servidor)
-                    && porta == outra.porta
-                    && utilizador.equals(outra.utilizador);
-        }
-        return false;
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override
     public int hashCode() {
-        if (getId() != null) {
-            return Objects.hash(getId());
-        }
-        return Objects.hash(servidor == null ? null : servidor.toLowerCase(), porta, utilizador);
+        return ConfiguracaoServicoEmail.class.hashCode();
     }
 
     /** Não inclui a palavra-passe. */

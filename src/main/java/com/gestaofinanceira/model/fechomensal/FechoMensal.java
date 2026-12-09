@@ -130,7 +130,10 @@ public class FechoMensal implements Serializable, EntidadeIdentificavel {
 
     // Define a data de reabertura, garantindo que acontece depois (ou no mesmo instante) da data de fecho.
     public void setDataReabertura(LocalDateTime dataReabertura) {
-        if (dataReabertura != null && this.dataFecho != null && dataReabertura.isBefore(this.dataFecho)) {
+        if (dataReabertura != null && this.dataFecho == null) {
+            throw new IllegalStateException("É necessário fechar antes de reabrir.");
+        }
+        if (dataReabertura != null && dataReabertura.isBefore(this.dataFecho)) {
             throw new IllegalArgumentException("A data de reabertura deve ser igual ou posterior à data de fecho.");
         }
         this.dataReabertura = dataReabertura;
