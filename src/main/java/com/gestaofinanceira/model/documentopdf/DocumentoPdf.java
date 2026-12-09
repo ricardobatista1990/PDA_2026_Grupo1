@@ -1,4 +1,4 @@
-package com.gestaofinanceira.model.Documento_PDF;
+package com.gestaofinanceira.model.documentopdf;
 
 import com.gestaofinanceira.model.ValidacaoId;
 

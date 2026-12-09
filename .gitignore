@@ -56,5 +56,6 @@ secrets.*
 # Logs
 *.log
 logs/
-~.xlsx
-~.docx
+~$*
+
+/db.properties

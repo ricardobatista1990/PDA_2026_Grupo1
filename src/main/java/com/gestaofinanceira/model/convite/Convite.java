@@ -124,4 +124,20 @@ public final class Convite implements EntidadeIdentificavel {
     public EstadoConvite getEstado() {
         return estado;
     }
+
+    @Override
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
+            return true;
+        }
+        if (!(objeto instanceof Convite outro)) {
+            return false;
+        }
+        return getId() != null && getId().equals(outro.getId());
+    }
+
+    @Override
+    public int hashCode() {
+        return Convite.class.hashCode();
+    }
 }

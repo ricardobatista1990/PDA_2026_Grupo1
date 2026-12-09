@@ -19,9 +19,6 @@ public final class TipoRubrica implements EntidadeIdentificavel {
 
     public TipoRubrica(Long id, String designacao, String descricao) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do tipo deve ser positivo.");
-        }
 
         String nome;
         if (GASTO.equalsIgnoreCase(designacao) || "Despesa".equalsIgnoreCase(designacao)) {
@@ -68,5 +65,21 @@ public final class TipoRubrica implements EntidadeIdentificavel {
      */
     public String getCategoria() {
         return designacao;
+    }
+
+    @Override
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
+            return true;
+        }
+        if (!(objeto instanceof TipoRubrica outro)) {
+            return false;
+        }
+        return getId() != null && getId().equals(outro.getId());
+    }
+
+    @Override
+    public int hashCode() {
+        return TipoRubrica.class.hashCode();
     }
 }

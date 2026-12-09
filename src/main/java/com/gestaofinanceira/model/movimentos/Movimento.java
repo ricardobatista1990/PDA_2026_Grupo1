@@ -60,9 +60,9 @@ public class Movimento implements EntidadeIdentificavel {
         setRubrica(rubrica);
         setFornecedor(fornecedor);
         setDespesaRecorrente(despesaRecorrente);
-        setFechoMensal(fechoMensal);
         setValor(valor);
         setDataDocumento(dataDocumento);
+        setFechoMensal(fechoMensal);
         setDataRegisto(dataRegisto);
         setDescricao(descricao);
         setNomeComercial(nomeComercial);
@@ -117,6 +117,7 @@ public class Movimento implements EntidadeIdentificavel {
         if (agregado == null) {
             throw new IllegalArgumentException("O agregado associado ao movimento é obrigatório.");
         }
+        validarAgregadoDoFecho(agregado, fechoMensal);
         this.agregado = agregado;
     }
 
@@ -160,7 +161,25 @@ public class Movimento implements EntidadeIdentificavel {
 
     // Guarda o fecho mensal associado.
     public void setFechoMensal(FechoMensal fechoMensal) {
+        validarAgregadoDoFecho(agregado, fechoMensal);
+        validarPeriodoDoFecho(dataDocumento, fechoMensal);
         this.fechoMensal = fechoMensal;
+    }
+
+    private static void validarAgregadoDoFecho(Agregado agregado, FechoMensal fechoMensal) {
+        if (fechoMensal != null && (agregado == null || !agregado.equals(fechoMensal.getAgregado()))) {
+            throw new IllegalArgumentException("O fecho mensal deve pertencer ao agregado do movimento.");
+        }
+    }
+
+    private static void validarPeriodoDoFecho(LocalDate dataDocumento, FechoMensal fechoMensal) {
+        if (fechoMensal == null) {
+            return;
+        }
+        if (dataDocumento == null || !Integer.valueOf(dataDocumento.getYear()).equals(fechoMensal.getAno())
+                || !Integer.valueOf(dataDocumento.getMonthValue()).equals(fechoMensal.getMes())) {
+            throw new IllegalArgumentException("O fecho mensal deve corresponder ao mês da data do documento.");
+        }
     }
 
     // Devolve o valor do movimento.
@@ -176,6 +195,9 @@ public class Movimento implements EntidadeIdentificavel {
         if (valor.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("O montante do movimento deve ser estritamente superior a zero.");
         }
+        if (valor.stripTrailingZeros().scale() > 2 || valor.compareTo(new BigDecimal("9999999999.99")) > 0) {
+            throw new IllegalArgumentException("O campo valor excede o limite ou a precisão permitida.");
+        }
         this.valor = valor;
     }
 
@@ -189,6 +211,7 @@ public class Movimento implements EntidadeIdentificavel {
         if (dataDocumento == null) {
             throw new IllegalArgumentException("A data do documento (ótica económica) é obrigatória.");
         }
+        validarPeriodoDoFecho(dataDocumento, fechoMensal);
         this.dataDocumento = dataDocumento;
     }
 
@@ -212,7 +235,11 @@ public class Movimento implements EntidadeIdentificavel {
         if (descricao == null || descricao.trim().isEmpty()) {
             throw new IllegalArgumentException("A descrição do movimento é obrigatória.");
         }
-        this.descricao = descricao.trim();
+        String texto = descricao.trim();
+        if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
+            throw new IllegalArgumentException("O campo descricao excede 255 caracteres.");
+        }
+        this.descricao = texto;
     }
 
     // Devolve o nome comercial do movimento.
@@ -222,7 +249,11 @@ public class Movimento implements EntidadeIdentificavel {
 
     // Guarda o nome comercial ou deixa-o vazio.
     public void setNomeComercial(String nomeComercial) {
-        this.nomeComercial = (nomeComercial != null && !nomeComercial.trim().isEmpty()) ? nomeComercial.trim() : null;
+        String texto = (nomeComercial != null && !nomeComercial.trim().isEmpty()) ? nomeComercial.trim() : null;
+        if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
+            throw new IllegalArgumentException("O campo nomeComercial excede 255 caracteres.");
+        }
+        this.nomeComercial = texto;
     }
 
     // Devolve a indicação de movimento necessário.

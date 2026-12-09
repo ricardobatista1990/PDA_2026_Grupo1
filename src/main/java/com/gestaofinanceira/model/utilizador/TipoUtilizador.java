@@ -4,7 +4,6 @@ import com.gestaofinanceira.model.ValidacaoId;
 
 import com.gestaofinanceira.model.EntidadeIdentificavel;
 
-import java.util.Objects;
 
 public class TipoUtilizador implements EntidadeIdentificavel {
     //Designacoes pre-defenidas na base de dados
@@ -98,23 +97,20 @@ public class TipoUtilizador implements EntidadeIdentificavel {
         this.ativo = false;
     }
 
-    @Override 
-    public boolean equals(Object obj){
-        if (this == obj){
+    @Override
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof TipoUtilizador)){
+        if (!(objeto instanceof TipoUtilizador outro)) {
             return false;
         }
-        TipoUtilizador outro = (TipoUtilizador) obj;
-        return this.designacao == null 
-                ? outro.designacao == null 
-                : this.designacao.equalsIgnoreCase(outro.designacao);
+        return getId() != null && getId().equals(outro.getId());
     }
 
-    @Override 
-    public int hashCode(){
-        return Objects.hash(designacao == null ? null : designacao.toLowerCase());
+    @Override
+    public int hashCode() {
+        return TipoUtilizador.class.hashCode();
     }
 
     @Override 

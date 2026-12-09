@@ -20,9 +20,6 @@ public final class EstadoConvite implements EntidadeIdentificavel {
 
     public EstadoConvite(Long id, String designacao, String descricao, boolean ativo) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do estado deve ser positivo.");
-        }
         if (designacao == null || !Set.of(PENDENTE, ACEITE, RECUSADO, EXPIRADO, CANCELADO).contains(designacao)) {
             throw new IllegalArgumentException("Designação de estado desconhecida.");
         }
@@ -47,4 +44,20 @@ public final class EstadoConvite implements EntidadeIdentificavel {
     public String getDescricao() { return descricao; }
     public boolean isAtivo() { return ativo; }
     public void setAtivo(boolean ativo) { this.ativo = ativo; }
+
+    @Override
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
+            return true;
+        }
+        if (!(objeto instanceof EstadoConvite outro)) {
+            return false;
+        }
+        return getId() != null && getId().equals(outro.getId());
+    }
+
+    @Override
+    public int hashCode() {
+        return EstadoConvite.class.hashCode();
+    }
 }

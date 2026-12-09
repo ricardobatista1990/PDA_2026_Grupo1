@@ -16,9 +16,6 @@ public final class PapelAgregado implements EntidadeIdentificavel {
 
     public PapelAgregado(Long id, String designacao, String descricao) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador do papel deve ser positivo.");
-        }
         this.id = id;
         this.designacao = validarTexto(designacao, 100, "designação");
         this.descricao = validarTexto(descricao, 255, "descrição");
@@ -54,7 +51,13 @@ public final class PapelAgregado implements EntidadeIdentificavel {
 
     @Override
     public boolean equals(Object objeto) {
-        return objeto instanceof PapelAgregado outro && id != null && id.equals(outro.id);
+        if (this == objeto) {
+            return true;
+        }
+        if (!(objeto instanceof PapelAgregado outro)) {
+            return false;
+        }
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override

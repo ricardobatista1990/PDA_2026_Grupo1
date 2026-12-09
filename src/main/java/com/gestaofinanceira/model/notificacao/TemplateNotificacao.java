@@ -4,7 +4,6 @@ import com.gestaofinanceira.model.EntidadeIdentificavel;
 import com.gestaofinanceira.model.ValidacaoId;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Objects;
 import com.gestaofinanceira.model.integracao.Validavel;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
@@ -134,21 +133,19 @@ public class TemplateNotificacao implements Validavel, Cloneable, EntidadeIdenti
 
     /** Iguais se forem do mesmo tipo e tiverem o mesmo assunto (a BD não define chave única). */
     @Override
-    public boolean equals(Object obj) {
-        if (this == obj) {
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof TemplateNotificacao)) {
+        if (!(objeto instanceof TemplateNotificacao outro)) {
             return false;
         }
-        TemplateNotificacao outro = (TemplateNotificacao) obj;
-        return Objects.equals(tipoNotificacao, outro.tipoNotificacao)
-                && Objects.equals(assunto, outro.assunto);
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(tipoNotificacao, assunto);
+        return TemplateNotificacao.class.hashCode();
     }
 
     /** Não inclui o conteúdo (pode ser muito longo). */

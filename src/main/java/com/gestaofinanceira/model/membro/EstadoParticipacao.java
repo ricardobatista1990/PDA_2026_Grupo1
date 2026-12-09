@@ -5,7 +5,6 @@ import com.gestaofinanceira.model.ValidacaoId;
 import com.gestaofinanceira.model.EntidadeIdentificavel;
 
 import java.util.Locale;
-import java.util.Objects;
 
 /**
  * Representa o estado da participação de um membro num agregado.
@@ -133,20 +132,19 @@ public class EstadoParticipacao implements EntidadeIdentificavel {
     }
 
     @Override
-    public boolean equals(Object obj) {
-        if (this == obj) {
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof EstadoParticipacao)) {
+        if (!(objeto instanceof EstadoParticipacao outro)) {
             return false;
         }
-        EstadoParticipacao outro = (EstadoParticipacao) obj;
-        return this.designacao != null && this.designacao.equalsIgnoreCase(outro.designacao);
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(designacao == null ? null : designacao.toLowerCase(Locale.ROOT));
+        return EstadoParticipacao.class.hashCode();
     }
 
     @Override

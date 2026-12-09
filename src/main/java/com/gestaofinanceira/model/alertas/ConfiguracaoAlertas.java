@@ -51,9 +51,6 @@ public final class ConfiguracaoAlertas implements EntidadeIdentificavel {
     /** Construtor completo (por exemplo, ao ler da base de dados). */
     public ConfiguracaoAlertas(Long id, Membro membro, int limiarAviso, int limiarExcesso, boolean ativo) {
         ValidacaoId.validar(id);
-        if (id != null && id <= 0) {
-            throw new IllegalArgumentException("O identificador da configuração deve ser positivo.");
-        }
         this.id = id;
         this.membro = Objects.requireNonNull(membro, "O membro é obrigatório.");
         validarLimiares(limiarAviso, limiarExcesso);

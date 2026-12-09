@@ -3,7 +3,6 @@ package com.gestaofinanceira.model.notificacao;
 import com.gestaofinanceira.model.EntidadeIdentificavel;
 import com.gestaofinanceira.model.ValidacaoId;
 
-import java.util.Objects;
 import com.gestaofinanceira.model.integracao.Validavel;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
@@ -109,21 +108,19 @@ public class TipoNotificacao implements Validavel, Cloneable, EntidadeIdentifica
 
     /** Iguais se tiverem a mesma designação (UNIQUE na BD; a collation ignora maiúsculas). */
     @Override
-    public boolean equals(Object obj) {
-        if (this == obj) {
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof TipoNotificacao)) {
+        if (!(objeto instanceof TipoNotificacao outro)) {
             return false;
         }
-        TipoNotificacao outro = (TipoNotificacao) obj;
-        return designacao == null ? outro.designacao == null
-                : designacao.equalsIgnoreCase(outro.designacao);
+        return getId() != null && getId().equals(outro.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(designacao == null ? null : designacao.toLowerCase());
+        return TipoNotificacao.class.hashCode();
     }
 
     /** Usado pela ComboBox do JavaFX (escolher o tipo num template) para mostrar o texto. */

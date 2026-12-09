@@ -5,7 +5,6 @@ import com.gestaofinanceira.model.ValidacaoId;
 import com.gestaofinanceira.model.EntidadeIdentificavel;
 
 import java.time.LocalDateTime;
-import java.util.Objects;
 
 public class Utilizador implements EntidadeIdentificavel {
     public static final int MAX_NOME = 100;
@@ -116,7 +115,7 @@ public class Utilizador implements EntidadeIdentificavel {
         if (email == null || email.trim().isEmpty()){
             throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
         }
-        String valorLimpo = email.trim().toLowerCase();
+        String valorLimpo = email.trim().toLowerCase(java.util.Locale.ROOT);
         if (valorLimpo.length() > MAX_EMAIL){
             throw new IllegalArgumentException("O e-mail não pode exceder " + MAX_EMAIL + " caracteres.");
         }
@@ -257,21 +256,20 @@ public class Utilizador implements EntidadeIdentificavel {
         this.ativo = false;
     }
 
-    @Override 
-    public boolean equals(Object obj){
-        if (this == obj){
+    @Override
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(obj instanceof Utilizador)){
+        if (!(objeto instanceof Utilizador outro)) {
             return false;
         }
-        Utilizador outro = (Utilizador) obj;
-        return Objects.equals(this.email, outro.email);
+        return getId() != null && getId().equals(outro.getId());
     }
 
-    @Override 
-    public int hashCode(){
-        return Objects.hash(email);
+    @Override
+    public int hashCode() {
+        return Utilizador.class.hashCode();
     }
 
     @Override 

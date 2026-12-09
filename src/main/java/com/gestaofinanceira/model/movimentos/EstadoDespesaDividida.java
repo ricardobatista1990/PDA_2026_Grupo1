@@ -4,7 +4,6 @@ import com.gestaofinanceira.model.ValidacaoId;
 
 import com.gestaofinanceira.model.EntidadeIdentificavel;
 
-import java.util.Objects;
 
 /**
  * Representa o estado de resposta de um membro a uma despesa dividida.
@@ -64,7 +63,11 @@ public class EstadoDespesaDividida implements EntidadeIdentificavel {
         if (designacao == null || designacao.trim().isEmpty()) {
             throw new IllegalArgumentException("A designação do estado é obrigatória.");
         }
-        this.designacao = designacao.trim();
+        String texto = designacao.trim();
+        if (texto != null && texto.codePointCount(0, texto.length()) > 100) {
+            throw new IllegalArgumentException("O campo designacao excede 100 caracteres.");
+        }
+        this.designacao = texto;
     }
 
     // Devolve a descrição do estado.
@@ -77,27 +80,30 @@ public class EstadoDespesaDividida implements EntidadeIdentificavel {
         if (descricao == null || descricao.trim().isEmpty()) {
             throw new IllegalArgumentException("A descrição do estado é obrigatória.");
         }
-        this.descricao = descricao.trim();
+        String texto = descricao.trim();
+        if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
+            throw new IllegalArgumentException("O campo descricao excede 255 caracteres.");
+        }
+        this.descricao = texto;
     }
 
     // -- Métodos Auxiliares --
 
-    // Verifica se dois estados têm a mesma designação.
     @Override
-    public boolean equals(Object o) {
-        if (this == o) {
+    public boolean equals(Object objeto) {
+        if (this == objeto) {
             return true;
         }
-        if (!(o instanceof EstadoDespesaDividida outro)) {
+        if (!(objeto instanceof EstadoDespesaDividida outro)) {
             return false;
         }
-        return designacao != null && designacao.equalsIgnoreCase(outro.designacao);
+        return getId() != null && getId().equals(outro.getId());
     }
 
     // Devolve o código usado para organizar o estado em listas.
     @Override
     public int hashCode() {
-        return Objects.hash(designacao != null ? designacao.trim().toLowerCase() : null);
+        return EstadoDespesaDividida.class.hashCode();
     }
 
     // Devolve um texto simples com os dados do estado.

@@ -1,4 +1,4 @@
-package com.gestaofinanceira.model.Ajuda_e_Suporte;
+package com.gestaofinanceira.model.ajudaesuporte;
 
 import com.gestaofinanceira.model.ValidacaoId;
 
