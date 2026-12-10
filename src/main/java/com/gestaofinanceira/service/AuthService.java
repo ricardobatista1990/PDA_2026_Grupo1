@@ -26,11 +26,12 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 /**
- * Serviço de autenticação, registo de contas e gestão de sessão em memória (PK1 · UC01, UC03 e UC04).
+ * Serviço de autenticação, registo de contas, edição de perfil e gestão de sessão em memória
+ * (PK1 · UC01, UC02, UC03 e UC04).
  * Nesta fase opera em memória, sem persistência JDBC/MySQL.
  * <p>
- * As contas registadas geridas por este serviço protegem o seu estado de autenticação, credenciais,
- * reativação e bloqueio contra alterações diretas não autorizadas.
+ * As contas registadas geridas por este serviço protegem o seu e-mail, estado de autenticação,
+ * credenciais, reativação e bloqueio contra alterações diretas não autorizadas.
  */
 public final class AuthService {
 
@@ -174,9 +175,9 @@ public final class AuthService {
      * com o utilizador associado como {@code Gestor} em estado {@code Ativa}.
      * <p>
      * O {@link Utilizador} devolvido preserva a unicidade de e-mail e mantém o índice do serviço
-     * sincronizado no momento da alteração, inclusive quando {@link Utilizador#setEmail(String)} é invocado diretamente.
-     * O estado de autenticação, credenciais, reativação e bloqueio da conta registada fica protegido
-     * contra alterações diretas não autorizadas.
+     * sincronizado quando a alteração é confirmada em {@code editarPerfil}.
+     * O e-mail, o estado de autenticação, as credenciais, a reativação e o bloqueio da conta
+     * registada ficam protegidos contra alterações diretas não autorizadas.
      *
      * @param nome         nome do utilizador (obrigatório)
      * @param email        e-mail único do utilizador (obrigatório)
@@ -243,47 +244,52 @@ public final class AuthService {
     }
 
     /**
-     * Altera o e-mail de uma conta registada, preservando a unicidade e mantendo o índice coerente.
-     *
-     * @param utilizador conta registada cujo e-mail será atualizado
-     * @param novoEmail  novo endereço de e-mail único
-     * @return o utilizador atualizado
-     * @throws IllegalArgumentException se o utilizador for nulo ou o novo e-mail for inválido
-     * @throws IllegalStateException    se o utilizador não estiver registado ou se o novo e-mail já estiver em uso por outra conta
+     * Altera os dados de uma conta registada depois de confirmar a palavra-passe atual (UC02).
+     * A autenticação da sessão continua a ser responsabilidade do chamador.
+     * A nova palavra-passe é opcional; se for nula, conserva-se a atual.
+     * <p>
+     * Partilha com {@link #iniciarSessao(String, String)} a política de tentativas falhadas,
+     * bloqueio temporário por excesso de tentativas e invalidação de sessão ativa.
      */
-    public Utilizador alterarEmail(Utilizador utilizador, String novoEmail) {
-        if (utilizador == null) {
-            throw new IllegalArgumentException("O utilizador é obrigatório.");
-        }
-        UtilizadorRegistado registado = procurarInstanciaRegistada(utilizador);
-        if (registado == null) {
-            throw new IllegalStateException("O utilizador indicado não está registado neste serviço.");
-        }
-        atualizarEmailRegistado(registado, novoEmail);
-        return registado;
-    }
+    public Utilizador editarPerfil(Utilizador utilizador, String palavraPasseAtual,
+                                   String nome, String email, String nif, String novaPalavraPasse) {
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        limparSessaoInvalidaSeNecessario(agora);
 
-    /**
-     * Altera o e-mail de uma conta registada identificada pelo seu e-mail atual,
-     * preservando a unicidade e mantendo o índice coerente.
-     *
-     * @param emailAtual endereço de e-mail atual da conta registada
-     * @param novoEmail  novo endereço de e-mail único
-     * @return o utilizador atualizado
-     * @throws IllegalArgumentException se algum dos e-mails for nulo, vazio ou inválido
-     * @throws IllegalStateException    se não existir conta com {@code emailAtual} ou se {@code novoEmail} já pertencer a outra conta
-     */
-    public Utilizador alterarEmail(String emailAtual, String novoEmail) {
-        String emailAtualNormalizado = normalizarEmail(emailAtual);
-        if (emailAtualNormalizado == null) {
-            throw new IllegalArgumentException("O e-mail atual do utilizador é obrigatório.");
+        UtilizadorRegistado registado = procurarInstanciaRegistada(utilizador);
+        if (registado == null || !registado.isAtivo()
+                || registado.getTipoUtilizador() == null || !registado.getTipoUtilizador().isAtivo()
+                || avaliarBloqueio(registado, agora) != EstadoBloqueio.NAO_BLOQUEADO) {
+            throw new SecurityException("Conta indisponível para edição.");
         }
-        UtilizadorRegistado utilizador = utilizadoresPorEmail.get(emailAtualNormalizado);
-        if (utilizador == null) {
-            throw new IllegalStateException("Não existe nenhuma conta registada com o e-mail atual indicado.");
+        if (!verificarPalavraPasse(palavraPasseAtual, registado.getPalavraPasse())) {
+            registarTentativaFalhadaEVerificarBloqueio(registado, agora);
+            throw new SecurityException("Palavra-passe atual incorreta.");
         }
-        atualizarEmailRegistado(utilizador, novoEmail);
-        return utilizador;
+        limparTentativasFalhadas(registado);
+
+        Utilizador validacao = new Utilizador();
+        validacao.setNome(nome);
+        validacao.setEmail(email);
+        validacao.setNif(nif);
+        String emailNormalizado = normalizarEmail(validacao.getEmail());
+        UtilizadorRegistado existente = utilizadoresPorEmail.get(emailNormalizado);
+        if (existente != null && existente != registado) {
+            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+        }
+        String novoHash = null;
+        if (novaPalavraPasse != null) {
+            validarPalavraPasseTexto(novaPalavraPasse);
+            novoHash = gerarHashPalavraPasse(novaPalavraPasse);
+        }
+
+        atualizarEmailRegistado(registado, emailNormalizado);
+        registado.setNome(validacao.getNome());
+        registado.setNif(validacao.getNif());
+        if (novoHash != null) {
+            atualizarPalavraPasseRegistado(registado, novoHash);
+        }
+        return registado;
     }
 
     /**
@@ -421,29 +427,23 @@ public final class AuthService {
             throw new IllegalStateException("O tipo de utilizador associado à conta encontra-se inativo.");
         }
 
-        if (utilizador.isBloqueado()) {
-            if (!utilizador.isBloqueioTemporarioPorTentativas()) {
-                throw new IllegalStateException("A conta encontra-se bloqueada.");
-            }
-            LocalDateTime dataBloqueio = utilizador.getDataBloqueio();
-            if (dataBloqueio != null && !agora.isBefore(dataBloqueio.plus(duracaoBloqueio))) {
-                utilizador.desbloquearBloqueioPorTentativas();
-            } else {
-                throw new IllegalStateException("A conta encontra-se temporariamente bloqueada.");
-            }
+        EstadoBloqueio estadoBloqueio = avaliarBloqueio(utilizador, agora);
+        if (estadoBloqueio == EstadoBloqueio.BLOQUEIO_ADMINISTRATIVO) {
+            throw new IllegalStateException("A conta encontra-se bloqueada.");
+        }
+        if (estadoBloqueio == EstadoBloqueio.BLOQUEIO_TEMPORARIO_ATIVO) {
+            throw new IllegalStateException("A conta encontra-se temporariamente bloqueada.");
         }
 
         if (!verificarPalavraPasse(palavraPasse, utilizador.getPalavraPasse())) {
-            utilizador.registarTentativaFalhadaInterna();
-            if (utilizador.getTentativasFalhadas() >= maxTentativasFalhadas) {
-                utilizador.bloquearPorTentativas(agora);
+            if (registarTentativaFalhadaEVerificarBloqueio(utilizador, agora)) {
                 throw new IllegalStateException(
                         "A conta foi temporariamente bloqueada por excesso de tentativas falhadas.");
             }
             throw new IllegalStateException(MENSAGEM_CREDENCIAIS_INVALIDAS);
         }
 
-        utilizador.reiniciarTentativasFalhadasInterno();
+        limparTentativasFalhadas(utilizador);
         utilizador.registarUltimoLoginInterno(agora);
         Sessao novaSessao = new Sessao(utilizador, agora);
         this.sessaoAtual = novaSessao;
@@ -503,6 +503,39 @@ public final class AuthService {
      */
     public Duration getDuracaoBloqueio() {
         return duracaoBloqueio;
+    }
+
+    private EstadoBloqueio avaliarBloqueio(UtilizadorRegistado utilizador, LocalDateTime agora) {
+        if (!utilizador.isBloqueado()) {
+            return EstadoBloqueio.NAO_BLOQUEADO;
+        }
+        if (!utilizador.isBloqueioTemporarioPorTentativas()) {
+            return EstadoBloqueio.BLOQUEIO_ADMINISTRATIVO;
+        }
+        LocalDateTime dataBloqueio = utilizador.getDataBloqueio();
+        if (dataBloqueio != null && !agora.isBefore(dataBloqueio.plus(duracaoBloqueio))) {
+            utilizador.desbloquearBloqueioPorTentativas();
+            return EstadoBloqueio.NAO_BLOQUEADO;
+        }
+        return EstadoBloqueio.BLOQUEIO_TEMPORARIO_ATIVO;
+    }
+
+    private boolean registarTentativaFalhadaEVerificarBloqueio(UtilizadorRegistado utilizador, LocalDateTime agora) {
+        utilizador.registarTentativaFalhadaInterna();
+        if (utilizador.getTentativasFalhadas() >= maxTentativasFalhadas) {
+            utilizador.bloquearPorTentativas(agora);
+            limparSessaoInvalidaSeNecessario(agora);
+            return true;
+        }
+        return false;
+    }
+
+    private void limparTentativasFalhadas(UtilizadorRegistado utilizador) {
+        utilizador.reiniciarTentativasFalhadasInterno();
+    }
+
+    private void atualizarPalavraPasseRegistado(UtilizadorRegistado utilizador, String novoHash) {
+        utilizador.definirPalavraPasseInterna(novoHash);
     }
 
     private void limparSessaoInvalidaSeNecessario(LocalDateTime agora) {
@@ -635,11 +668,18 @@ public final class AuthService {
         }
     }
 
+    private enum EstadoBloqueio {
+        NAO_BLOQUEADO,
+        BLOQUEIO_TEMPORARIO_ATIVO,
+        BLOQUEIO_ADMINISTRATIVO
+    }
+
     /**
-     * Subclasse interna de {@link Utilizador} que garante, no momento da alteração de e-mail,
-     * a validação de unicidade e a atualização imediata do índice em memória do {@link AuthService},
-     * distinguindo bloqueios temporários por tentativas falhadas de bloqueios externos e protegendo
-     * o estado de autenticação, credenciais, reativação e desbloqueio contra alterações diretas não autorizadas.
+     * Subclasse interna de {@link Utilizador} que garante, no momento da alteração de e-mail
+     * através de fluxos autorizados, a validação de unicidade e a atualização imediata do índice
+     * em memória do {@link AuthService}, distinguindo bloqueios temporários por tentativas falhadas
+     * de bloqueios externos e protegendo o e-mail, o estado de autenticação, as credenciais,
+     * a reativação e o desbloqueio contra alterações diretas não autorizadas.
      */
     private final class UtilizadorRegistado extends Utilizador {
 
@@ -657,6 +697,15 @@ public final class AuthService {
 
         private void definirEmailInterno(String email) {
             super.setEmail(email);
+        }
+
+        private void definirPalavraPasseInterna(String hashPalavraPasse) {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.setPalavraPasse(hashPalavraPasse);
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
         }
 
         private void registarTentativaFalhadaInterna() {
@@ -716,7 +765,7 @@ public final class AuthService {
                 super.setEmail(email);
                 return;
             }
-            atualizarEmailRegistado(this, email);
+            throw new SecurityException("Altera o e-mail através de editarPerfil com a palavra-passe atual.");
         }
 
         @Override
