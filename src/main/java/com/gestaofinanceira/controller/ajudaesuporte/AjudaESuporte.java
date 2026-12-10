@@ -1,9 +1,12 @@
 package com.gestaofinanceira.controller.ajudaesuporte;
 
+import java.util.Objects;
+
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.CategoriaAjuda;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.FaqItem;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.PedidoSuporte;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -20,22 +23,8 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 
-import java.util.Objects;
-
 /**
  * Controller JavaFX para Ajuda e Suporte (D26 / PK9 · UC68-70).
- *
- * Sem JDBC/SQL nesta fase: delega consulta de FAQs, gestao de FAQs (admin),
- * atendimento por chatbot e contacto de suporte (incluindo antes do login)
- * para AjudaESuporteService. Caso a equipa decida repartir UC68-70 entre
- * cartoes/tarefas, este servico permite desativar/ocultar os blocos de chatbot
- * ou contacto no FXML sem alterar a base.
- *
- * Ponto de integracao previsto: associar ao FXML de Ajuda e Suporte
- * (fx:controller="com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporte")
- * e abrir a partir do ecra de login (ajuda antes do login) ou do menu principal
- * da aplicacao, injetando o servico via setServico(AjudaESuporteService) e,
- * quando autenticado, o utilizador via setUtilizadorAtual(Utilizador).
  */
 public class AjudaESuporte {
 
@@ -93,11 +82,25 @@ public class AjudaESuporte {
     private Utilizador utilizadorAtual;
     private FaqItem faqSelecionada;
 
+    /**
+     * Construtor por omissao exigido pelo FXMLLoader.
+     */
+    public AjudaESuporte() {
+    }
+
+    /**
+     * Construtor sobrecarregado para injeccao direta do servico.
+     */
+    public AjudaESuporte(AjudaESuporteService servico) {
+        setServico(servico);
+    }
+
     @FXML
     public void initialize() {
         configurarColunas();
         configurarComboBox();
         configurarSelecaoTabela();
+        configurarCheckBoxInativas();
         if (tabelaFaqs != null) {
             tabelaFaqs.setItems(dadosFaqs);
         }
@@ -114,14 +117,26 @@ public class AjudaESuporte {
      */
     public void setUtilizadorAtual(Utilizador utilizadorAtual) {
         this.utilizadorAtual = utilizadorAtual;
+        sincronizarEstadoSePronto();
     }
 
     private void sincronizarEstadoSePronto() {
         if (servico == null) {
             return;
         }
+        boolean podeVerInativas = servico.isAdministradorAtivo(utilizadorAtual);
+        if (chkMostrarInativas != null) {
+            if (!podeVerInativas) {
+                chkMostrarInativas.setSelected(false);
+            }
+            chkMostrarInativas.setDisable(!podeVerInativas);
+        }
         if (cbCategoria != null) {
-            cbCategoria.setItems(FXCollections.observableArrayList(servico.listarCategorias(false)));
+            CategoriaAjuda selecionadaAnterior = cbCategoria.getValue();
+            cbCategoria.setItems(FXCollections.observableArrayList(servico.listarCategorias(podeVerInativas)));
+            if (selecionadaAnterior != null) {
+                selecionarCategoriaPorId(selecionadaAnterior.id());
+            }
         }
         carregarFaqs();
     }
@@ -174,20 +189,31 @@ public class AjudaESuporte {
                 if (txtResposta != null) {
                     txtResposta.setText(nova.getResposta());
                 }
-                if (cbCategoria != null) {
-                    for (CategoriaAjuda op : cbCategoria.getItems()) {
-                        if (op.id() != null && op.id().equals(nova.getCategoriaAjudaId())) {
-                            cbCategoria.setValue(op);
-                            break;
-                        }
-                    }
-                }
+                selecionarCategoriaPorId(nova.getCategoriaAjudaId());
             }
+        });
+    }
+
+    private void configurarCheckBoxInativas() {
+        if (chkMostrarInativas == null) {
+            return;
+        }
+        chkMostrarInativas.selectedProperty().addListener((obs, antigo, novo) -> {
+            if (servico != null && !servico.isAdministradorAtivo(utilizadorAtual) && Boolean.TRUE.equals(novo)) {
+                chkMostrarInativas.setSelected(false);
+                return;
+            }
+            carregarFaqs();
         });
     }
 
     @FXML
     public void onPesquisar() {
+        carregarFaqs();
+    }
+
+    @FXML
+    public void onAlternarMostrarInativas() {
         carregarFaqs();
     }
 
@@ -227,13 +253,19 @@ public class AjudaESuporte {
 
             PedidoSuporte pedido = servico.enviarContactoSuporte(utilizadorAtual, email, assunto, mensagem);
 
-            if (txtAssuntoSuporte != null) {
-                txtAssuntoSuporte.clear();
+            switch (pedido.estadoEntrega()) {
+                case ENVIADO -> {
+                    if (txtAssuntoSuporte != null) {
+                        txtAssuntoSuporte.clear();
+                    }
+                    if (txtMensagemSuporte != null) {
+                        txtMensagemSuporte.clear();
+                    }
+                    mostrarInfo(pedido.detalheEstado());
+                }
+                case NAO_ENVIADO_INTEGRACAO_INDISPONIVEL -> mostrarAviso(pedido.detalheEstado());
+                case FALHA_ENVIO -> mostrarErro(pedido.detalheEstado());
             }
-            if (txtMensagemSuporte != null) {
-                txtMensagemSuporte.clear();
-            }
-            mostrarInfo("Pedido de suporte registado com o protocolo #" + pedido.protocolo() + ".");
         } catch (IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
         }
@@ -243,8 +275,7 @@ public class AjudaESuporte {
     public void onCriarFaq() {
         try {
             exigirServico();
-            CategoriaAjuda categoria = cbCategoria != null ? cbCategoria.getValue() : null;
-            Long categoriaId = categoria != null ? categoria.id() : null;
+            Long categoriaId = obterCategoriaIdSelecionada();
             String pergunta = txtPergunta != null ? txtPergunta.getText() : null;
             String resposta = txtResposta != null ? txtResposta.getText() : null;
 
@@ -262,17 +293,16 @@ public class AjudaESuporte {
     public void onEditarFaq() {
         try {
             exigirServico();
-            if (faqSelecionada == null) {
-                throw new IllegalArgumentException("Seleciona uma pergunta na tabela para editar.");
-            }
-            CategoriaAjuda categoria = cbCategoria != null ? cbCategoria.getValue() : null;
-            Long categoriaId = categoria != null ? categoria.id() : null;
+            FaqItem selecionada = obterFaqSelecionadaObrigatoria("Seleciona uma pergunta na tabela para editar.");
+            Long faqId = selecionada.getId();
+            Long categoriaId = obterCategoriaIdSelecionada();
             String pergunta = txtPergunta != null ? txtPergunta.getText() : null;
             String resposta = txtResposta != null ? txtResposta.getText() : null;
 
-            servico.editarFaq(utilizadorAtual, faqSelecionada, categoriaId, pergunta, resposta);
+            servico.editarFaq(utilizadorAtual, selecionada, categoriaId, pergunta, resposta);
 
             carregarFaqs();
+            atualizarSelecaoAposOperacao(faqId);
             mostrarInfo("Pergunta frequente atualizada com sucesso.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
@@ -283,13 +313,13 @@ public class AjudaESuporte {
     public void onAlternarAtivo() {
         try {
             exigirServico();
-            if (faqSelecionada == null) {
-                throw new IllegalArgumentException("Seleciona uma pergunta na tabela.");
-            }
-            boolean estavaAtiva = faqSelecionada.isAtivo();
-            servico.alternarAtivoFaq(utilizadorAtual, faqSelecionada);
+            FaqItem selecionada = obterFaqSelecionadaObrigatoria("Seleciona uma pergunta na tabela.");
+            Long faqId = selecionada.getId();
+            boolean estavaAtiva = selecionada.isAtivo();
+            servico.alternarAtivoFaq(utilizadorAtual, selecionada);
 
             carregarFaqs();
+            atualizarSelecaoAposOperacao(faqId);
             mostrarInfo(estavaAtiva ? "Pergunta frequente desativada." : "Pergunta frequente ativada.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
@@ -300,12 +330,58 @@ public class AjudaESuporte {
         if (servico == null) {
             return;
         }
-        boolean mostrarInativas = chkMostrarInativas != null && chkMostrarInativas.isSelected();
-        CategoriaAjuda categoriaFiltro = cbCategoria != null ? cbCategoria.getValue() : null;
-        Long categoriaId = categoriaFiltro != null ? categoriaFiltro.id() : null;
+        boolean podeVerInativas = servico.isAdministradorAtivo(utilizadorAtual);
+        boolean mostrarInativas = podeVerInativas && chkMostrarInativas != null && chkMostrarInativas.isSelected();
+        Long categoriaId = obterCategoriaIdSelecionada();
         String termo = txtPesquisa != null ? txtPesquisa.getText() : null;
 
-        dadosFaqs.setAll(servico.consultarFaqs(categoriaId, termo, mostrarInativas));
+        dadosFaqs.setAll(servico.consultarFaqs(utilizadorAtual, categoriaId, termo, mostrarInativas));
+    }
+
+    private Long obterCategoriaIdSelecionada() {
+        CategoriaAjuda categoria = cbCategoria != null ? cbCategoria.getValue() : null;
+        return categoria != null ? categoria.id() : null;
+    }
+
+    private FaqItem obterFaqSelecionadaObrigatoria(String mensagemErro) {
+        if (faqSelecionada == null) {
+            throw new IllegalArgumentException(mensagemErro);
+        }
+        return faqSelecionada;
+    }
+
+    private void atualizarSelecaoAposOperacao(Long faqId) {
+        if (faqId == null) {
+            limparFormulario();
+            return;
+        }
+        for (FaqItem item : dadosFaqs) {
+            if (faqId.equals(item.getId())) {
+                faqSelecionada = item;
+                if (tabelaFaqs != null) {
+                    tabelaFaqs.getSelectionModel().select(item);
+                }
+                return;
+            }
+        }
+        limparFormulario();
+    }
+
+    private void selecionarCategoriaPorId(Long categoriaId) {
+        if (cbCategoria == null) {
+            return;
+        }
+        if (categoriaId == null) {
+            cbCategoria.getSelectionModel().clearSelection();
+            return;
+        }
+        for (CategoriaAjuda op : cbCategoria.getItems()) {
+            if (categoriaId.equals(op.id())) {
+                cbCategoria.setValue(op);
+                return;
+            }
+        }
+        cbCategoria.getSelectionModel().clearSelection();
     }
 
     private void exigirServico() {
@@ -328,22 +404,23 @@ public class AjudaESuporte {
     }
 
     private void mostrarInfo(String mensagem) {
-        if (lblMensagem != null) {
-            lblMensagem.setText(mensagem);
-        }
-        Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("Informacao");
-        alert.setHeaderText(null);
-        alert.setContentText(mensagem);
-        alert.showAndWait();
+        mostrarAlerta(Alert.AlertType.INFORMATION, "Informacao", mensagem);
+    }
+
+    private void mostrarAviso(String mensagem) {
+        mostrarAlerta(Alert.AlertType.WARNING, "Envio pendente", mensagem);
     }
 
     private void mostrarErro(String mensagem) {
+        mostrarAlerta(Alert.AlertType.ERROR, "Erro", mensagem);
+    }
+
+    private void mostrarAlerta(Alert.AlertType tipo, String titulo, String mensagem) {
         if (lblMensagem != null) {
             lblMensagem.setText(mensagem);
         }
-        Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle("Erro");
+        Alert alert = new Alert(tipo);
+        alert.setTitle(titulo);
         alert.setHeaderText(null);
         alert.setContentText(mensagem);
         alert.showAndWait();
