@@ -32,6 +32,7 @@ public final class AuthService {
 
     public static final int MIN_TAMANHO_PALAVRA_PASSE = 8;
     public static final int MAX_TAMANHO_PALAVRA_PASSE_TEXTO = 128;
+    private static final int LIMITE_TENTATIVAS_PERFIL = 5;
 
     private static final String ALGORITMO_HASH = "PBKDF2WithHmacSHA256";
     private static final String PREFIXO_HASH = "pbkdf2_sha256";
@@ -235,6 +236,49 @@ public final class AuthService {
         }
         atualizarEmailRegistado(utilizador, novoEmail);
         return utilizador;
+    }
+
+    /**
+     * Altera os dados de uma conta registada depois de confirmar a palavra-passe atual.
+     * A autenticação da sessão continua a ser responsabilidade do chamador.
+     * A nova palavra-passe é opcional; se for nula, conserva-se a atual.
+     */
+    public Utilizador editarPerfil(Utilizador utilizador, String palavraPasseAtual,
+                                   String nome, String email, String nif, String novaPalavraPasse) {
+        UtilizadorRegistado registado = procurarInstanciaRegistada(utilizador);
+        if (registado == null || !registado.isAtivo() || registado.isBloqueado()
+                || registado.getTipoUtilizador() == null || !registado.getTipoUtilizador().isAtivo()) {
+            throw new SecurityException("Conta indisponível para edição.");
+        }
+        if (!verificarPalavraPasse(palavraPasseAtual, registado.getPalavraPasse())) {
+            registado.registarTentativaFalhada();
+            if (registado.getTentativasFalhadas() >= LIMITE_TENTATIVAS_PERFIL) {
+                registado.bloquear(LocalDateTime.now(relogio));
+            }
+            throw new SecurityException("Palavra-passe atual incorreta.");
+        }
+        registado.reiniciarTentativasFalhadas();
+        Utilizador validacao = new Utilizador();
+        validacao.setNome(nome);
+        validacao.setEmail(email);
+        validacao.setNif(nif);
+        String emailNormalizado = normalizarEmail(validacao.getEmail());
+        UtilizadorRegistado existente = utilizadoresPorEmail.get(emailNormalizado);
+        if (existente != null && existente != registado) {
+            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+        }
+        String novoHash = null;
+        if (novaPalavraPasse != null) {
+            validarPalavraPasseTexto(novaPalavraPasse);
+            novoHash = gerarHashPalavraPasse(novaPalavraPasse);
+        }
+        atualizarEmailRegistado(registado, emailNormalizado);
+        registado.setNome(validacao.getNome());
+        registado.setNif(validacao.getNif());
+        if (novoHash != null) {
+            registado.setPalavraPasse(novoHash);
+        }
+        return registado;
     }
 
     /**
