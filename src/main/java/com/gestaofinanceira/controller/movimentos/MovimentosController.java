@@ -19,13 +19,13 @@ public class MovimentosController {
         this.service = Objects.requireNonNull(service, "O serviço é obrigatório.");
     }
 
-    public List<Movimento> consultar(Membro membro, List<Movimento> movimentos,
+    public List<Movimento> consultar(Membro membro, List<Membro> participacoes, List<Movimento> movimentos,
             LocalDate inicio, LocalDate fim, Rubrica rubrica, Fornecedor fornecedor,
             Utilizador autor, String tipo, Boolean necessario, String pesquisa) {
-        return service.consultar(membro, movimentos, inicio, fim, rubrica, fornecedor, autor, tipo, necessario, pesquisa);
+        return service.consultar(membro, participacoes, movimentos, inicio, fim, rubrica, fornecedor, autor, tipo, necessario, pesquisa);
     }
 
-    public List<Justificacao> justificacoes(Membro membro, Movimento movimento, List<Justificacao> justificacoes) {
-        return service.consultarJustificacoes(membro, movimento, justificacoes);
+    public List<Justificacao> justificacoes(Membro membro, List<Membro> participacoes, Movimento movimento, List<Justificacao> justificacoes) {
+        return service.consultarJustificacoes(membro, participacoes, movimento, justificacoes);
     }
 }
