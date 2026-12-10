@@ -32,6 +32,7 @@ public final class AuthService {
 
     public static final int MIN_TAMANHO_PALAVRA_PASSE = 8;
     public static final int MAX_TAMANHO_PALAVRA_PASSE_TEXTO = 128;
+    private static final int LIMITE_TENTATIVAS_PERFIL = 5;
 
     private static final String ALGORITMO_HASH = "PBKDF2WithHmacSHA256";
     private static final String PREFIXO_HASH = "pbkdf2_sha256";
@@ -127,7 +128,7 @@ public final class AuthService {
      * com o utilizador associado como {@code Gestor} em estado {@code Ativa}.
      * <p>
      * O {@link Utilizador} devolvido preserva a unicidade de e-mail e mantém o índice do serviço
-     * sincronizado no momento da alteração, inclusive quando {@link Utilizador#setEmail(String)} é invocado diretamente.
+     * sincronizado quando a alteração é confirmada em editarPerfil.
      *
      * @param nome         nome do utilizador (obrigatório)
      * @param email        e-mail único do utilizador (obrigatório)
@@ -194,47 +195,46 @@ public final class AuthService {
     }
 
     /**
-     * Altera o e-mail de uma conta registada, preservando a unicidade e mantendo o índice coerente.
-     *
-     * @param utilizador conta registada cujo e-mail será atualizado
-     * @param novoEmail  novo endereço de e-mail único
-     * @return o utilizador atualizado
-     * @throws IllegalArgumentException se o utilizador for nulo ou o novo e-mail for inválido
-     * @throws IllegalStateException    se o utilizador não estiver registado ou se o novo e-mail já estiver em uso por outra conta
+     * Altera os dados de uma conta registada depois de confirmar a palavra-passe atual.
+     * A autenticação da sessão continua a ser responsabilidade do chamador.
+     * A nova palavra-passe é opcional; se for nula, conserva-se a atual.
      */
-    public Utilizador alterarEmail(Utilizador utilizador, String novoEmail) {
-        if (utilizador == null) {
-            throw new IllegalArgumentException("O utilizador é obrigatório.");
-        }
+    public Utilizador editarPerfil(Utilizador utilizador, String palavraPasseAtual,
+                                   String nome, String email, String nif, String novaPalavraPasse) {
         UtilizadorRegistado registado = procurarInstanciaRegistada(utilizador);
-        if (registado == null) {
-            throw new IllegalStateException("O utilizador indicado não está registado neste serviço.");
+        if (registado == null || !registado.isAtivo() || registado.isBloqueado()
+                || registado.getTipoUtilizador() == null || !registado.getTipoUtilizador().isAtivo()) {
+            throw new SecurityException("Conta indisponível para edição.");
         }
-        atualizarEmailRegistado(registado, novoEmail);
+        if (!verificarPalavraPasse(palavraPasseAtual, registado.getPalavraPasse())) {
+            registado.registarTentativaFalhada();
+            if (registado.getTentativasFalhadas() >= LIMITE_TENTATIVAS_PERFIL) {
+                registado.bloquear(LocalDateTime.now(relogio));
+            }
+            throw new SecurityException("Palavra-passe atual incorreta.");
+        }
+        registado.reiniciarTentativasFalhadas();
+        Utilizador validacao = new Utilizador();
+        validacao.setNome(nome);
+        validacao.setEmail(email);
+        validacao.setNif(nif);
+        String emailNormalizado = normalizarEmail(validacao.getEmail());
+        UtilizadorRegistado existente = utilizadoresPorEmail.get(emailNormalizado);
+        if (existente != null && existente != registado) {
+            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+        }
+        String novoHash = null;
+        if (novaPalavraPasse != null) {
+            validarPalavraPasseTexto(novaPalavraPasse);
+            novoHash = gerarHashPalavraPasse(novaPalavraPasse);
+        }
+        atualizarEmailRegistado(registado, emailNormalizado);
+        registado.setNome(validacao.getNome());
+        registado.setNif(validacao.getNif());
+        if (novoHash != null) {
+            registado.setPalavraPasse(novoHash);
+        }
         return registado;
-    }
-
-    /**
-     * Altera o e-mail de uma conta registada identificada pelo seu e-mail atual,
-     * preservando a unicidade e mantendo o índice coerente.
-     *
-     * @param emailAtual endereço de e-mail atual da conta registada
-     * @param novoEmail  novo endereço de e-mail único
-     * @return o utilizador atualizado
-     * @throws IllegalArgumentException se algum dos e-mails for nulo, vazio ou inválido
-     * @throws IllegalStateException    se não existir conta com {@code emailAtual} ou se {@code novoEmail} já pertencer a outra conta
-     */
-    public Utilizador alterarEmail(String emailAtual, String novoEmail) {
-        String emailAtualNormalizado = normalizarEmail(emailAtual);
-        if (emailAtualNormalizado == null) {
-            throw new IllegalArgumentException("O e-mail atual do utilizador é obrigatório.");
-        }
-        UtilizadorRegistado utilizador = utilizadoresPorEmail.get(emailAtualNormalizado);
-        if (utilizador == null) {
-            throw new IllegalStateException("Não existe nenhuma conta registada com o e-mail atual indicado.");
-        }
-        atualizarEmailRegistado(utilizador, novoEmail);
-        return utilizador;
     }
 
     /**
@@ -464,7 +464,7 @@ public final class AuthService {
                 super.setEmail(email);
                 return;
             }
-            atualizarEmailRegistado(this, email);
+            throw new SecurityException("Altera o e-mail através de editarPerfil com a palavra-passe atual.");
         }
     }
 
