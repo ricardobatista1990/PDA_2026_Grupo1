@@ -2,6 +2,7 @@ package com.gestaofinanceira.controller.orcamento;
 
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
+import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
@@ -99,6 +100,48 @@ public final class OrcamentoService {
             }
         }
         return new ResumoOrcamento(rendimentos, gastos);
+    }
+
+    /** Lista os orçamentos ativos do agregado em que o membro participa. */
+    public List<OrcamentoAnual> consultarOrcamentos(Membro membro, List<OrcamentoAnual> orcamentos) {
+        exigirMembroAtivo(membro);
+        Objects.requireNonNull(orcamentos, "Indica os orçamentos disponíveis.");
+        List<OrcamentoAnual> resultado = new ArrayList<>();
+        for (OrcamentoAnual orcamento : orcamentos) {
+            if (orcamento != null && orcamento.isAtivo()
+                    && mesmoAgregado(membro.getAgregado(), orcamento.getAgregado())) {
+                resultado.add(orcamento);
+            }
+        }
+        return List.copyOf(resultado);
+    }
+
+    /** Devolve as linhas do orçamento escolhido, desde que pertença ao agregado do membro. */
+    public List<LinhaOrcamento> consultarDetalhe(Membro membro, OrcamentoAnual orcamento,
+                                               List<LinhaOrcamento> linhas) {
+        exigirMembroAtivo(membro);
+        Objects.requireNonNull(orcamento, "O orçamento é obrigatório.");
+        if (!orcamento.isAtivo() || !mesmoAgregado(membro.getAgregado(), orcamento.getAgregado())) {
+            throw new SecurityException("O orçamento não está disponível para este membro.");
+        }
+        exigirLinhasDoOrcamento(orcamento, linhas);
+        return List.copyOf(linhas);
+    }
+
+    /** Valor mensal indicativo, arredondado aos cêntimos mais próximos. */
+    public BigDecimal consultarValorMensal(Membro membro, OrcamentoAnual orcamento,
+                                                     List<LinhaOrcamento> linhas, LinhaOrcamento linha) {
+        List<LinhaOrcamento> autorizadas = consultarDetalhe(membro, orcamento, linhas);
+        exigirLinhaNaLista(autorizadas, linha);
+        return linha.getValorMensal();
+    }
+
+    private static void exigirMembroAtivo(Membro membro) {
+        if (membro == null || !membro.isAtivo() || membro.getUtilizador() == null
+                || !membro.getUtilizador().isAtivo() || membro.getUtilizador().isBloqueado()
+                || membro.getAgregado() == null || !membro.getAgregado().isAtivo()) {
+            throw new SecurityException("É necessária uma participação ativa no agregado.");
+        }
     }
 
     // ================================================================ UC15 · Editar orçamento
