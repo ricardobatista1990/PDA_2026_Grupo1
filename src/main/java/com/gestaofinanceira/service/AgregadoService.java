@@ -3,8 +3,11 @@ package com.gestaofinanceira.service;
 import com.gestaofinanceira.model.ValidacaoId;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.convite.Convite;
+import com.gestaofinanceira.model.convite.EstadoConvite;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.membro.TipoTrabalhador;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import java.time.Clock;
@@ -48,6 +51,10 @@ public final class AgregadoService {
     private final List<MembroGerido> membros;
     private final List<RegistoIndividual> agregadosIndividuais;
     private final Set<Membro> membrosExternosRegistados;
+    private final Set<Convite> convitesExternosRegistados;
+    private final IdentityHashMap<Agregado, Agregado> copiasAgregadoParaCanonico;
+    private final IdentityHashMap<Utilizador, Utilizador> copiasUtilizadorParaCanonico;
+    private final IdentityHashMap<Membro, Membro> copiasMembroParaCanonico;
     private int indiceSincronizadoAuth;
 
     /**
@@ -90,6 +97,10 @@ public final class AgregadoService {
         this.membros = new ArrayList<>();
         this.agregadosIndividuais = new ArrayList<>();
         this.membrosExternosRegistados = Collections.newSetFromMap(new IdentityHashMap<>());
+        this.convitesExternosRegistados = Collections.newSetFromMap(new IdentityHashMap<>());
+        this.copiasAgregadoParaCanonico = new IdentityHashMap<>();
+        this.copiasUtilizadorParaCanonico = new IdentityHashMap<>();
+        this.copiasMembroParaCanonico = new IdentityHashMap<>();
         this.indiceSincronizadoAuth = 0;
 
         sincronizarRegistosAuth();
@@ -116,8 +127,11 @@ public final class AgregadoService {
     public ResultadoCriacaoAgregado criarAgregado(Utilizador gestor, String nome) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
-        validarGestorAdulto(gestor);
-        Utilizador gestorRegistado = exigirContaRegistadaComAgregadoIndividualAtivo(gestor);
+        Utilizador gestorParaValidar = (gestor != null && copiasUtilizadorParaCanonico.containsKey(gestor))
+                ? procurarUtilizadorCanonico(gestor)
+                : gestor;
+        validarGestorAdulto(gestorParaValidar);
+        Utilizador gestorRegistado = exigirContaRegistadaComAgregadoIndividualAtivo(gestorParaValidar);
 
         LocalDateTime agora = LocalDateTime.now(relogio);
         Agregado agregado = new Agregado(null, nome, agora, true);
@@ -126,7 +140,84 @@ public final class AgregadoService {
         agregados.add(agregado);
         membros.add(membroGestor);
 
-        return new ResultadoCriacaoAgregado(agregado, membroGestor, false);
+        return ResultadoCriacaoAgregado.deCopiasProntas(
+                this,
+                copiarAgregado(agregado),
+                copiarMembro(membroGestor),
+                false
+        );
+    }
+
+    /**
+     * Atribui de forma controlada o identificador persistente ({@code INT UNSIGNED}) a um agregado
+     * registado neste serviço, impedindo duplicação de identificadores e reatribuição posterior.
+     *
+     * @param agregado agregado registado (referência canónica ou cópia devolvida pelo serviço)
+     * @param id       identificador positivo a atribuir
+     * @return cópia profunda atualizada do agregado com o identificador atribuído
+     * @throws IllegalArgumentException se {@code agregado} ou {@code id} forem nulos ou inválidos
+     * @throws IllegalStateException    se o agregado não estiver registado, já tiver identificador atribuído,
+     *                                  se existir outro agregado com o mesmo {@code id} ou se o catálogo estiver inválido
+     */
+    public Agregado atribuirIdAgregado(Agregado agregado, Long id) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+        ValidacaoId.validarObrigatorio(id, "O identificador do agregado é obrigatório.");
+
+        Agregado canonico = procurarAgregadoRegistado(agregado);
+        if (canonico == null) {
+            throw new IllegalStateException("O agregado indicado não está registado neste serviço.");
+        }
+        for (Agregado existente : agregados) {
+            if (existente != canonico && id.equals(existente.getId())) {
+                throw new IllegalStateException(
+                        "Já existe outro agregado registado com o identificador " + id + ".");
+            }
+        }
+        if (canonico.getId() != null) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
+        }
+        canonico.setId(id);
+        return copiarAgregado(canonico);
+    }
+
+    /**
+     * Atribui de forma controlada o identificador persistente ({@code INT UNSIGNED}) a uma participação
+     * ({@link Membro}) registada neste serviço, impedindo duplicação de identificadores e reatribuição posterior.
+     *
+     * @param membro participação registada (referência canónica ou cópia devolvida pelo serviço)
+     * @param id     identificador positivo a atribuir
+     * @return cópia profunda atualizada do membro com o identificador atribuído
+     * @throws IllegalArgumentException se {@code membro} ou {@code id} forem nulos ou inválidos
+     * @throws IllegalStateException    se o membro não estiver registado, já tiver identificador atribuído,
+     *                                  se existir outro membro com o mesmo {@code id} ou se o catálogo estiver inválido
+     */
+    public Membro atribuirIdMembro(Membro membro, Long id) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        if (membro == null) {
+            throw new IllegalArgumentException("O membro é obrigatório.");
+        }
+        ValidacaoId.validarObrigatorio(id, "O identificador do membro é obrigatório.");
+
+        MembroGerido canonico = procurarMembroRegistado(membro);
+        if (canonico == null) {
+            throw new IllegalStateException("O membro indicado não está registado neste serviço.");
+        }
+        for (MembroGerido existente : membros) {
+            if (existente != canonico && id.equals(existente.getId())) {
+                throw new IllegalStateException(
+                        "Já existe outro membro registado com o identificador " + id + ".");
+            }
+        }
+        if (canonico.getId() != null) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
+        }
+        canonico.setId(id);
+        return copiarMembro(canonico);
     }
 
     // =========================================================================
@@ -156,7 +247,7 @@ public final class AgregadoService {
             throw new IllegalStateException(
                     "Invariante violada: o gestor ativo do agregado individual não corresponde ao titular.");
         }
-        return Optional.of(registo.agregado);
+        return Optional.of(copiarAgregado(registo.agregado));
     }
 
     /**
@@ -183,18 +274,18 @@ public final class AgregadoService {
 
     /**
      * Regista uma participação ({@link Membro}) num agregado já gerido pelo serviço,
-     * preservando a proteção estrita do agregado individual e a regra de exatamente um gestor ativo.
+     * preservando a proteção estrita do agregado individual, a regra de exatamente um gestor ativo
+     * e a unicidade de identificador e de convite ({@code uq_membro_convite}).
      * <p>
-     * Se a participação recebida já for uma instância de {@link MembroGerido} compatível com o agregado registado,
-     * essa mesma instância é reutilizada diretamente (e marcada como gerida caso ainda não o esteja).
-     * Caso contrário, o serviço cria e regista uma participação gerida protegida e devolve-a: a referência
-     * devolvida constitui a única fonte de verdade gerida pelo serviço (incluindo para atribuição posterior
-     * de {@code id} via {@link Membro#setId(Long)}), evitando representações contraditórias.
+     * Qualquer participação recebida (seja {@link Membro} comum ou {@link MembroGerido}) é sempre
+     * encapsulada numa nova instância interna gerida e desacoplada (com cópia defensiva dos respetivos
+     * objetos mutáveis), devolvendo uma cópia profunda destacada para não expor referências internas mutáveis.
      *
      * @param membro participação a registar
-     * @return a participação gerida (fonte de verdade armazenada pelo serviço)
+     * @return cópia profunda defensiva da participação registada
      * @throws IllegalArgumentException se o membro, utilizador, agregado, papel, estado ou data de entrada forem nulos ou incompatíveis
      * @throws IllegalStateException    se o agregado não existir/estiver inativo, for individual, já tiver gestor ativo,
+     *                                  se o identificador ou o convite já estiverem associados a outra participação,
      *                                  ou se a participação/utilizador já estiverem ativos no mesmo agregado
      */
     public Membro registarMembro(Membro membro) {
@@ -237,25 +328,63 @@ public final class AgregadoService {
         validarEObterGestorAtivo(agregadoRegistado);
 
         Utilizador utilizadorCanonico = procurarUtilizadorCanonico(utilizador);
+        boolean utilizadorECopia = copiasUtilizadorParaCanonico.containsKey(utilizador);
         Utilizador utilizadorEfetivo = (utilizadorCanonico != null) ? utilizadorCanonico : utilizador;
 
-        validarCompatibilidadeTipoEPapel(utilizador, membro.getPapelAgregado());
-        if (utilizadorEfetivo != utilizador) {
+        if (utilizadorECopia) {
             if (utilizadorEfetivo.getTipoUtilizador() == null) {
                 throw new IllegalStateException(
                         "O utilizador canónico associado não possui tipo de utilizador válido.");
             }
             validarCompatibilidadeTipoEPapel(utilizadorEfetivo, membro.getPapelAgregado());
+        } else {
+            validarCompatibilidadeTipoEPapel(utilizador, membro.getPapelAgregado());
+            if (utilizadorEfetivo != utilizador) {
+                if (utilizadorEfetivo.getTipoUtilizador() == null) {
+                    throw new IllegalStateException(
+                            "O utilizador canónico associado não possui tipo de utilizador válido.");
+                }
+                validarCompatibilidadeTipoEPapel(utilizadorEfetivo, membro.getPapelAgregado());
+            }
         }
 
+        if (membro.getId() != null) {
+            for (MembroGerido existente : membros) {
+                if (membro.getId().equals(existente.getId())) {
+                    throw new IllegalStateException(
+                            "Já existe uma participação registada com o identificador " + membro.getId() + ".");
+                }
+            }
+        }
         if (membrosExternosRegistados.contains(membro) || contemMembro(membro)) {
             throw new IllegalStateException("A participação indicada já está registada neste serviço.");
         }
 
+        Convite convite = membro.getConvite();
+        if (convite != null) {
+            if (convitesExternosRegistados.contains(convite)) {
+                throw new IllegalStateException("O convite indicado já foi associado a outra participação.");
+            }
+            if (convite.getId() != null) {
+                for (MembroGerido existente : membros) {
+                    if (existente.getConvite() != null
+                            && convite.getId().equals(existente.getConvite().getId())) {
+                        throw new IllegalStateException(
+                                "Já existe uma participação associada ao convite com identificador "
+                                        + convite.getId() + ".");
+                    }
+                }
+            }
+        }
+
         if (membro.isAtivo()) {
-            validarUtilizadorAtivo(utilizador);
-            if (utilizadorCanonico != null && utilizadorCanonico != utilizador) {
-                validarUtilizadorAtivo(utilizadorCanonico);
+            if (utilizadorECopia) {
+                validarUtilizadorAtivo(utilizadorEfetivo);
+            } else {
+                validarUtilizadorAtivo(utilizador);
+                if (utilizadorCanonico != null && utilizadorCanonico != utilizador) {
+                    validarUtilizadorAtivo(utilizadorCanonico);
+                }
             }
             if (isPapelGestor(membro.getPapelAgregado())) {
                 throw new IllegalStateException("O agregado já possui um gestor ativo.");
@@ -265,34 +394,13 @@ public final class AgregadoService {
             }
         }
 
-        MembroGerido membroGerido;
-        if (membro instanceof MembroGerido existente) {
-            if (!existente.isGerido()) {
-                if (existente.getAgregado() != agregadoRegistado) {
-                    existente.setAgregado(agregadoRegistado);
-                }
-                if (existente.getUtilizador() != utilizadorEfetivo) {
-                    existente.setUtilizador(utilizadorEfetivo);
-                }
-                existente.marcarComoGerido();
-            } else {
-                if (existente.getAgregado() != agregadoRegistado) {
-                    throw new IllegalStateException(
-                            "A participação gerida aponta para uma instância distinta do agregado registado.");
-                }
-                if (existente.getUtilizador() != utilizadorEfetivo) {
-                    throw new IllegalStateException(
-                            "A participação gerida aponta para uma instância distinta do utilizador canónico.");
-                }
-            }
-            membroGerido = existente;
-            membros.add(membroGerido);
-        } else {
-            membroGerido = criarMembroGeridoDe(membro, agregadoRegistado, utilizadorEfetivo);
-            membros.add(membroGerido);
-            membrosExternosRegistados.add(membro);
+        MembroGerido membroGerido = criarMembroGeridoDe(membro, agregadoRegistado, utilizadorEfetivo);
+        membros.add(membroGerido);
+        membrosExternosRegistados.add(membro);
+        if (convite != null) {
+            convitesExternosRegistados.add(convite);
         }
-        return membroGerido;
+        return copiarMembro(membroGerido);
     }
 
     // =========================================================================
@@ -319,7 +427,7 @@ public final class AgregadoService {
             }
             if (temParticipacaoAtiva(agregado, utilizadorEfetivo)) {
                 validarEObterGestorAtivo(agregado);
-                resultado.add(agregado);
+                resultado.add(copiarAgregado(agregado));
             }
         }
         return Collections.unmodifiableList(resultado);
@@ -344,7 +452,7 @@ public final class AgregadoService {
             }
             if (temParticipacaoAtivaComoGestor(agregado, gestorEfetivo)) {
                 validarEObterGestorAtivo(agregado);
-                resultado.add(agregado);
+                resultado.add(copiarAgregado(agregado));
             }
         }
         return Collections.unmodifiableList(resultado);
@@ -373,7 +481,17 @@ public final class AgregadoService {
         List<Membro> membrosAtivos = obterMembrosAtivosInterno(agregadoRegistado);
         boolean individual = isAgregadoIndividualInterno(agregadoRegistado);
 
-        return new DetalheAgregado(agregadoRegistado, gestorAtivo, membrosAtivos, individual);
+        List<Membro> membrosCopia = new ArrayList<>(membrosAtivos.size());
+        for (Membro membro : membrosAtivos) {
+            membrosCopia.add(copiarMembro(membro));
+        }
+        return DetalheAgregado.deCopiasProntas(
+                this,
+                copiarAgregado(agregadoRegistado),
+                copiarMembro(gestorAtivo),
+                membrosCopia,
+                individual
+        );
     }
 
     /**
@@ -395,7 +513,12 @@ public final class AgregadoService {
         exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteEfetivo);
         validarEObterGestorAtivo(agregadoRegistado);
 
-        return Collections.unmodifiableList(obterMembrosAtivosInterno(agregadoRegistado));
+        List<Membro> membrosAtivos = obterMembrosAtivosInterno(agregadoRegistado);
+        List<Membro> copias = new ArrayList<>(membrosAtivos.size());
+        for (Membro membro : membrosAtivos) {
+            copias.add(copiarMembro(membro));
+        }
+        return Collections.unmodifiableList(copias);
     }
 
     /**
@@ -410,7 +533,7 @@ public final class AgregadoService {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
-        return validarEObterGestorAtivo(agregadoRegistado);
+        return copiarMembro(validarEObterGestorAtivo(agregadoRegistado));
     }
 
     /**
@@ -432,7 +555,7 @@ public final class AgregadoService {
                     return Optional.empty();
                 }
                 validarEObterGestorAtivo(agregado);
-                return Optional.of(agregado);
+                return Optional.of(copiarAgregado(agregado));
             }
         }
         return Optional.empty();
@@ -520,8 +643,12 @@ public final class AgregadoService {
     }
 
     private Utilizador procurarUtilizadorRegistadoEmAuth(Utilizador alvo) {
+        if (alvo == null) {
+            return null;
+        }
+        Utilizador alvoResolvido = copiasUtilizadorParaCanonico.getOrDefault(alvo, alvo);
         for (Utilizador registado : authService.listarUtilizadores()) {
-            if (mesmoUtilizador(registado, alvo)) {
+            if (mesmoUtilizador(registado, alvoResolvido)) {
                 return registado;
             }
         }
@@ -529,6 +656,14 @@ public final class AgregadoService {
     }
 
     private Utilizador procurarUtilizadorCanonico(Utilizador alvo) {
+        if (alvo == null) {
+            return null;
+        }
+        Utilizador canonicoDeCopia = copiasUtilizadorParaCanonico.get(alvo);
+        if (canonicoDeCopia != null) {
+            Utilizador registadoAuth = procurarUtilizadorRegistadoEmAuth(canonicoDeCopia);
+            return (registadoAuth != null) ? registadoAuth : canonicoDeCopia;
+        }
         Utilizador registadoAuth = procurarUtilizadorRegistadoEmAuth(alvo);
         if (registadoAuth != null) {
             return registadoAuth;
@@ -542,6 +677,14 @@ public final class AgregadoService {
     }
 
     private Utilizador validarUtilizadorAtivoComCanonico(Utilizador utilizador) {
+        if (utilizador == null) {
+            throw new IllegalArgumentException("O utilizador é obrigatório.");
+        }
+        if (copiasUtilizadorParaCanonico.containsKey(utilizador)) {
+            Utilizador canonico = procurarUtilizadorCanonico(utilizador);
+            validarUtilizadorAtivo(canonico);
+            return canonico;
+        }
         validarUtilizadorAtivo(utilizador);
         Utilizador canonico = procurarUtilizadorCanonico(utilizador);
         if (canonico != null && canonico != utilizador) {
@@ -562,16 +705,303 @@ public final class AgregadoService {
                 origem.getId(),
                 utilizadorEfetivo,
                 agregadoRegistado,
-                origem.getPapelAgregado(),
-                origem.getEstadoParticipacao(),
-                origem.getConvite(),
-                origem.getTipoTrabalhador(),
+                copiarPapelAgregado(origem.getPapelAgregado()),
+                copiarEstadoParticipacao(origem.getEstadoParticipacao()),
+                copiarConvite(origem.getConvite()),
+                copiarTipoTrabalhador(origem.getTipoTrabalhador()),
                 origem.getRendimentoMensal(),
                 origem.getDataEntrada(),
                 origem.getDataSaida()
         );
         membro.marcarComoGerido();
         return membro;
+    }
+
+    // =========================================================================
+    // Cópias profundas defensivas (fronteira de leitura e retorno)
+    // =========================================================================
+
+    private Agregado copiarAgregado(Agregado original) {
+        if (original == null) {
+            return null;
+        }
+        Agregado canonico = copiasAgregadoParaCanonico.getOrDefault(original, original);
+        Agregado copia = copiarAgregadoDestacado(original);
+        copiasAgregadoParaCanonico.put(copia, canonico);
+        return copia;
+    }
+
+    private Utilizador copiarUtilizador(Utilizador original) {
+        if (original == null) {
+            return null;
+        }
+        Utilizador canonico = copiasUtilizadorParaCanonico.getOrDefault(original, original);
+        Utilizador copia = copiarUtilizadorDestacado(original);
+        copiasUtilizadorParaCanonico.put(copia, canonico);
+        return copia;
+    }
+
+    private Membro copiarMembro(Membro original) {
+        if (original == null) {
+            return null;
+        }
+        Membro canonico = copiasMembroParaCanonico.getOrDefault(original, original);
+        Utilizador utilizadorCopia = copiarUtilizador(original.getUtilizador());
+        Agregado agregadoCopia = copiarAgregado(original.getAgregado());
+        Membro copia = construirCopiaMembro(original, utilizadorCopia, agregadoCopia);
+        copiasMembroParaCanonico.put(copia, canonico);
+        if (copia.getConvite() != null) {
+            convitesExternosRegistados.add(copia.getConvite());
+        }
+        return copia;
+    }
+
+    private static Agregado copiarAgregadoDestacado(Agregado original) {
+        if (original == null) {
+            return null;
+        }
+        return new Agregado(
+                original.getId(),
+                original.getNome(),
+                original.getDataCriacao(),
+                original.isAtivo()
+        );
+    }
+
+    private static TipoUtilizador copiarTipoUtilizador(TipoUtilizador original) {
+        if (original == null) {
+            return null;
+        }
+        if (original.getDesignacao() != null && original.getDescricao() != null) {
+            return new TipoUtilizador(
+                    original.getId(),
+                    original.getDesignacao(),
+                    original.getDescricao(),
+                    original.isAtivo()
+            );
+        }
+        TipoUtilizador copia = new TipoUtilizador();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (original.getDesignacao() != null) {
+            copia.setDesignacao(original.getDesignacao());
+        }
+        if (original.getDescricao() != null) {
+            copia.setDescricao(original.getDescricao());
+        }
+        copia.setAtivo(original.isAtivo());
+        return copia;
+    }
+
+    private static Utilizador copiarUtilizadorDestacado(Utilizador original) {
+        if (original == null) {
+            return null;
+        }
+        TipoUtilizador tipoCopia = copiarTipoUtilizador(original.getTipoUtilizador());
+        if (tipoCopia != null
+                && original.getNome() != null
+                && original.getEmail() != null
+                && original.getPalavraPasse() != null
+                && original.getDataRegisto() != null) {
+            return new Utilizador(
+                    original.getId(),
+                    tipoCopia,
+                    original.getNome(),
+                    original.getEmail(),
+                    original.getNif(),
+                    original.getPalavraPasse(),
+                    original.getDataRegisto(),
+                    original.getUltimoLogin(),
+                    original.getTentativasFalhadas(),
+                    original.isBloqueado(),
+                    original.getDataBloqueio(),
+                    original.isAtivo()
+            );
+        }
+        Utilizador copia = new Utilizador();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (tipoCopia != null) {
+            copia.setTipoUtilizador(tipoCopia);
+        }
+        if (original.getNome() != null) {
+            copia.setNome(original.getNome());
+        }
+        if (original.getEmail() != null) {
+            copia.setEmail(original.getEmail());
+        }
+        copia.setNif(original.getNif());
+        if (original.getPalavraPasse() != null) {
+            copia.setPalavraPasse(original.getPalavraPasse());
+        }
+        if (original.getDataRegisto() != null) {
+            copia.setDataRegisto(original.getDataRegisto());
+        }
+        copia.setUltimoLogin(original.getUltimoLogin());
+        copia.setTentativasFalhadas(original.getTentativasFalhadas());
+        copia.setBloqueado(original.isBloqueado());
+        copia.setDataBloqueio(original.getDataBloqueio());
+        copia.setAtivo(original.isAtivo());
+        return copia;
+    }
+
+    private static PapelAgregado copiarPapelAgregado(PapelAgregado original) {
+        if (original == null) {
+            return null;
+        }
+        return new PapelAgregado(
+                original.getId(),
+                original.getDesignacao(),
+                original.getDescricao()
+        );
+    }
+
+    private static EstadoParticipacao copiarEstadoParticipacao(EstadoParticipacao original) {
+        if (original == null) {
+            return null;
+        }
+        if (original.getDesignacao() != null && original.getDescricao() != null) {
+            return new EstadoParticipacao(
+                    original.getId(),
+                    original.getDesignacao(),
+                    original.getDescricao()
+            );
+        }
+        EstadoParticipacao copia = new EstadoParticipacao();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (original.getDesignacao() != null) {
+            copia.setDesignacao(original.getDesignacao());
+        }
+        if (original.getDescricao() != null) {
+            copia.setDescricao(original.getDescricao());
+        }
+        return copia;
+    }
+
+    private static TipoTrabalhador copiarTipoTrabalhador(TipoTrabalhador original) {
+        if (original == null) {
+            return null;
+        }
+        if (original.getDesignacao() != null && original.getDescricao() != null) {
+            return new TipoTrabalhador(
+                    original.getId(),
+                    original.getDesignacao(),
+                    original.getDescricao()
+            );
+        }
+        TipoTrabalhador copia = new TipoTrabalhador();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (original.getDesignacao() != null) {
+            copia.setDesignacao(original.getDesignacao());
+        }
+        if (original.getDescricao() != null) {
+            copia.setDescricao(original.getDescricao());
+        }
+        return copia;
+    }
+
+    private static EstadoConvite copiarEstadoConvite(EstadoConvite original) {
+        if (original == null) {
+            return null;
+        }
+        return new EstadoConvite(
+                original.getId(),
+                original.getDesignacao(),
+                original.getDescricao(),
+                original.isAtivo()
+        );
+    }
+
+    private static Convite copiarConvite(Convite original) {
+        if (original == null) {
+            return null;
+        }
+        TipoUtilizador tipoConvite = new TipoUtilizador(
+                original.getTipoUtilizadorId(),
+                TipoUtilizador.DESIGNACAO_ADULTO,
+                "Tipo de utilizador do convite",
+                true
+        );
+        return new Convite(
+                original.getId(),
+                original.getAgregadoId(),
+                tipoConvite,
+                copiarEstadoConvite(original.getEstado()),
+                original.getEmail(),
+                original.getDataEnvio(),
+                original.getDataResposta()
+        );
+    }
+
+    private static Membro copiarMembroDestacado(Membro original) {
+        if (original == null) {
+            return null;
+        }
+        return construirCopiaMembro(
+                original,
+                copiarUtilizadorDestacado(original.getUtilizador()),
+                copiarAgregadoDestacado(original.getAgregado())
+        );
+    }
+
+    private static Membro construirCopiaMembro(Membro original, Utilizador utilizadorCopia, Agregado agregadoCopia) {
+        PapelAgregado papelCopia = copiarPapelAgregado(original.getPapelAgregado());
+        EstadoParticipacao estadoCopia = copiarEstadoParticipacao(original.getEstadoParticipacao());
+        Convite conviteCopia = copiarConvite(original.getConvite());
+        TipoTrabalhador tipoTrabalhadorCopia = copiarTipoTrabalhador(original.getTipoTrabalhador());
+
+        if (utilizadorCopia != null
+                && agregadoCopia != null
+                && papelCopia != null
+                && estadoCopia != null
+                && original.getDataEntrada() != null) {
+            return new Membro(
+                    original.getId(),
+                    utilizadorCopia,
+                    agregadoCopia,
+                    papelCopia,
+                    estadoCopia,
+                    conviteCopia,
+                    tipoTrabalhadorCopia,
+                    original.getRendimentoMensal(),
+                    original.getDataEntrada(),
+                    original.getDataSaida()
+            );
+        }
+        Membro copia = new Membro();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (utilizadorCopia != null) {
+            copia.setUtilizador(utilizadorCopia);
+        }
+        if (agregadoCopia != null) {
+            copia.setAgregado(agregadoCopia);
+        }
+        if (papelCopia != null) {
+            copia.setPapelAgregado(papelCopia);
+        }
+        if (estadoCopia != null) {
+            copia.setEstadoParticipacao(estadoCopia);
+        }
+        if (conviteCopia != null) {
+            copia.setConvite(conviteCopia);
+        }
+        copia.setTipoTrabalhador(tipoTrabalhadorCopia);
+        copia.setRendimentoMensal(original.getRendimentoMensal());
+        if (original.getDataEntrada() != null) {
+            copia.setDataEntrada(original.getDataEntrada());
+        }
+        if (original.getDataSaida() != null) {
+            copia.setDataSaida(original.getDataSaida());
+        }
+        return copia;
     }
 
     private Agregado exigirAgregadoAtivo(Agregado agregado) {
@@ -659,6 +1089,17 @@ public final class AgregadoService {
     }
 
     private Agregado procurarAgregadoRegistado(Agregado alvo) {
+        if (alvo == null) {
+            return null;
+        }
+        Agregado canonicoDeCopia = copiasAgregadoParaCanonico.get(alvo);
+        if (canonicoDeCopia != null) {
+            for (Agregado agregado : agregados) {
+                if (agregado == canonicoDeCopia) {
+                    return agregado;
+                }
+            }
+        }
         for (Agregado agregado : agregados) {
             if (mesmoAgregado(agregado, alvo)) {
                 return agregado;
@@ -667,18 +1108,34 @@ public final class AgregadoService {
         return null;
     }
 
-    private boolean contemMembro(Membro alvo) {
-        for (Membro membro : membros) {
-            if (mesmoMembro(membro, alvo)) {
-                return true;
+    private MembroGerido procurarMembroRegistado(Membro alvo) {
+        if (alvo == null) {
+            return null;
+        }
+        Membro canonicoDeCopia = copiasMembroParaCanonico.get(alvo);
+        if (canonicoDeCopia != null) {
+            for (MembroGerido membro : membros) {
+                if (membro == canonicoDeCopia) {
+                    return membro;
+                }
             }
         }
-        return false;
+        for (MembroGerido membro : membros) {
+            if (mesmoMembro(membro, alvo)) {
+                return membro;
+            }
+        }
+        return null;
+    }
+
+    private boolean contemMembro(Membro alvo) {
+        return procurarMembroRegistado(alvo) != null;
     }
 
     private RegistoIndividual procurarRegistoIndividualPorUtilizador(Utilizador utilizador) {
+        Utilizador alvoResolvido = copiasUtilizadorParaCanonico.getOrDefault(utilizador, utilizador);
         for (RegistoIndividual registo : agregadosIndividuais) {
-            if (mesmoUtilizador(registo.titular, utilizador)) {
+            if (mesmoUtilizador(registo.titular, alvoResolvido)) {
                 return registo;
             }
         }
@@ -686,8 +1143,9 @@ public final class AgregadoService {
     }
 
     private boolean isAgregadoIndividualInterno(Agregado agregado) {
+        Agregado alvoResolvido = copiasAgregadoParaCanonico.getOrDefault(agregado, agregado);
         for (RegistoIndividual registo : agregadosIndividuais) {
-            if (mesmoAgregado(registo.agregado, agregado)) {
+            if (mesmoAgregado(registo.agregado, alvoResolvido)) {
                 return true;
             }
         }
@@ -828,6 +1286,7 @@ public final class AgregadoService {
      */
     public static final class ResultadoCriacaoAgregado {
 
+        private final AgregadoService servicoOrigem;
         private final Agregado agregado;
         private final Membro membroGestor;
         private final boolean individual;
@@ -845,27 +1304,47 @@ public final class AgregadoService {
                 throw new IllegalArgumentException(
                         "Agregado e membro gestor são obrigatórios no resultado da criação.");
             }
-            this.agregado = agregado;
-            this.membroGestor = membroGestor;
+            this.servicoOrigem = null;
+            this.agregado = copiarAgregadoDestacado(agregado);
+            this.membroGestor = copiarMembroDestacado(membroGestor);
             this.individual = individual;
         }
 
-        /**
-         * Devolve o agregado criado ou registado.
-         *
-         * @return agregado associado
-         */
-        public Agregado getAgregado() {
-            return agregado;
+        private ResultadoCriacaoAgregado(AgregadoService servicoOrigem, Agregado agregadoCopia,
+                                         Membro membroGestorCopia, boolean individual) {
+            this.servicoOrigem = servicoOrigem;
+            this.agregado = agregadoCopia;
+            this.membroGestor = membroGestorCopia;
+            this.individual = individual;
+        }
+
+        private static ResultadoCriacaoAgregado deCopiasProntas(AgregadoService servicoOrigem,
+                                                                Agregado agregadoCopia,
+                                                                Membro membroGestorCopia,
+                                                                boolean individual) {
+            return new ResultadoCriacaoAgregado(servicoOrigem, agregadoCopia, membroGestorCopia, individual);
         }
 
         /**
-         * Devolve a participação de gestor ativo associada ao agregado.
+         * Devolve uma cópia profunda defensiva do agregado criado ou registado.
          *
-         * @return membro gestor
+         * @return cópia profunda do agregado associado
+         */
+        public Agregado getAgregado() {
+            return (servicoOrigem != null)
+                    ? servicoOrigem.copiarAgregado(agregado)
+                    : copiarAgregadoDestacado(agregado);
+        }
+
+        /**
+         * Devolve uma cópia profunda defensiva da participação de gestor ativo associada ao agregado.
+         *
+         * @return cópia profunda do membro gestor
          */
         public Membro getMembroGestor() {
-            return membroGestor;
+            return (servicoOrigem != null)
+                    ? servicoOrigem.copiarMembro(membroGestor)
+                    : copiarMembroDestacado(membroGestor);
         }
 
         /**
@@ -911,6 +1390,7 @@ public final class AgregadoService {
      */
     public static final class DetalheAgregado {
 
+        private final AgregadoService servicoOrigem;
         private final Agregado agregado;
         private final Membro gestorAtivo;
         private final List<Membro> membrosAtivos;
@@ -935,39 +1415,65 @@ public final class AgregadoService {
                 if (membro == null) {
                     throw new IllegalArgumentException("A lista de membros ativos não pode conter elementos nulos.");
                 }
-                copia.add(membro);
+                copia.add(copiarMembroDestacado(membro));
             }
-            this.agregado = agregado;
-            this.gestorAtivo = gestorAtivo;
+            this.servicoOrigem = null;
+            this.agregado = copiarAgregadoDestacado(agregado);
+            this.gestorAtivo = copiarMembroDestacado(gestorAtivo);
             this.membrosAtivos = Collections.unmodifiableList(copia);
             this.individual = individual;
         }
 
+        private DetalheAgregado(AgregadoService servicoOrigem, Agregado agregadoCopia, Membro gestorCopia,
+                                List<Membro> membrosCopia, boolean individual) {
+            this.servicoOrigem = servicoOrigem;
+            this.agregado = agregadoCopia;
+            this.gestorAtivo = gestorCopia;
+            this.membrosAtivos = Collections.unmodifiableList(membrosCopia);
+            this.individual = individual;
+        }
+
+        private static DetalheAgregado deCopiasProntas(AgregadoService servicoOrigem, Agregado agregadoCopia,
+                                                       Membro gestorCopia, List<Membro> membrosCopia,
+                                                       boolean individual) {
+            return new DetalheAgregado(servicoOrigem, agregadoCopia, gestorCopia, membrosCopia, individual);
+        }
+
         /**
-         * Devolve o agregado consultado.
+         * Devolve uma cópia profunda defensiva do agregado consultado.
          *
-         * @return agregado consultado
+         * @return cópia profunda do agregado consultado
          */
         public Agregado getAgregado() {
-            return agregado;
+            return (servicoOrigem != null)
+                    ? servicoOrigem.copiarAgregado(agregado)
+                    : copiarAgregadoDestacado(agregado);
         }
 
         /**
-         * Devolve o único gestor ativo do agregado.
+         * Devolve uma cópia profunda defensiva do único gestor ativo do agregado.
          *
-         * @return membro gestor ativo
+         * @return cópia profunda do membro gestor ativo
          */
         public Membro getGestorAtivo() {
-            return gestorAtivo;
+            return (servicoOrigem != null)
+                    ? servicoOrigem.copiarMembro(gestorAtivo)
+                    : copiarMembroDestacado(gestorAtivo);
         }
 
         /**
-         * Devolve uma vista imutável dos membros com participação ativa no agregado.
+         * Devolve uma nova lista imutável contendo cópias profundas defensivas dos membros com participação ativa no agregado.
          *
-         * @return lista imutável de membros ativos
+         * @return lista imutável de cópias profundas dos membros ativos
          */
         public List<Membro> getMembrosAtivos() {
-            return membrosAtivos;
+            List<Membro> copias = new ArrayList<>(membrosAtivos.size());
+            for (Membro membro : membrosAtivos) {
+                copias.add((servicoOrigem != null)
+                        ? servicoOrigem.copiarMembro(membro)
+                        : copiarMembroDestacado(membro));
+            }
+            return Collections.unmodifiableList(copias);
         }
 
         /**
