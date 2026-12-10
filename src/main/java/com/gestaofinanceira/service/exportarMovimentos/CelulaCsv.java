@@ -21,7 +21,7 @@ public final class CelulaCsv {
     public static final String SEPARADOR = ";";
     public static final String FIM_DE_LINHA = "\r\n";
     /** Marca no início do ficheiro para o Excel perceber que é UTF-8 (acentos certos). */
-    public static final String BOM_UTF8 = "﻿";
+    public static final String BOM_UTF8 = "\uFEFF";
 
     private static final DateTimeFormatter DATA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
