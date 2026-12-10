@@ -22,6 +22,9 @@ import java.util.List;
  *   <li>O fornecedor é opcional no movimento;</li>
  *   <li>O nome comercial fica no movimento; NIF, denominação e CAE ficam no fornecedor.</li>
  * </ul>
+ * <b>Contrato de armazenamento</b> (sem JDBC/MySQL nesta fase): as listas recebidas são o
+ * armazenamento. Cada operação é <b>tudo ou nada</b>: o movimento e o documento entram juntos;
+ * se o segundo falhar, o primeiro é retirado. Com o DAO, cada operação é uma transação.
  */
 public class RegistoFaturaService {
 
@@ -78,20 +81,30 @@ public class RegistoFaturaService {
             throw new IllegalArgumentException("O fornecedor escolhido não tem o NIF da fatura.");
         }
 
-        // Cria tudo primeiro; só mexe nas listas no fim (se algo falhar, nada fica a meio)
+        // 1) Criar os objetos (validam-se a si próprios; nada guardado ainda)
         Movimento movimento = new Movimento(utilizador, agregado, rubrica, leitura.getTotal(), leitura.getData(),
                 descricao, necessario);
         movimento.setFornecedor(fornecedor);
         movimento.setNomeComercial(leitura.getNomeComercial());
         DocumentoPdf documento = new DocumentoPdf(movimento, nomeFicheiro, caminho);
 
+        // Guardar os dois juntos: se o documento não entrar, o movimento sai.
         movimentos.add(movimento);
-        documentos.add(documento);
+        try {
+            documentos.add(documento);
+        } catch (RuntimeException e) {
+            retirar(movimentos, movimento);
+            throw e;
+        }
         return documento;
     }
 
     /**
      * Junta um PDF a um movimento que já existe (ex.: registado à mão antes).
+     *
+     * O movimento é reconhecido pelo próprio objeto <b>ou pelo id</b>: duas cópias carregadas do
+     * mesmo movimento gravado contam como o mesmo. Dois movimentos novos (sem id) diferentes
+     * são movimentos diferentes.
      *
      * @throws IllegalStateException se esse movimento já tiver um documento (no máximo um por movimento)
      */
@@ -101,13 +114,31 @@ public class RegistoFaturaService {
             throw new IllegalArgumentException("O movimento e a lista de documentos são obrigatórios.");
         }
         for (DocumentoPdf existente : documentos) {
-            if (existente != null && existente.getMovimento() == movimento) {
+            if (existente != null && mesmoMovimento(existente.getMovimento(), movimento)) {
                 throw new IllegalStateException("Este movimento já tem um documento PDF.");
             }
         }
         DocumentoPdf documento = new DocumentoPdf(movimento, nomeFicheiro, caminho);
         documentos.add(documento);
         return documento;
+    }
+
+    /** Mesmo objeto, ou ambos já gravados com o mesmo id. */
+    private static boolean mesmoMovimento(Movimento a, Movimento b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        return a == b || (a.getId() != null && a.getId().equals(b.getId()));
+    }
+
+    /** Retira este objeto da lista (pelo próprio objeto, não pelo equals). */
+    private static <T> void retirar(List<T> lista, T item) {
+        for (int i = lista.size() - 1; i >= 0; i--) {
+            if (lista.get(i) == item) {
+                lista.remove(i);
+                return;
+            }
+        }
     }
 
     private static boolean mesmoFornecedor(Fornecedor a, Fornecedor b) {

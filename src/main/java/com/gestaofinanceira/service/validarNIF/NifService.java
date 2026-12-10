@@ -70,7 +70,7 @@ public class NifService {
 
         Fornecedor existente = procurar(limpo, fornecedores);
         if (existente != null) {
-            return existente;
+            return reutilizar(existente);
         }
         if (!pareceNifPortugues(limpo) || api == null) {
             return null; // estrangeiro ou sem API: o utilizador preenche à mão
@@ -110,25 +110,41 @@ public class NifService {
         }
         Fornecedor existente = procurar(limpo, fornecedores);
         if (existente != null) {
-            return existente;
+            return reutilizar(existente);   // não cria um 2.º com o mesmo NIF (UNIQUE no SQL)
         }
         Fornecedor novo = new Fornecedor(limpo, denominacao.trim(), cae.trim()); // fica validado = false
         fornecedores.add(novo);
         return novo;
     }
 
-    /** Procura um fornecedor ativo com este NIF (sem espaços e sem o prefixo "PT"). */
+    /**
+     * Procura o fornecedor com este NIF (sem espaços e sem o prefixo "PT"), <b>ativo ou não</b>:
+     * o SQL tem {@code UNIQUE(nif)} também para os inativos, por isso um inativo conta.
+     */
     public static Fornecedor procurar(String nif, List<Fornecedor> fornecedores) {
         String limpo = limpar(nif);
-        if (limpo == null) {
+        if (limpo == null || fornecedores == null) {
             return null;
         }
         for (Fornecedor fornecedor : fornecedores) {
-            if (fornecedor != null && fornecedor.isAtivo() && limpo.equals(limpar(fornecedor.getNif()))) {
+            if (fornecedor != null && limpo.equals(limpar(fornecedor.getNif()))) {
                 return fornecedor;
             }
         }
         return null;
+    }
+
+    /**
+     * Regra para um NIF que já existe: <b>reutiliza</b> o registo e, se estiver inativo,
+     * <b>reativa-o</b>. Nunca se cria um segundo fornecedor com o mesmo NIF, porque o SQL tem
+     * {@code UNIQUE(nif)}, que conta também os inativos. Os dados guardados (denominação, CAE,
+     * validação) mantêm-se: corrigi-los é tarefa do Administrador.
+     */
+    private static Fornecedor reutilizar(Fornecedor existente) {
+        if (!existente.isAtivo()) {
+            existente.setAtivo(true);
+        }
+        return existente;
     }
 
     /** Tira espaços e o prefixo "PT" (ex.: "PT 501 964 843" → "501964843"). */
