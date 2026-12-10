@@ -1,8 +1,15 @@
 package com.gestaofinanceira.controller.gerirobjetivospoupanca;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Objects;
+
+import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaService.OrcamentoAnualResumo;
+import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+
 import javafx.beans.property.SimpleBooleanProperty;
-import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -18,51 +25,23 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 
-import java.math.BigDecimal;
-import java.sql.Connection;
-import java.sql.Date;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
-
 /**
  * Controller JavaFX para Gerir Objetivos de Poupanca (D22 / PK5).
  *
- * Trabalha sobre 'objetivo_poupanca' e 'orcamento_anual' via JDBC simples,
- * com eliminacao/reativacao logica atraves da coluna 'ativo' (sem DAO separado).
+ * Trabalha diretamente com o modelo ObjetivoPoupanca e delega as regras de
+ * negocio, isolamento por agregado e armazenamento em memoria para
+ * ObjetivosPoupancaService (sem JDBC/SQL nesta fase).
  *
  * Ponto de integracao previsto: associar ao FXML de gestao de objetivos de poupanca
- * (fx:controller="com.gestaofinanceira.controller.objetivo.GerirObjetivosPoupanca")
+ * (fx:controller="com.gestaofinanceira.controller.gerirobjetivospoupanca.GerirObjetivosPoupanca")
  * e abrir/inicializar a partir do menu/ecra de Planeamento ou Orcamentos da aplicacao,
  * injetando o utilizador autenticado via setUtilizadorAtual(Utilizador)
- * e a ligacao via setConnection(Connection).
+ * e o servico partilhado via setServico(ObjetivosPoupancaService).
  */
 public class GerirObjetivosPoupanca {
 
-    public record OrcamentoOpcao(Long orcamentoId, Long agregadoId, int ano, String rotulo) {
-        @Override
-        public String toString() {
-            return rotulo;
-        }
-    }
-
-    public record ObjetivoLinha(
-            Long id,
-            Long orcamentoAnualId,
-            String orcamentoRotulo,
-            String descricao,
-            double valorAlvo,
-            LocalDate prazo,
-            boolean ativo
-    ) {}
-
     @FXML
-    private ComboBox<OrcamentoOpcao> cbOrcamento;
+    private ComboBox<OrcamentoAnualResumo> cbOrcamento;
 
     @FXML
     private TextField txtDescricao;
@@ -80,30 +59,31 @@ public class GerirObjetivosPoupanca {
     private Label lblMensagem;
 
     @FXML
-    private TableView<ObjetivoLinha> tabelaObjetivos;
+    private TableView<ObjetivoPoupanca> tabelaObjetivos;
 
     @FXML
-    private TableColumn<ObjetivoLinha, Long> colId;
+    private TableColumn<ObjetivoPoupanca, Long> colId;
 
     @FXML
-    private TableColumn<ObjetivoLinha, String> colOrcamento;
+    private TableColumn<ObjetivoPoupanca, String> colOrcamento;
 
     @FXML
-    private TableColumn<ObjetivoLinha, String> colDescricao;
+    private TableColumn<ObjetivoPoupanca, String> colDescricao;
 
     @FXML
-    private TableColumn<ObjetivoLinha, Double> colValorAlvo;
+    private TableColumn<ObjetivoPoupanca, BigDecimal> colValorAlvo;
 
     @FXML
-    private TableColumn<ObjetivoLinha, LocalDate> colPrazo;
+    private TableColumn<ObjetivoPoupanca, LocalDate> colPrazo;
 
     @FXML
-    private TableColumn<ObjetivoLinha, Boolean> colAtivo;
+    private TableColumn<ObjetivoPoupanca, Boolean> colAtivo;
 
-    private final ObservableList<ObjetivoLinha> dadosObjetivos = FXCollections.observableArrayList();
-    private Connection connection;
+    private final ObservableList<ObjetivoPoupanca> dadosObjetivos = FXCollections.observableArrayList();
+
+    private ObjetivosPoupancaService servico;
     private Utilizador utilizadorAtual;
-    private ObjetivoLinha objetivoSelecionado;
+    private ObjetivoPoupanca objetivoSelecionado;
 
     @FXML
     public void initialize() {
@@ -113,43 +93,64 @@ public class GerirObjetivosPoupanca {
         if (tabelaObjetivos != null) {
             tabelaObjetivos.setItems(dadosObjetivos);
         }
-
-        if (connection != null) {
-            carregarOrcamentos();
-            carregarObjetivos();
-        }
+        sincronizarEstadoSePronto();
     }
 
-    public void setConnection(Connection connection) {
-        this.connection = connection;
-        if (cbOrcamento != null && connection != null) {
-            carregarOrcamentos();
-            carregarObjetivos();
-        }
+    public void setServico(ObjetivosPoupancaService servico) {
+        this.servico = Objects.requireNonNull(servico, "O servico de objetivos de poupanca e obrigatorio.");
+        sincronizarEstadoSePronto();
     }
 
     public void setUtilizadorAtual(Utilizador utilizadorAtual) {
         this.utilizadorAtual = utilizadorAtual;
+        sincronizarEstadoSePronto();
+    }
+
+    private void sincronizarEstadoSePronto() {
+        if (servico != null && utilizadorAtual != null) {
+            carregarOrcamentosAcessiveis();
+            carregarObjetivos();
+        }
     }
 
     private void configurarColunas() {
         if (colId != null) {
-            colId.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().id()));
+            colId.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getId()));
         }
         if (colOrcamento != null) {
-            colOrcamento.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().orcamentoRotulo()));
+            colOrcamento.setCellValueFactory(cell -> {
+                Long orcId = servico != null ? servico.obterOrcamentoAnualId(cell.getValue()) : null;
+                Long agrId = servico != null ? servico.obterAgregadoId(cell.getValue()) : null;
+                String rotulo = "";
+                if (servico != null && orcId != null) {
+                    for (OrcamentoAnualResumo o : servico.listarOrcamentosAcessiveis(utilizadorAtual)) {
+                        if (o.orcamentoId().equals(orcId)) {
+                            rotulo = o.rotulo();
+                            break;
+                        }
+                    }
+                }
+                if (rotulo.isEmpty() && agrId != null) {
+                    rotulo = "Agregado #" + agrId;
+                }
+                return new SimpleStringProperty(rotulo);
+            });
         }
         if (colDescricao != null) {
-            colDescricao.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().descricao()));
+            colDescricao.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getDescricao()));
         }
         if (colValorAlvo != null) {
-            colValorAlvo.setCellValueFactory(cell -> new SimpleDoubleProperty(cell.getValue().valorAlvo()).asObject());
+            colValorAlvo.setCellValueFactory(cell -> {
+                Object val = cell.getValue().getValorAlvo();
+                BigDecimal bd = (val instanceof BigDecimal b) ? b : BigDecimal.valueOf(((Number) val).doubleValue());
+                return new SimpleObjectProperty<>(bd);
+            });
         }
         if (colPrazo != null) {
-            colPrazo.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().prazo()));
+            colPrazo.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getPrazo()));
         }
         if (colAtivo != null) {
-            colAtivo.setCellValueFactory(cell -> new SimpleBooleanProperty(cell.getValue().ativo()));
+            colAtivo.setCellValueFactory(cell -> new SimpleBooleanProperty(cell.getValue().isAtivo()));
         }
     }
 
@@ -159,16 +160,21 @@ public class GerirObjetivosPoupanca {
         }
         cbOrcamento.setCellFactory(param -> new ListCell<>() {
             @Override
-            protected void updateItem(OrcamentoOpcao item, boolean empty) {
+            protected void updateItem(OrcamentoAnualResumo item, boolean empty) {
                 super.updateItem(item, empty);
                 setText(empty || item == null ? null : item.rotulo());
             }
         });
         cbOrcamento.setButtonCell(new ListCell<>() {
             @Override
-            protected void updateItem(OrcamentoOpcao item, boolean empty) {
+            protected void updateItem(OrcamentoAnualResumo item, boolean empty) {
                 super.updateItem(item, empty);
                 setText(empty || item == null ? null : item.rotulo());
+            }
+        });
+        cbOrcamento.valueProperty().addListener((obs, antigo, novo) -> {
+            if (servico != null && utilizadorAtual != null) {
+                carregarObjetivos();
             }
         });
     }
@@ -181,19 +187,22 @@ public class GerirObjetivosPoupanca {
             objetivoSelecionado = nova;
             if (nova != null) {
                 if (txtDescricao != null) {
-                    txtDescricao.setText(nova.descricao());
+                    txtDescricao.setText(nova.getDescricao());
                 }
                 if (txtValorAlvo != null) {
-                    txtValorAlvo.setText(String.valueOf(nova.valorAlvo()));
+                    txtValorAlvo.setText(String.valueOf(nova.getValorAlvo()));
                 }
                 if (dpPrazo != null) {
-                    dpPrazo.setValue(nova.prazo());
+                    dpPrazo.setValue(nova.getPrazo());
                 }
-                if (cbOrcamento != null) {
-                    for (OrcamentoOpcao op : cbOrcamento.getItems()) {
-                        if (op.orcamentoId().equals(nova.orcamentoAnualId())) {
-                            cbOrcamento.setValue(op);
-                            break;
+                if (cbOrcamento != null && servico != null) {
+                    Long orcId = servico.obterOrcamentoAnualId(nova);
+                    if (orcId != null) {
+                        for (OrcamentoAnualResumo op : cbOrcamento.getItems()) {
+                            if (op.orcamentoId().equals(orcId)) {
+                                cbOrcamento.setValue(op);
+                                break;
+                            }
                         }
                     }
                 }
@@ -208,122 +217,60 @@ public class GerirObjetivosPoupanca {
 
     @FXML
     public void onCriarObjetivo() {
-        if (!validarLigacao()) {
-            return;
-        }
-
         try {
-            validarSessaoUtilizador("criar objetivos de poupanca");
+            exigirServico();
+            OrcamentoAnualResumo orcamento = cbOrcamento != null ? cbOrcamento.getValue() : null;
+            String descricao = txtDescricao != null ? txtDescricao.getText() : null;
+            BigDecimal valorAlvo = converterValorAlvo(txtValorAlvo != null ? txtValorAlvo.getText() : null);
+            LocalDate prazo = dpPrazo != null ? dpPrazo.getValue() : null;
 
-            OrcamentoOpcao orcamento = cbOrcamento != null ? cbOrcamento.getValue() : null;
-            if (orcamento == null || orcamento.orcamentoId() == null) {
-                throw new IllegalArgumentException("Seleciona um orcamento anual valido.");
-            }
-
-            String descricao = validarDescricao(txtDescricao != null ? txtDescricao.getText() : null);
-            BigDecimal valorAlvo = validarValorAlvo(txtValorAlvo != null ? txtValorAlvo.getText() : null);
-            LocalDate prazo = validarPrazo(dpPrazo != null ? dpPrazo.getValue() : null);
-
-            String sql = "INSERT INTO objetivo_poupanca (orcamento_anual_id, descricao, valor_alvo, prazo, ativo) "
-                    + "VALUES (?, ?, ?, ?, ?)";
-
-            try (PreparedStatement ps = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-                ps.setLong(1, orcamento.orcamentoId());
-                ps.setString(2, descricao);
-                ps.setBigDecimal(3, valorAlvo);
-                ps.setDate(4, Date.valueOf(prazo));
-                ps.setBoolean(5, true);
-                ps.executeUpdate();
-            }
+            servico.criar(utilizadorAtual, orcamento, descricao, valorAlvo, prazo);
 
             limparFormulario();
             carregarObjetivos();
             mostrarInfo("Objetivo de poupanca criado com sucesso.");
-        } catch (SecurityException | IllegalArgumentException e) {
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
-        } catch (SQLException e) {
-            mostrarErro("Erro na base de dados ao criar objetivo: " + e.getMessage());
         }
     }
 
     @FXML
     public void onEditarObjetivo() {
-        if (!validarLigacao()) {
-            return;
-        }
-
         try {
-            validarSessaoUtilizador("editar objetivos de poupanca");
-
-            if (objetivoSelecionado == null || objetivoSelecionado.id() == null) {
+            exigirServico();
+            if (objetivoSelecionado == null) {
                 throw new IllegalArgumentException("Seleciona um objetivo na tabela para editar.");
             }
 
-            OrcamentoOpcao orcamento = cbOrcamento != null ? cbOrcamento.getValue() : null;
-            if (orcamento == null || orcamento.orcamentoId() == null) {
-                throw new IllegalArgumentException("Seleciona um orcamento anual valido.");
-            }
+            OrcamentoAnualResumo orcamento = cbOrcamento != null ? cbOrcamento.getValue() : null;
+            String descricao = txtDescricao != null ? txtDescricao.getText() : null;
+            BigDecimal valorAlvo = converterValorAlvo(txtValorAlvo != null ? txtValorAlvo.getText() : null);
+            LocalDate prazo = dpPrazo != null ? dpPrazo.getValue() : null;
 
-            String descricao = validarDescricao(txtDescricao != null ? txtDescricao.getText() : null);
-            BigDecimal valorAlvo = validarValorAlvo(txtValorAlvo != null ? txtValorAlvo.getText() : null);
-            LocalDate prazo = validarPrazo(dpPrazo != null ? dpPrazo.getValue() : null);
-
-            String sql = "UPDATE objetivo_poupanca "
-                    + "SET orcamento_anual_id = ?, descricao = ?, valor_alvo = ?, prazo = ? "
-                    + "WHERE id = ?";
-
-            try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setLong(1, orcamento.orcamentoId());
-                ps.setString(2, descricao);
-                ps.setBigDecimal(3, valorAlvo);
-                ps.setDate(4, Date.valueOf(prazo));
-                ps.setLong(5, objetivoSelecionado.id());
-                int afetadas = ps.executeUpdate();
-                if (afetadas == 0) {
-                    throw new IllegalStateException("Objetivo nao encontrado com o ID " + objetivoSelecionado.id());
-                }
-            }
+            servico.editar(utilizadorAtual, objetivoSelecionado, orcamento, descricao, valorAlvo, prazo);
 
             carregarObjetivos();
             mostrarInfo("Objetivo de poupanca atualizado com sucesso.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
-        } catch (SQLException e) {
-            mostrarErro("Erro na base de dados ao atualizar objetivo: " + e.getMessage());
         }
     }
 
     @FXML
     public void onAlternarAtivo() {
-        if (!validarLigacao()) {
-            return;
-        }
-
         try {
-            validarSessaoUtilizador("alterar o estado de objetivos de poupanca");
-
-            if (objetivoSelecionado == null || objetivoSelecionado.id() == null) {
+            exigirServico();
+            if (objetivoSelecionado == null) {
                 throw new IllegalArgumentException("Seleciona um objetivo na tabela.");
             }
 
-            boolean novoEstado = !objetivoSelecionado.ativo();
-            String sql = "UPDATE objetivo_poupanca SET ativo = ? WHERE id = ?";
-
-            try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setBoolean(1, novoEstado);
-                ps.setLong(2, objetivoSelecionado.id());
-                int afetadas = ps.executeUpdate();
-                if (afetadas == 0) {
-                    throw new IllegalStateException("Objetivo nao encontrado com o ID " + objetivoSelecionado.id());
-                }
-            }
+            boolean estavaAtivo = objetivoSelecionado.isAtivo();
+            servico.alternarAtivo(utilizadorAtual, objetivoSelecionado);
 
             carregarObjetivos();
-            mostrarInfo(novoEstado ? "Objetivo ativado." : "Objetivo desativado.");
+            mostrarInfo(estavaAtivo ? "Objetivo desativado." : "Objetivo ativado.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
-        } catch (SQLException e) {
-            mostrarErro("Erro ao alterar estado do objetivo: " + e.getMessage());
         }
     }
 
@@ -332,138 +279,54 @@ public class GerirObjetivosPoupanca {
         limparFormulario();
     }
 
-    private void carregarOrcamentos() {
-        if (!validarLigacao()) {
-            return;
-        }
-
-        String sql = "SELECT oa.id AS orcamento_id, oa.agregado_id, oa.ano, "
-                + "CONCAT(a.nome, ' - ', oa.ano) AS rotulo "
-                + "FROM orcamento_anual oa "
-                + "INNER JOIN agregado a ON oa.agregado_id = a.id "
-                + "WHERE oa.ativo = TRUE AND a.ativo = TRUE "
-                + "ORDER BY oa.ano DESC, a.nome ASC";
-
-        List<OrcamentoOpcao> opcoes = new ArrayList<>();
-        try (PreparedStatement ps = connection.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                opcoes.add(new OrcamentoOpcao(
-                        rs.getLong("orcamento_id"),
-                        rs.getLong("agregado_id"),
-                        rs.getInt("ano"),
-                        rs.getString("rotulo")
-                ));
+    private void carregarOrcamentosAcessiveis() {
+        try {
+            exigirServico();
+            List<OrcamentoAnualResumo> opcoes = servico.listarOrcamentosAcessiveis(utilizadorAtual);
+            if (cbOrcamento != null) {
+                cbOrcamento.setItems(FXCollections.observableArrayList(opcoes));
+                if (!opcoes.isEmpty() && (cbOrcamento.getValue() == null || !opcoes.contains(cbOrcamento.getValue()))) {
+                    cbOrcamento.setValue(opcoes.get(0));
+                } else if (opcoes.isEmpty()) {
+                    cbOrcamento.setValue(null);
+                }
             }
-        } catch (SQLException e) {
-            mostrarErro("Erro ao carregar orcamentos anuais: " + e.getMessage());
-            return;
-        }
-
-        if (cbOrcamento != null) {
-            cbOrcamento.setItems(FXCollections.observableArrayList(opcoes));
-            if (!opcoes.isEmpty() && cbOrcamento.getValue() == null) {
-                cbOrcamento.setValue(opcoes.get(0));
-            }
+        } catch (SecurityException | IllegalStateException e) {
+            mostrarErro(e.getMessage());
         }
     }
 
     private void carregarObjetivos() {
-        if (!validarLigacao()) {
-            return;
-        }
+        try {
+            exigirServico();
+            servico.validarSessaoUtilizador(utilizadorAtual, "consultar objetivos de poupanca");
 
-        boolean mostrarInativos = chkMostrarInativos != null && chkMostrarInativos.isSelected();
+            OrcamentoAnualResumo orcamentoSelecionado = cbOrcamento != null ? cbOrcamento.getValue() : null;
+            Long agregadoFiltroId = orcamentoSelecionado != null ? orcamentoSelecionado.agregadoId() : null;
+            boolean mostrarInativos = chkMostrarInativos != null && chkMostrarInativos.isSelected();
 
-        String sql = "SELECT op.id, op.orcamento_anual_id, "
-                + "CONCAT(a.nome, ' - ', oa.ano) AS orcamento_rotulo, "
-                + "op.descricao, op.valor_alvo, op.prazo, op.ativo "
-                + "FROM objetivo_poupanca op "
-                + "INNER JOIN orcamento_anual oa ON op.orcamento_anual_id = oa.id "
-                + "INNER JOIN agregado a ON oa.agregado_id = a.id ";
-        if (!mostrarInativos) {
-            sql += "WHERE op.ativo = TRUE ";
-        }
-        sql += "ORDER BY op.prazo ASC, op.id DESC";
-
-        List<ObjetivoLinha> lista = new ArrayList<>();
-        try (PreparedStatement ps = connection.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                Date dataSql = rs.getDate("prazo");
-                LocalDate prazo = dataSql != null ? dataSql.toLocalDate() : null;
-
-                lista.add(new ObjetivoLinha(
-                        rs.getLong("id"),
-                        rs.getLong("orcamento_anual_id"),
-                        rs.getString("orcamento_rotulo"),
-                        rs.getString("descricao"),
-                        rs.getDouble("valor_alvo"),
-                        prazo,
-                        rs.getBoolean("ativo")
-                ));
-            }
-        } catch (SQLException e) {
-            mostrarErro("Erro ao carregar objetivos de poupanca: " + e.getMessage());
-            return;
-        }
-
-        dadosObjetivos.setAll(lista);
-    }
-
-    private void validarSessaoUtilizador(String acao) {
-        Objects.requireNonNull(acao, "A acao e obrigatoria.");
-        if (utilizadorAtual == null) {
-            throw new SecurityException("Sessao invalida: e necessario um utilizador autenticado para " + acao + ".");
-        }
-        if (!utilizadorAtual.isAtivo()) {
-            throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
-        }
-        if (utilizadorAtual.isBloqueado()) {
-            throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
+            List<ObjetivoPoupanca> lista = servico.listarObjetivos(utilizadorAtual, agregadoFiltroId, mostrarInativos);
+            dadosObjetivos.setAll(lista);
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            mostrarErro(e.getMessage());
         }
     }
 
-    private String validarDescricao(String descricao) {
-        if (descricao == null || descricao.isBlank()) {
-            throw new IllegalArgumentException("A descricao do objetivo e obrigatoria.");
-        }
-        String limpa = descricao.trim();
-        if (limpa.length() > 255) {
-            throw new IllegalArgumentException("A descricao nao pode ter mais de 255 caracteres.");
-        }
-        return limpa;
-    }
-
-    private BigDecimal validarValorAlvo(String textoValor) {
+    private BigDecimal converterValorAlvo(String textoValor) {
         if (textoValor == null || textoValor.isBlank()) {
             throw new IllegalArgumentException("O valor alvo e obrigatorio.");
         }
-        BigDecimal valor;
         try {
-            valor = new BigDecimal(textoValor.trim().replace(',', '.'));
+            return new BigDecimal(textoValor.trim().replace(',', '.'));
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("O valor alvo tem de ser um numero valido.");
         }
-        if (valor.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("O valor alvo tem de ser maior que zero.");
-        }
-        return valor;
     }
 
-    private LocalDate validarPrazo(LocalDate prazo) {
-        if (prazo == null) {
-            throw new IllegalArgumentException("O prazo do objetivo e obrigatorio.");
+    private void exigirServico() {
+        if (servico == null) {
+            throw new IllegalStateException("O ecra ainda nao foi ligado ao servico de objetivos de poupanca.");
         }
-        return prazo;
-    }
-
-    private boolean validarLigacao() {
-        if (connection == null) {
-            mostrarErro("Ligacao a base de dados nao configurada.");
-            return false;
-        }
-        return true;
     }
 
     private void limparFormulario() {
