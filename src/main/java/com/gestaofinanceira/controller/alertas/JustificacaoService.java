@@ -80,8 +80,8 @@ public class JustificacaoService {
      * Excessos ainda por justificar num mês, para o fecho do mês (UC34) lembrar.
      *
      * <p>Em cada rubrica de gasto, os movimentos são somados por ordem (data do documento
-     * e, no mesmo dia, data de registo). O movimento que faz passar o limiar de excesso e
-     * todos os seguintes contam como excesso. Os já justificados ficam de fora.</p>
+     * e, no mesmo dia, data de registo). O movimento com que o gasto <b>atinge</b> o limiar de
+     * excesso (≥, sem arredondar) e todos os seguintes contam como excesso. Os já justificados ficam de fora.</p>
      *
      * @return os movimentos em excesso sem justificação (não obriga a justificá-los)
      */
@@ -94,7 +94,6 @@ public class JustificacaoService {
         if (movimentos == null) {
             return resultado;
         }
-        BigDecimal limiar = BigDecimal.valueOf(configuracao.getLimiarExcesso());
 
         for (Rubrica rubrica : rubricasDeGasto(agregado, mes, movimentos)) {
             BigDecimal orcamentado = alertas.orcamentadoDoMes(agregado, rubrica, mes, linhas);
@@ -113,7 +112,7 @@ public class JustificacaoService {
             BigDecimal acumulado = BigDecimal.ZERO;
             for (Movimento m : daRubrica) {
                 acumulado = acumulado.add(m.getValor());
-                boolean emExcesso = alertas.taxaExecucao(acumulado, orcamentado).compareTo(limiar) > 0;
+                boolean emExcesso = AlertaService.atingiu(acumulado, orcamentado, configuracao.getLimiarExcesso());
                 if (emExcesso && !estaJustificado(m, justificacoes)) {
                     resultado.add(m);
                 }

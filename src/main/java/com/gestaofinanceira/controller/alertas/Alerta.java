@@ -24,9 +24,9 @@ public record Alerta(Tipo tipo, Rubrica rubrica, YearMonth mes, BigDecimal orcam
 
     /** Tipos de alerta do UC20. */
     public enum Tipo {
-        /** Passou o limiar de aviso (laranja). */
+        /** Atingiu o limiar de aviso (laranja). */
         AVISO,
-        /** Passou o limiar de excesso (vermelho): convida a justificar (UC22). */
+        /** Atingiu o limiar de excesso (vermelho): convida a justificar (UC22). */
         EXCESSO,
         /** Despesa numa rubrica sem orçamento nesse mês (RF-VAL-06). */
         SEM_ORCAMENTO
@@ -49,8 +49,11 @@ public record Alerta(Tipo tipo, Rubrica rubrica, YearMonth mes, BigDecimal orcam
         return switch (tipo) {
             case AVISO -> String.format("%s: já gastou %s%% do orçamento de %s. Ainda tem %s € disponíveis.",
                     nome, taxaExecucao.toPlainString(), quando, valorDisponivel().toPlainString());
-            case EXCESSO -> String.format("%s: ultrapassou o orçamento de %s em %s € (%s%%). Quer justificar?",
-                    nome, quando, valorDisponivel().negate().toPlainString(), taxaExecucao.toPlainString());
+            case EXCESSO -> valorDisponivel().signum() < 0
+                    ? String.format("%s: ultrapassou o orçamento de %s em %s € (%s%%). Quer justificar?",
+                            nome, quando, valorDisponivel().negate().toPlainString(), taxaExecucao.toPlainString())
+                    : String.format("%s: atingiu %s%% do orçamento de %s (limite de excesso). Quer justificar?",
+                            nome, taxaExecucao.toPlainString(), quando);
             case SEM_ORCAMENTO -> String.format("%s não tem orçamento em %s.", nome, quando);
         };
     }

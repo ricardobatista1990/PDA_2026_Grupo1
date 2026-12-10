@@ -24,8 +24,13 @@ import java.util.Optional;
  * membro ainda não tem configuração (multiplicidade 0..1), usam-se os valores por
  * omissão, 80% e 100%.</p>
  *
- * <p>Regra das cores (RN-05): verde ≤ aviso, laranja &gt; aviso e ≤ excesso,
- * vermelho &gt; excesso.</p>
+ * <p>Regra das cores (v15, tabela 16, AUTO-02: alerta ao <b>atingir</b> 80% e 100%):
+ * verde abaixo do aviso; laranja ao atingir o aviso (≥) e abaixo do excesso;
+ * vermelho ao atingir o excesso (≥).</p>
+ *
+ * <p><b>Precisão:</b> a comparação com os limiares é feita com os valores exatos
+ * (gasto × 100 ≥ limiar × orçamentado), sem dividir nem arredondar. A taxa com 2 casas
+ * ({@link #taxaExecucao}) serve só para mostrar ao utilizador.</p>
  *
  * @author Ricardo Batista
  */
@@ -95,7 +100,10 @@ public class AlertaService {
         return total;
     }
 
-    /** Taxa de execução em percentagem, com 2 casas: gasto ÷ orçamentado × 100. */
+    /**
+     * Taxa de execução em percentagem, com 2 casas: gasto ÷ orçamentado × 100.
+     * <b>Só para mostrar</b>: para decidir a cor usar {@link #corDoGasto}, que não arredonda.
+     */
     public BigDecimal taxaExecucao(BigDecimal gasto, BigDecimal orcamentado) {
         if (gasto == null || orcamentado == null) {
             throw new IllegalArgumentException("O gasto e o orçamentado são obrigatórios.");
@@ -106,18 +114,42 @@ public class AlertaService {
         return gasto.multiply(CEM).divide(orcamentado, 2, RoundingMode.HALF_UP);
     }
 
-    /** Cor do semáforo para uma taxa de execução, com os limiares do membro (RN-05). */
+    /**
+     * Cor do semáforo para uma taxa de execução <b>exata</b> (não arredondada), com os
+     * limiares do membro: verde &lt; aviso ≤ laranja &lt; excesso ≤ vermelho.
+     */
     public CorSemaforo cor(BigDecimal taxaExecucao, ConfiguracaoAlertas configuracao) {
         if (taxaExecucao == null || configuracao == null) {
             throw new IllegalArgumentException("A taxa de execução e a configuração são obrigatórias.");
         }
-        if (taxaExecucao.compareTo(BigDecimal.valueOf(configuracao.getLimiarAviso())) <= 0) {
-            return CorSemaforo.VERDE;
+        if (taxaExecucao.compareTo(BigDecimal.valueOf(configuracao.getLimiarExcesso())) >= 0) {
+            return CorSemaforo.VERMELHO;
         }
-        if (taxaExecucao.compareTo(BigDecimal.valueOf(configuracao.getLimiarExcesso())) <= 0) {
+        if (taxaExecucao.compareTo(BigDecimal.valueOf(configuracao.getLimiarAviso())) >= 0) {
             return CorSemaforo.LARANJA;
         }
-        return CorSemaforo.VERMELHO;
+        return CorSemaforo.VERDE;
+    }
+
+    /**
+     * Cor do semáforo a partir do gasto e do orçamentado, <b>sem arredondar</b>.
+     * Ex.: orçamentado 10 000,00 €, gasto 10 000,01 € e excesso 100% → VERMELHO
+     * (a taxa arredondada seria 100,00%, mas o gasto já passou o limite).
+     */
+    public CorSemaforo corDoGasto(BigDecimal gasto, BigDecimal orcamentado, ConfiguracaoAlertas configuracao) {
+        if (gasto == null || orcamentado == null || configuracao == null) {
+            throw new IllegalArgumentException("O gasto, o orçamentado e a configuração são obrigatórios.");
+        }
+        if (orcamentado.signum() <= 0) {
+            throw new IllegalArgumentException("Sem orçamento não há semáforo.");
+        }
+        if (atingiu(gasto, orcamentado, configuracao.getLimiarExcesso())) {
+            return CorSemaforo.VERMELHO;
+        }
+        if (atingiu(gasto, orcamentado, configuracao.getLimiarAviso())) {
+            return CorSemaforo.LARANJA;
+        }
+        return CorSemaforo.VERDE;
     }
 
     /**
@@ -131,7 +163,7 @@ public class AlertaService {
         if (!temOrcamento(orcamentado)) {
             return null;
         }
-        return cor(taxaExecucao(gastoDoMes(agregado, rubrica, mes, movimentos), orcamentado), configuracao);
+        return corDoGasto(gastoDoMes(agregado, rubrica, mes, movimentos), orcamentado, configuracao);
     }
 
     // ------------------------------------------------------------------ UC20 · ao gravar um movimento
@@ -142,8 +174,8 @@ public class AlertaService {
      * <ul>
      *   <li>Só os gastos contam para o semáforo. Rendimentos nunca geram alerta.</li>
      *   <li>Rubrica sem orçamento nesse mês: alerta SEM_ORCAMENTO (RF-VAL-06).</li>
-     *   <li>Só há alerta quando o semáforo <b>muda para pior</b>: de verde para laranja
-     *       (AVISO) ou para vermelho (EXCESSO). Se já estava vermelho, não repete o alerta.</li>
+     *   <li>Só há alerta quando o semáforo <b>muda para pior</b>: ao atingir o aviso
+     *       (laranja, AVISO) ou o excesso (vermelho, EXCESSO). Se já estava vermelho, não repete o alerta.</li>
      * </ul>
      *
      * @param novo        o movimento que se está a gravar
@@ -176,9 +208,9 @@ public class AlertaService {
             return Optional.of(new Alerta(Alerta.Tipo.SEM_ORCAMENTO, rubrica, mes,
                     BigDecimal.ZERO.setScale(2), depois, null, null));
         }
-        CorSemaforo corAntes = cor(taxaExecucao(antes, orcamentado), configuracao);
-        BigDecimal taxaDepois = taxaExecucao(depois, orcamentado);
-        CorSemaforo corDepois = cor(taxaDepois, configuracao);
+        CorSemaforo corAntes = corDoGasto(antes, orcamentado, configuracao);
+        CorSemaforo corDepois = corDoGasto(depois, orcamentado, configuracao);
+        BigDecimal taxaDepois = taxaExecucao(depois, orcamentado);   // só para a mensagem
 
         if (!corDepois.piorQue(corAntes)) {
             return Optional.empty();
@@ -196,6 +228,14 @@ public class AlertaService {
                 && mesmo(m.getAgregado(), agregado)
                 && mesmo(m.getRubrica(), rubrica)
                 && YearMonth.from(m.getDataDocumento()).equals(mes);
+    }
+
+    /**
+     * O gasto atingiu o limiar? Compara gasto × 100 com limiar × orçamentado: valores exatos,
+     * sem divisão nem arredondamento.
+     */
+    static boolean atingiu(BigDecimal gasto, BigDecimal orcamentado, int limiar) {
+        return gasto.multiply(CEM).compareTo(BigDecimal.valueOf(limiar).multiply(orcamentado)) >= 0;
     }
 
     static boolean temOrcamento(BigDecimal orcamentado) {
