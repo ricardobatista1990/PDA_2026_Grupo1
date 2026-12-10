@@ -108,7 +108,8 @@ public class PermissoesConvite {
     }
 
     /**
-     * Confirma que quem responde é a pessoa convidada e que o convite é deste agregado.
+     * Confirma que quem responde é a pessoa convidada, que o tipo de conta (Adulto ou Criança)
+     * é o do convite e que o convite é deste agregado.
      *
      * @throws IllegalArgumentException se faltarem dados, o convite for de outro agregado ou de outra pessoa
      * @throws IllegalStateException    se a conta do convidado não estiver ativa
@@ -125,6 +126,12 @@ public class PermissoesConvite {
         }
         if (!convidado.isAtivo()) {
             throw new IllegalStateException("A conta do convidado não está ativa.");
+        }
+        // O tipo de conta tem de ser o do convite, nos dois sentidos (Adulto ↔ Criança)
+        Long tipoDaConta = convidado.getTipoUtilizador() == null ? null : convidado.getTipoUtilizador().getId();
+        if (tipoDaConta == null || !tipoDaConta.equals(convite.getTipoUtilizadorId())) {
+            throw new IllegalArgumentException("O tipo de conta não corresponde ao convite: um convite de Adulto "
+                    + "só serve uma conta de Adulto e um de Criança só serve uma conta de Criança.");
         }
     }
 

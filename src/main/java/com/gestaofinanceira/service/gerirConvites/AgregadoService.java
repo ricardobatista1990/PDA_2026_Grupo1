@@ -31,7 +31,17 @@ import java.util.List;
  *       responde à proposta de orçamento (UC09 a UC11).</li>
  *   <li>Cada convite dá origem, no máximo, a um membro ({@code UNIQUE(convite_id)}).</li>
  * </ul>
- * Sem JDBC/MySQL nesta fase: recebe as listas já carregadas e acrescenta-lhes o que cria.
+ * <b>Contrato de armazenamento</b> (sem JDBC/MySQL nesta fase):
+ * <ul>
+ *   <li>as listas recebidas ({@code convites}, {@code membros}, {@code utilizadores}) são o
+ *       armazenamento: o serviço acrescenta-lhes o que cria. Quando existir o DAO, cada operação
+ *       corresponde a uma transação;</li>
+ *   <li>cada operação é <b>tudo ou nada</b>: primeiro valida e cria os objetos, depois guarda
+ *       (acrescenta às listas) e só no fim envia o e-mail ou muda o estado do convite. Se algum
+ *       passo falhar (uma lista que não aceita alterações, o e-mail, o estado do convite), o que
+ *       já entrou é retirado ({@link AlteracoesPendentes}) e nada fica a meio;</li>
+ *   <li>o e-mail só é enviado depois de o convite estar guardado.</li>
+ * </ul>
  */
 public class AgregadoService {
 
@@ -73,17 +83,24 @@ public class AgregadoService {
      * @return o convite criado (já acrescentado a {@code convites})
      */
     public Convite convidarAdulto(Membro gestor, String emailConvidado, List<Convite> convites, List<Membro> membros) {
+        // 1) Validar e criar (nada guardado ainda)
         validarListas(convites, membros);
         Agregado agregado = permissoes.validarGestor(gestor);
         String emailLimpo = PermissoesConvite.normalizar(emailConvidado);
         permissoes.validarSemDuplicados(agregado, emailLimpo, convites, membros);
-
         LocalDateTime agora = LocalDateTime.now(relogio);
         Convite convite = new Convite(agregado.getId(), catalogo.getTipoAdulto(), catalogo.getConvitePendente(),
                 emailLimpo, agora);
 
-        email.enviar(convite, gestor);
-        convites.add(convite);
+        // 2) Guardar primeiro, enviar depois. Se o envio falhar, o convite é retirado.
+        AlteracoesPendentes alteracoes = new AlteracoesPendentes();
+        try {
+            alteracoes.acrescentar(convites, convite);
+            email.enviar(convite, gestor);
+        } catch (RuntimeException e) {
+            alteracoes.desfazer();
+            throw e;
+        }
         return convite;
     }
 
@@ -98,6 +115,7 @@ public class AgregadoService {
      */
     public Membro convidarCrianca(Membro gestor, String nome, String emailConvidado, String palavraPasseTexto,
                                   List<Convite> convites, List<Membro> membros, List<Utilizador> utilizadores) {
+        // 1) Validar e criar os objetos (validam-se a si próprios; nada guardado ainda)
         validarListas(convites, membros);
         if (utilizadores == null) {
             throw new IllegalArgumentException("A lista de utilizadores é obrigatória.");
@@ -108,7 +126,6 @@ public class AgregadoService {
         permissoes.validarEmailSemConta(emailLimpo, utilizadores);
 
         LocalDateTime agora = LocalDateTime.now(relogio);
-        // Cria tudo primeiro; só mexe nas listas no fim (se algo falhar, nada fica a meio)
         Utilizador crianca = new Utilizador(catalogo.getTipoCrianca(), nome, emailLimpo,
                 AuthService.criarHashPalavraPasse(palavraPasseTexto));
         crianca.setDataRegisto(agora);
@@ -117,10 +134,17 @@ public class AgregadoService {
         Membro membro = new Membro(null, crianca, agregado, catalogo.getPapelCrianca(),
                 catalogo.getParticipacaoPendente(), convite, null, null, agora, null);
 
-        email.enviar(convite, gestor);
-        utilizadores.add(crianca);
-        convites.add(convite);
-        membros.add(membro);
+        // 2) Guardar os três primeiro, enviar depois. Se algo falhar, retira-se o que já entrou.
+        AlteracoesPendentes alteracoes = new AlteracoesPendentes();
+        try {
+            alteracoes.acrescentar(utilizadores, crianca);
+            alteracoes.acrescentar(convites, convite);
+            alteracoes.acrescentar(membros, membro);
+            email.enviar(convite, gestor);
+        } catch (RuntimeException e) {
+            alteracoes.desfazer();
+            throw e;
+        }
         return membro;
     }
 
@@ -134,13 +158,19 @@ public class AgregadoService {
      * @throws IllegalStateException se o convite já estiver encerrado ou expirado, ou já tiver dado origem a um membro
      */
     public Membro aceitar(Convite convite, Utilizador convidado, Agregado agregado, List<Membro> membros) {
+        // 1) Validar tudo (nada muda se falhar)
         permissoes.validarResposta(convite, convidado, agregado, membros);
+        exigirPendente(convite);
         Membro existente = membroDoConvite(convite, membros);
 
         if (isConviteCrianca(convite)) {
             if (existente == null) {
                 throw new IllegalStateException("Não foi encontrado o membro da criança associado a este convite.");
             }
+            if (existente.getDataSaida() != null) {
+                throw new IllegalStateException("A participação da criança já foi encerrada.");
+            }
+            // 2) Alterar: o convite (já confirmado Pendente) e depois o membro (já não pode falhar)
             conviteService.responder(convite, catalogo.getConviteAceite());
             existente.setEstadoParticipacao(catalogo.getParticipacaoAtiva());
             return existente;
@@ -153,10 +183,18 @@ public class AgregadoService {
             throw new IllegalStateException("O agregado já não está ativo.");
         }
         LocalDateTime agora = LocalDateTime.now(relogio);
-        conviteService.responder(convite, catalogo.getConviteAceite());
         Membro membro = new Membro(null, convidado, agregado, catalogo.getPapelMembro(),
                 catalogo.getParticipacaoPendente(), convite, null, null, agora, null);
-        membros.add(membro);
+
+        // 2) Guardar o membro e só depois marcar o convite como Aceite. Se falhar, o membro sai.
+        AlteracoesPendentes alteracoes = new AlteracoesPendentes();
+        try {
+            alteracoes.acrescentar(membros, membro);
+            conviteService.responder(convite, catalogo.getConviteAceite());
+        } catch (RuntimeException e) {
+            alteracoes.desfazer();
+            throw e;
+        }
         return membro;
     }
 
@@ -167,10 +205,17 @@ public class AgregadoService {
      * e o membro pendente fica com saída registada.
      */
     public void recusar(Convite convite, Utilizador convidado, Agregado agregado, List<Membro> membros) {
+        // 1) Validar tudo, incluindo a saída da criança (para não falhar a meio)
         permissoes.validarResposta(convite, convidado, agregado, membros);
+        exigirPendente(convite);
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        if (isConviteCrianca(convite)) {
+            exigirPodeEncerrar(convite, membros, agora);
+        }
+        // 2) Alterar
         conviteService.responder(convite, catalogo.getConviteRecusado());
         if (isConviteCrianca(convite)) {
-            encerrarCrianca(convite, membros, LocalDateTime.now(relogio));
+            encerrarCrianca(convite, membros, agora);
         }
     }
 
@@ -180,13 +225,20 @@ public class AgregadoService {
      * O Gestor cancela um convite ainda pendente. No caso da criança, a conta criada é eliminada (lógico).
      */
     public void cancelar(Membro gestor, Convite convite, List<Membro> membros) {
+        // 1) Validar tudo, incluindo a saída da criança (para não falhar a meio)
         permissoes.validarConviteDoGestor(gestor, convite);
         if (membros == null) {
             throw new IllegalArgumentException("A lista de membros é obrigatória.");
         }
+        exigirPendente(convite);
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        if (isConviteCrianca(convite)) {
+            exigirPodeEncerrar(convite, membros, agora);
+        }
+        // 2) Alterar
         conviteService.cancelar(convite, catalogo.getConviteCancelado());
         if (isConviteCrianca(convite)) {
-            encerrarCrianca(convite, membros, LocalDateTime.now(relogio));
+            encerrarCrianca(convite, membros, agora);
         }
     }
 
@@ -212,6 +264,26 @@ public class AgregadoService {
     }
 
     // ================================================================ auxiliares
+
+    /** O convite tem de estar Pendente (um pendente fora do prazo passa aqui a Expirado). */
+    private void exigirPendente(Convite convite) {
+        conviteService.consultarEstado(convite);
+        if (!PermissoesConvite.isPendente(convite)) {
+            throw new IllegalStateException("O convite já está encerrado (" + convite.getEstado().getDesignacao() + ").");
+        }
+    }
+
+    /**
+     * Confirma, antes de mexer no convite, que a saída do membro da criança pode ser registada
+     * (a regra do {@code Membro.registarSaida} sobre as datas), para depois não falhar a meio.
+     */
+    private static void exigirPodeEncerrar(Convite convite, List<Membro> membros, LocalDateTime agora) {
+        Membro membro = membroDoConvite(convite, membros);
+        if (membro != null && membro.getDataSaida() == null
+                && membro.getDataEntrada() != null && agora.isBefore(membro.getDataEntrada())) {
+            throw new IllegalStateException("A data de saída não pode ser anterior à data de entrada.");
+        }
+    }
 
     private void encerrarCrianca(Convite convite, List<Membro> membros, LocalDateTime agora) {
         Membro membro = membroDoConvite(convite, membros);
