@@ -372,7 +372,17 @@ public class AjudaESuporteService {
         categorias.putAll(validadas);
     }
 
-    public synchronized List<CategoriaAjuda> listarCategorias(boolean incluirInativas) {
+    /**
+     * Lista categorias. Ver categorias inativas exige Administrador ativo.
+     */
+    public synchronized List<CategoriaAjuda> listarCategorias(Utilizador utilizadorAtual, boolean incluirInativas) {
+        if (incluirInativas) {
+            validarPermissaoAdministrador(utilizadorAtual, "consultar categorias inativas");
+        }
+        return listarCategoriasInterno(incluirInativas);
+    }
+
+    private List<CategoriaAjuda> listarCategoriasInterno(boolean incluirInativas) {
         List<CategoriaAjuda> resultado = new ArrayList<>();
         for (CategoriaAjuda c : categorias.values()) {
             if (incluirInativas || isCategoriaAtiva(c.id())) {
@@ -389,11 +399,33 @@ public class AjudaESuporteService {
         return Optional.ofNullable(categorias.get(id));
     }
 
-    public synchronized Optional<FaqItem> procurarFaqPorId(Long id) {
-        return procurarRegistroPorId(id).map(this::paraFaqItem);
+    /**
+     * Procura uma FAQ por id. Visitantes e utilizadores comuns só recebem FAQs ativas
+     * de categorias ativas; qualquer outra devolve vazio, sem revelar que existe.
+     * Administradores ativos recebem também as inativas.
+     */
+    public synchronized Optional<FaqItem> procurarFaqPorId(Utilizador utilizadorAtual, Long id) {
+        Optional<FaqRegistro> registro = procurarRegistroPorId(id);
+        if (registro.isEmpty()) {
+            return Optional.empty();
+        }
+        FaqRegistro faq = registro.get();
+        boolean visivelPublicamente = faq.isAtivo() && isCategoriaAtiva(faq.getCategoriaAjudaId());
+        if (!visivelPublicamente && !isAdministradorAtivo(utilizadorAtual)) {
+            return Optional.empty();
+        }
+        return Optional.of(paraFaqItem(faq));
     }
 
-    public synchronized List<FaqItem> consultarFaqs(Long categoriaId, String termoPesquisa, boolean incluirInativas) {
+    /**
+     * Consulta interna, sem verificação de permissão: só é chamada depois de o
+     * overload com {@link Utilizador} já ter validado se {@code incluirInativas}
+     * é permitido. NÃO tornar público — foi exatamente este método, exposto sem
+     * controlo, que permitia a qualquer chamador ver FAQs inativas sem ser
+     * Administrador (ponto 1 da revisão: "operações apenas através de operações
+     * autorizadas").
+     */
+    private synchronized List<FaqItem> consultarFaqs(Long categoriaId, String termoPesquisa, boolean incluirInativas) {
         String termo = termoPesquisa != null ? normalizarTexto(termoPesquisa) : "";
         List<FaqItem> resultado = new ArrayList<>();
 
@@ -542,7 +574,12 @@ public class AjudaESuporteService {
         return pedido;
     }
 
-    public synchronized List<PedidoSuporte> listarPedidosSuporte() {
+    /**
+     * Lista os pedidos de contacto de suporte (contêm dados pessoais).
+     * Só Administradores ativos podem consultar.
+     */
+    public synchronized List<PedidoSuporte> listarPedidosSuporte(Utilizador utilizadorAtual) {
+        validarPermissaoAdministrador(utilizadorAtual, "consultar os pedidos de suporte");
         return List.copyOf(pedidosSuporte);
     }
 

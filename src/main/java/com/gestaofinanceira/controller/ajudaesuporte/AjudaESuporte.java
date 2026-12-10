@@ -133,7 +133,7 @@ public class AjudaESuporte {
         }
         if (cbCategoria != null) {
             CategoriaAjuda selecionadaAnterior = cbCategoria.getValue();
-            cbCategoria.setItems(FXCollections.observableArrayList(servico.listarCategorias(podeVerInativas)));
+            cbCategoria.setItems(FXCollections.observableArrayList(servico.listarCategorias(utilizadorAtual, podeVerInativas)));
             if (selecionadaAnterior != null) {
                 selecionarCategoriaPorId(selecionadaAnterior.id());
             }
