@@ -1,89 +1,75 @@
 package com.gestaofinanceira.controller.gerirobjetivospoupanca;
 
-import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
-import com.gestaofinanceira.model.utilizador.Utilizador;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
+
+import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.model.utilizador.Utilizador;
 
 /**
  * Servico em memoria partilhado para gerir Objetivos de Poupanca (D22 / PK5).
  *
- * Trabalha diretamente com o modelo ObjetivoPoupanca (sem JDBC/SQL nesta fase)
- * e garante o isolamento e validacao de acesso por agregado do utilizador autenticado.
+ * Trabalha diretamente com os modelos ObjetivoPoupanca, OrcamentoAnual e Membro
+ * (sem JDBC/SQL nesta fase) e garante o isolamento por participacoes reais e ativas.
  */
 public class ObjetivosPoupancaService {
 
-    public record OrcamentoAnualResumo(Long orcamentoId, Long agregadoId, int ano, String rotulo) {
-        public OrcamentoAnualResumo {
-            Objects.requireNonNull(orcamentoId, "O identificador do orcamento anual e obrigatorio.");
-            Objects.requireNonNull(agregadoId, "O identificador do agregado e obrigatorio.");
-            Objects.requireNonNull(rotulo, "O rotulo do orcamento anual e obrigatorio.");
-            if (ano < 2000 || ano > 2100) {
-                throw new IllegalArgumentException("O ano do orcamento deve estar entre 2000 e 2100.");
-            }
-        }
-
-        @Override
-        public String toString() {
-            return rotulo;
-        }
+    /**
+     * Contrato para obter dados reais (ex.: repositorio/BD) sem permitir
+     * associacoes arbitrarias a partir de chamadores externos.
+     */
+    public interface FonteDadosObjetivos {
+        List<Membro> listarMembros();
+        List<OrcamentoAnual> listarOrcamentos();
+        List<ObjetivoPoupanca> listarObjetivos();
     }
 
-    private final Map<Long, Set<Long>> agregadosPorUtilizador = new HashMap<>();
-    private final List<OrcamentoAnualResumo> orcamentos = new ArrayList<>();
-    private final List<ObjetivoPoupanca> objetivos = new ArrayList<>();
-    private final Map<ObjetivoPoupanca, Long> agregadoDeObjetivo = new HashMap<>();
-    private final Map<ObjetivoPoupanca, Long> orcamentoDeObjetivo = new HashMap<>();
+    private final List<Membro> membros;
+    private final List<OrcamentoAnual> orcamentos;
+    private final List<ObjetivoPoupanca> objetivos;
 
-    public void associarUtilizadorAoAgregado(Long utilizadorId, Long agregadoId) {
-        Objects.requireNonNull(utilizadorId, "O identificador do utilizador e obrigatorio.");
-        Objects.requireNonNull(agregadoId, "O identificador do agregado e obrigatorio.");
-        agregadosPorUtilizador
-                .computeIfAbsent(utilizadorId, k -> new HashSet<>())
-                .add(agregadoId);
+    public ObjetivosPoupancaService(List<Membro> membros, List<OrcamentoAnual> orcamentos) {
+        this(membros, orcamentos, List.of());
     }
 
-    public void registarOrcamento(OrcamentoAnualResumo orcamento) {
-        Objects.requireNonNull(orcamento, "O orcamento anual e obrigatorio.");
-        orcamentos.removeIf(o -> o.orcamentoId().equals(orcamento.orcamentoId()));
-        orcamentos.add(orcamento);
+    public ObjetivosPoupancaService(
+            List<Membro> membros,
+            List<OrcamentoAnual> orcamentos,
+            List<ObjetivoPoupanca> objetivos
+    ) {
+        Objects.requireNonNull(membros, "A lista de membros e obrigatoria.");
+        Objects.requireNonNull(orcamentos, "A lista de orcamentos e obrigatoria.");
+        Objects.requireNonNull(objetivos, "A lista de objetivos e obrigatoria.");
+
+        this.membros = List.copyOf(membros);
+        this.orcamentos = List.copyOf(orcamentos);
+        this.objetivos = new ArrayList<>(objetivos);
     }
 
-    public void registarObjetivoExistente(ObjetivoPoupanca objetivo, Long agregadoId, Long orcamentoAnualId) {
-        Objects.requireNonNull(objetivo, "O objetivo de poupanca e obrigatorio.");
-        Objects.requireNonNull(agregadoId, "O identificador do agregado e obrigatorio.");
-        Objects.requireNonNull(orcamentoAnualId, "O identificador do orcamento anual e obrigatorio.");
-
-        if (!objetivos.contains(objetivo)) {
-            objetivos.add(objetivo);
-        }
-        agregadoDeObjetivo.put(objetivo, agregadoId);
-        orcamentoDeObjetivo.put(objetivo, orcamentoAnualId);
+    public ObjetivosPoupancaService(FonteDadosObjetivos fonteDados) {
+        Objects.requireNonNull(fonteDados, "A fonte de dados e obrigatoria.");
+        this.membros = List.copyOf(Objects.requireNonNull(fonteDados.listarMembros(), "A lista de membros e obrigatoria."));
+        this.orcamentos = List.copyOf(Objects.requireNonNull(fonteDados.listarOrcamentos(), "A lista de orcamentos e obrigatoria."));
+        this.objetivos = new ArrayList<>(Objects.requireNonNull(fonteDados.listarObjetivos(), "A lista de objetivos e obrigatoria."));
     }
 
-    public Long obterAgregadoId(ObjetivoPoupanca objetivo) {
-        return agregadoDeObjetivo.get(objetivo);
-    }
-
-    public Long obterOrcamentoAnualId(ObjetivoPoupanca objetivo) {
-        return orcamentoDeObjetivo.get(objetivo);
-    }
-
-    public List<OrcamentoAnualResumo> listarOrcamentosAcessiveis(Utilizador utilizadorAtual) {
+    public List<OrcamentoAnual> listarOrcamentosAcessiveis(Utilizador utilizadorAtual) {
         validarSessaoUtilizador(utilizadorAtual, "consultar orcamentos anuais");
-        Set<Long> permitidos = agregadosPorUtilizador.getOrDefault(utilizadorAtual.getId(), Set.of());
 
-        List<OrcamentoAnualResumo> resultado = new ArrayList<>();
-        for (OrcamentoAnualResumo orcamento : orcamentos) {
-            if (permitidos.contains(orcamento.agregadoId())) {
+        List<OrcamentoAnual> resultado = new ArrayList<>();
+        for (OrcamentoAnual orcamento : orcamentos) {
+            if (orcamento != null
+                    && orcamento.isAtivo()
+                    && orcamento.isEditavel()
+                    && orcamento.getAgregado() != null
+                    && orcamento.getAgregado().isAtivo()
+                    && temParticipacaoAtiva(utilizadorAtual, orcamento.getAgregado())) {
                 resultado.add(orcamento);
             }
         }
@@ -96,19 +82,25 @@ public class ObjetivosPoupancaService {
             boolean incluirInativos
     ) {
         validarSessaoUtilizador(utilizadorAtual, "consultar objetivos de poupanca");
-        Set<Long> permitidos = agregadosPorUtilizador.getOrDefault(utilizadorAtual.getId(), Set.of());
 
         if (agregadoFiltroId != null) {
-            validarAcessoAgregado(utilizadorAtual, agregadoFiltroId, "consultar objetivos de poupanca");
+            validarAcessoAgregadoPorId(utilizadorAtual, agregadoFiltroId, "consultar objetivos de poupanca");
         }
 
         List<ObjetivoPoupanca> resultado = new ArrayList<>();
         for (ObjetivoPoupanca objetivo : objetivos) {
-            Long agregadoId = agregadoDeObjetivo.get(objetivo);
-            if (agregadoId == null || !permitidos.contains(agregadoId)) {
+            if (objetivo == null) {
                 continue;
             }
-            if (agregadoFiltroId != null && !agregadoFiltroId.equals(agregadoId)) {
+            OrcamentoAnual orcamento = objetivo.getOrcamentoAnual();
+            if (orcamento == null || !orcamento.isAtivo()) {
+                continue;
+            }
+            Agregado agregado = orcamento.getAgregado();
+            if (agregado == null || !agregado.isAtivo() || !temParticipacaoAtiva(utilizadorAtual, agregado)) {
+                continue;
+            }
+            if (agregadoFiltroId != null && !agregadoFiltroId.equals(agregado.getId())) {
                 continue;
             }
             if (!incluirInativos && !objetivo.isAtivo()) {
@@ -116,62 +108,55 @@ public class ObjetivosPoupancaService {
             }
             resultado.add(objetivo);
         }
-        return resultado;
+        return List.copyOf(resultado);
     }
 
     public ObjetivoPoupanca criar(
             Utilizador utilizadorAtual,
-            OrcamentoAnualResumo orcamento,
+            OrcamentoAnual orcamento,
             String descricao,
             BigDecimal valorAlvo,
             LocalDate prazo
     ) {
         validarSessaoUtilizador(utilizadorAtual, "criar objetivos de poupanca");
-        Objects.requireNonNull(orcamento, "Seleciona um orcamento anual valido.");
-        validarAcessoAgregado(utilizadorAtual, orcamento.agregadoId(), "criar objetivos de poupanca");
+        OrcamentoAnual orcamentoReal = exigirOrcamentoValido(orcamento);
+        validarAcessoAgregado(utilizadorAtual, orcamentoReal.getAgregado(), "criar objetivos de poupanca");
 
         String descLimpa = validarDescricao(descricao);
         BigDecimal valorValidado = validarValorAlvo(valorAlvo);
         LocalDate prazoValidado = validarPrazo(prazo);
 
-        // Ajusta os parametros do construtor se o teu ObjetivoPoupanca receber BigDecimal ou double
-        ObjetivoPoupanca novo = new ObjetivoPoupanca(descLimpa, valorValidado, prazoValidado);
-        novo.setAtivo(true);
-
-        // Nao atribui ID temporario antes da persistencia definitiva na base de dados.
+        ObjetivoPoupanca novo = new ObjetivoPoupanca(orcamentoReal, descLimpa, valorValidado, prazoValidado);
         objetivos.add(novo);
-        agregadoDeObjetivo.put(novo, orcamento.agregadoId());
-        orcamentoDeObjetivo.put(novo, orcamento.orcamentoId());
         return novo;
     }
 
     public void editar(
             Utilizador utilizadorAtual,
             ObjetivoPoupanca objetivo,
-            OrcamentoAnualResumo orcamento,
+            OrcamentoAnual novoOrcamento,
             String novaDescricao,
             BigDecimal novoValorAlvo,
             LocalDate novoPrazo
     ) {
         validarSessaoUtilizador(utilizadorAtual, "editar objetivos de poupanca");
         Objects.requireNonNull(objetivo, "Seleciona um objetivo na tabela para editar.");
-        Objects.requireNonNull(orcamento, "Seleciona um orcamento anual valido.");
         exigirPertenceAoServico(objetivo);
 
-        Long agregadoAtual = agregadoDeObjetivo.get(objetivo);
-        validarAcessoAgregado(utilizadorAtual, agregadoAtual, "editar objetivos de poupanca");
-        validarAcessoAgregado(utilizadorAtual, orcamento.agregadoId(), "mover objetivos entre agregados");
+        OrcamentoAnual orcamentoAtual = exigirOrcamentoExistente(objetivo.getOrcamentoAnual());
+        validarAcessoAgregado(utilizadorAtual, orcamentoAtual.getAgregado(), "editar objetivos de poupanca");
+
+        OrcamentoAnual orcamentoDestino = exigirOrcamentoValido(novoOrcamento);
+        validarAcessoAgregado(utilizadorAtual, orcamentoDestino.getAgregado(), "mover objetivos entre agregados");
 
         String descLimpa = validarDescricao(novaDescricao);
         BigDecimal valorValidado = validarValorAlvo(novoValorAlvo);
         LocalDate prazoValidado = validarPrazo(novoPrazo);
 
+        objetivo.setOrcamentoAnual(orcamentoDestino);
         objetivo.setDescricao(descLimpa);
         objetivo.setValorAlvo(valorValidado);
         objetivo.setPrazo(prazoValidado);
-
-        agregadoDeObjetivo.put(objetivo, orcamento.agregadoId());
-        orcamentoDeObjetivo.put(objetivo, orcamento.orcamentoId());
     }
 
     public void alternarAtivo(Utilizador utilizadorAtual, ObjetivoPoupanca objetivo) {
@@ -179,8 +164,8 @@ public class ObjetivosPoupancaService {
         Objects.requireNonNull(objetivo, "Seleciona um objetivo na tabela.");
         exigirPertenceAoServico(objetivo);
 
-        Long agregadoAtual = agregadoDeObjetivo.get(objetivo);
-        validarAcessoAgregado(utilizadorAtual, agregadoAtual, "alterar o estado de objetivos de poupanca");
+        OrcamentoAnual orcamentoAtual = exigirOrcamentoExistente(objetivo.getOrcamentoAnual());
+        validarAcessoAgregado(utilizadorAtual, orcamentoAtual.getAgregado(), "alterar o estado de objetivos de poupanca");
 
         objetivo.setAtivo(!objetivo.isAtivo());
     }
@@ -190,9 +175,6 @@ public class ObjetivosPoupancaService {
         if (utilizadorAtual == null) {
             throw new SecurityException("Sessao invalida: e necessario um utilizador autenticado para " + acao + ".");
         }
-        if (utilizadorAtual.getId() == null) {
-            throw new SecurityException("Sessao invalida: o utilizador autenticado nao tem identificador.");
-        }
         if (!utilizadorAtual.isAtivo()) {
             throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
         }
@@ -201,26 +183,99 @@ public class ObjetivosPoupancaService {
         }
     }
 
-    public void validarAcessoAgregado(Utilizador utilizadorAtual, Long agregadoId, String acao) {
+    public void validarAcessoAgregado(Utilizador utilizadorAtual, Agregado agregado, String acao) {
         validarSessaoUtilizador(utilizadorAtual, acao);
-        Objects.requireNonNull(agregadoId, "O identificador do agregado e obrigatorio.");
-
-        Set<Long> permitidos = agregadosPorUtilizador.getOrDefault(utilizadorAtual.getId(), Set.of());
-        if (!permitidos.contains(agregadoId)) {
+        Objects.requireNonNull(agregado, "O agregado e obrigatorio.");
+        if (!agregado.isAtivo()) {
+            throw new IllegalStateException("O agregado selecionado esta desativado.");
+        }
+        if (!temParticipacaoAtiva(utilizadorAtual, agregado)) {
             throw new SecurityException(
-                    "Acesso negado: o utilizador nao pertence/tem permissao para o agregado "
-                            + agregadoId + " ao " + acao + "."
+                    "Acesso negado: o utilizador nao tem participacao ativa no agregado ao " + acao + "."
             );
         }
     }
 
-    private void exigirPertenceAoServico(ObjetivoPoupanca objetivo) {
-        if (!objetivos.contains(objetivo) || !agregadoDeObjetivo.containsKey(objetivo)) {
-            throw new IllegalArgumentException("Este objetivo de poupanca nao pertence a este servico.");
+    private void validarAcessoAgregadoPorId(Utilizador utilizadorAtual, Long agregadoId, String acao) {
+        validarSessaoUtilizador(utilizadorAtual, acao);
+        Objects.requireNonNull(agregadoId, "O identificador do agregado e obrigatorio.");
+
+        for (Membro membro : membros) {
+            if (membro != null
+                    && membro.isAtivo()
+                    && mesmoUtilizador(membro.getUtilizador(), utilizadorAtual)
+                    && membro.getAgregado() != null
+                    && membro.getAgregado().isAtivo()
+                    && agregadoId.equals(membro.getAgregado().getId())) {
+                return;
+            }
         }
+        throw new SecurityException(
+                "Acesso negado: o utilizador nao tem participacao ativa no agregado " + agregadoId + " ao " + acao + "."
+        );
     }
 
-    private String validarDescricao(String descricao) {
+    private boolean temParticipacaoAtiva(Utilizador utilizador, Agregado agregado) {
+        if (utilizador == null || agregado == null || !agregado.isAtivo()) {
+            return false;
+        }
+        for (Membro membro : membros) {
+            if (membro != null
+                    && membro.isAtivo()
+                    && mesmoUtilizador(membro.getUtilizador(), utilizador)
+                    && mesmoAgregado(membro.getAgregado(), agregado)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private OrcamentoAnual exigirOrcamentoExistente(OrcamentoAnual orcamento) {
+        if (orcamento == null) {
+            throw new IllegalArgumentException("Seleciona um orcamento anual valido.");
+        }
+        for (OrcamentoAnual real : orcamentos) {
+            if (mesmoOrcamento(real, orcamento)) {
+                return real;
+            }
+        }
+        throw new IllegalArgumentException("O orcamento anual indicado nao existe na fonte de dados.");
+    }
+
+    private OrcamentoAnual exigirOrcamentoValido(OrcamentoAnual orcamento) {
+        OrcamentoAnual real = exigirOrcamentoExistente(orcamento);
+        if (!real.isAtivo() || !real.isEditavel()) {
+            throw new IllegalStateException("O orcamento anual selecionado esta inativo ou fechado.");
+        }
+        Agregado agregado = real.getAgregado();
+        if (agregado == null || !agregado.isAtivo()) {
+            throw new IllegalStateException("O agregado do orcamento anual selecionado esta desativado.");
+        }
+        return real;
+    }
+
+    private void exigirPertenceAoServico(ObjetivoPoupanca objetivo) {
+        for (ObjetivoPoupanca existente : objetivos) {
+            if (existente == objetivo || (existente.getId() != null && existente.getId().equals(objetivo.getId()))) {
+                return;
+            }
+        }
+        throw new IllegalArgumentException("Este objetivo de poupanca nao pertence a este servico.");
+    }
+
+    private static boolean mesmoUtilizador(Utilizador a, Utilizador b) {
+        return a == b || (a != null && a.equals(b));
+    }
+
+    private static boolean mesmoAgregado(Agregado a, Agregado b) {
+        return a == b || (a != null && a.equals(b));
+    }
+
+    private static boolean mesmoOrcamento(OrcamentoAnual a, OrcamentoAnual b) {
+        return a == b || (a != null && a.equals(b));
+    }
+
+    private static String validarDescricao(String descricao) {
         if (descricao == null || descricao.isBlank()) {
             throw new IllegalArgumentException("A descricao do objetivo e obrigatoria.");
         }
@@ -231,14 +286,14 @@ public class ObjetivosPoupancaService {
         return limpa;
     }
 
-    private BigDecimal validarValorAlvo(BigDecimal valor) {
+    private static BigDecimal validarValorAlvo(BigDecimal valor) {
         if (valor == null || valor.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("O valor alvo tem de ser maior que zero.");
         }
         return valor;
     }
 
-    private LocalDate validarPrazo(LocalDate prazo) {
+    private static LocalDate validarPrazo(LocalDate prazo) {
         if (prazo == null) {
             throw new IllegalArgumentException("O prazo do objetivo e obrigatorio.");
         }

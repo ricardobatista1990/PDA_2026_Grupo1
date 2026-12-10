@@ -5,8 +5,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 
-import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaService.OrcamentoAnualResumo;
 import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import javafx.beans.property.SimpleBooleanProperty;
@@ -27,21 +27,11 @@ import javafx.scene.control.TextField;
 
 /**
  * Controller JavaFX para Gerir Objetivos de Poupanca (D22 / PK5).
- *
- * Trabalha diretamente com o modelo ObjetivoPoupanca e delega as regras de
- * negocio, isolamento por agregado e armazenamento em memoria para
- * ObjetivosPoupancaService (sem JDBC/SQL nesta fase).
- *
- * Ponto de integracao previsto: associar ao FXML de gestao de objetivos de poupanca
- * (fx:controller="com.gestaofinanceira.controller.gerirobjetivospoupanca.GerirObjetivosPoupanca")
- * e abrir/inicializar a partir do menu/ecra de Planeamento ou Orcamentos da aplicacao,
- * injetando o utilizador autenticado via setUtilizadorAtual(Utilizador)
- * e o servico partilhado via setServico(ObjetivosPoupancaService).
  */
 public class GerirObjetivosPoupanca {
 
     @FXML
-    private ComboBox<OrcamentoAnualResumo> cbOrcamento;
+    private ComboBox<OrcamentoAnual> cbOrcamento;
 
     @FXML
     private TextField txtDescricao;
@@ -85,11 +75,19 @@ public class GerirObjetivosPoupanca {
     private Utilizador utilizadorAtual;
     private ObjetivoPoupanca objetivoSelecionado;
 
+    public GerirObjetivosPoupanca() {
+    }
+
+    public GerirObjetivosPoupanca(ObjetivosPoupancaService servico) {
+        setServico(servico);
+    }
+
     @FXML
     public void initialize() {
         configurarColunas();
         configurarComboBox();
         configurarSelecaoTabela();
+        configurarCheckBoxInativos();
         if (tabelaObjetivos != null) {
             tabelaObjetivos.setItems(dadosObjetivos);
         }
@@ -118,33 +116,15 @@ public class GerirObjetivosPoupanca {
             colId.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getId()));
         }
         if (colOrcamento != null) {
-            colOrcamento.setCellValueFactory(cell -> {
-                Long orcId = servico != null ? servico.obterOrcamentoAnualId(cell.getValue()) : null;
-                Long agrId = servico != null ? servico.obterAgregadoId(cell.getValue()) : null;
-                String rotulo = "";
-                if (servico != null && orcId != null) {
-                    for (OrcamentoAnualResumo o : servico.listarOrcamentosAcessiveis(utilizadorAtual)) {
-                        if (o.orcamentoId().equals(orcId)) {
-                            rotulo = o.rotulo();
-                            break;
-                        }
-                    }
-                }
-                if (rotulo.isEmpty() && agrId != null) {
-                    rotulo = "Agregado #" + agrId;
-                }
-                return new SimpleStringProperty(rotulo);
-            });
+            colOrcamento.setCellValueFactory(cell -> new SimpleStringProperty(
+                    formatarOrcamento(cell.getValue().getOrcamentoAnual())
+            ));
         }
         if (colDescricao != null) {
             colDescricao.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getDescricao()));
         }
         if (colValorAlvo != null) {
-            colValorAlvo.setCellValueFactory(cell -> {
-                Object val = cell.getValue().getValorAlvo();
-                BigDecimal bd = (val instanceof BigDecimal b) ? b : BigDecimal.valueOf(((Number) val).doubleValue());
-                return new SimpleObjectProperty<>(bd);
-            });
+            colValorAlvo.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getValorAlvo()));
         }
         if (colPrazo != null) {
             colPrazo.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getPrazo()));
@@ -160,16 +140,16 @@ public class GerirObjetivosPoupanca {
         }
         cbOrcamento.setCellFactory(param -> new ListCell<>() {
             @Override
-            protected void updateItem(OrcamentoAnualResumo item, boolean empty) {
+            protected void updateItem(OrcamentoAnual item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : item.rotulo());
+                setText(empty || item == null ? null : formatarOrcamento(item));
             }
         });
         cbOrcamento.setButtonCell(new ListCell<>() {
             @Override
-            protected void updateItem(OrcamentoAnualResumo item, boolean empty) {
+            protected void updateItem(OrcamentoAnual item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : item.rotulo());
+                setText(empty || item == null ? null : formatarOrcamento(item));
             }
         });
         cbOrcamento.valueProperty().addListener((obs, antigo, novo) -> {
@@ -195,19 +175,21 @@ public class GerirObjetivosPoupanca {
                 if (dpPrazo != null) {
                     dpPrazo.setValue(nova.getPrazo());
                 }
-                if (cbOrcamento != null && servico != null) {
-                    Long orcId = servico.obterOrcamentoAnualId(nova);
-                    if (orcId != null) {
-                        for (OrcamentoAnualResumo op : cbOrcamento.getItems()) {
-                            if (op.orcamentoId().equals(orcId)) {
-                                cbOrcamento.setValue(op);
-                                break;
-                            }
-                        }
-                    }
+                if (cbOrcamento != null && nova.getOrcamentoAnual() != null) {
+                    cbOrcamento.setValue(nova.getOrcamentoAnual());
                 }
             }
         });
+    }
+
+    private void configurarCheckBoxInativos() {
+        if (chkMostrarInativos != null) {
+            chkMostrarInativos.selectedProperty().addListener((obs, antigo, novo) -> {
+                if (servico != null && utilizadorAtual != null) {
+                    carregarObjetivos();
+                }
+            });
+        }
     }
 
     @FXML
@@ -219,7 +201,7 @@ public class GerirObjetivosPoupanca {
     public void onCriarObjetivo() {
         try {
             exigirServico();
-            OrcamentoAnualResumo orcamento = cbOrcamento != null ? cbOrcamento.getValue() : null;
+            OrcamentoAnual orcamento = cbOrcamento != null ? cbOrcamento.getValue() : null;
             String descricao = txtDescricao != null ? txtDescricao.getText() : null;
             BigDecimal valorAlvo = converterValorAlvo(txtValorAlvo != null ? txtValorAlvo.getText() : null);
             LocalDate prazo = dpPrazo != null ? dpPrazo.getValue() : null;
@@ -242,7 +224,7 @@ public class GerirObjetivosPoupanca {
                 throw new IllegalArgumentException("Seleciona um objetivo na tabela para editar.");
             }
 
-            OrcamentoAnualResumo orcamento = cbOrcamento != null ? cbOrcamento.getValue() : null;
+            OrcamentoAnual orcamento = cbOrcamento != null ? cbOrcamento.getValue() : null;
             String descricao = txtDescricao != null ? txtDescricao.getText() : null;
             BigDecimal valorAlvo = converterValorAlvo(txtValorAlvo != null ? txtValorAlvo.getText() : null);
             LocalDate prazo = dpPrazo != null ? dpPrazo.getValue() : null;
@@ -282,7 +264,7 @@ public class GerirObjetivosPoupanca {
     private void carregarOrcamentosAcessiveis() {
         try {
             exigirServico();
-            List<OrcamentoAnualResumo> opcoes = servico.listarOrcamentosAcessiveis(utilizadorAtual);
+            List<OrcamentoAnual> opcoes = servico.listarOrcamentosAcessiveis(utilizadorAtual);
             if (cbOrcamento != null) {
                 cbOrcamento.setItems(FXCollections.observableArrayList(opcoes));
                 if (!opcoes.isEmpty() && (cbOrcamento.getValue() == null || !opcoes.contains(cbOrcamento.getValue()))) {
@@ -301,8 +283,10 @@ public class GerirObjetivosPoupanca {
             exigirServico();
             servico.validarSessaoUtilizador(utilizadorAtual, "consultar objetivos de poupanca");
 
-            OrcamentoAnualResumo orcamentoSelecionado = cbOrcamento != null ? cbOrcamento.getValue() : null;
-            Long agregadoFiltroId = orcamentoSelecionado != null ? orcamentoSelecionado.agregadoId() : null;
+            OrcamentoAnual orcamentoSelecionado = cbOrcamento != null ? cbOrcamento.getValue() : null;
+            Long agregadoFiltroId = (orcamentoSelecionado != null && orcamentoSelecionado.getAgregado() != null)
+                    ? orcamentoSelecionado.getAgregado().getId()
+                    : null;
             boolean mostrarInativos = chkMostrarInativos != null && chkMostrarInativos.isSelected();
 
             List<ObjetivoPoupanca> lista = servico.listarObjetivos(utilizadorAtual, agregadoFiltroId, mostrarInativos);
@@ -310,6 +294,14 @@ public class GerirObjetivosPoupanca {
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
         }
+    }
+
+    private String formatarOrcamento(OrcamentoAnual orcamento) {
+        if (orcamento == null) {
+            return "";
+        }
+        String nomeAgregado = orcamento.getAgregado() != null ? orcamento.getAgregado().getNome() : "Agregado";
+        return nomeAgregado + " (" + orcamento.getAno() + ")";
     }
 
     private BigDecimal converterValorAlvo(String textoValor) {
@@ -346,22 +338,19 @@ public class GerirObjetivosPoupanca {
     }
 
     private void mostrarInfo(String mensagem) {
-        if (lblMensagem != null) {
-            lblMensagem.setText(mensagem);
-        }
-        Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("Informacao");
-        alert.setHeaderText(null);
-        alert.setContentText(mensagem);
-        alert.showAndWait();
+        mostrarAlerta(Alert.AlertType.INFORMATION, "Informacao", mensagem);
     }
 
     private void mostrarErro(String mensagem) {
+        mostrarAlerta(Alert.AlertType.ERROR, "Erro", mensagem);
+    }
+
+    private void mostrarAlerta(Alert.AlertType tipo, String titulo, String mensagem) {
         if (lblMensagem != null) {
             lblMensagem.setText(mensagem);
         }
-        Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle("Erro");
+        Alert alert = new Alert(tipo);
+        alert.setTitle(titulo);
         alert.setHeaderText(null);
         alert.setContentText(mensagem);
         alert.showAndWait();
