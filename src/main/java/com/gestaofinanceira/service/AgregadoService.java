@@ -6,73 +6,94 @@ import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.membro.TipoTrabalhador;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Serviço de criação e consulta de agregados familiares e individuais (PK6 · UC42, UC45–46).
  * <p>
- * Opera em memória nesta fase, sem persistência JDBC/MySQL, garantindo:
+ * Opera em memória nesta fase, sem persistência JDBC/MySQL, mantendo uma ligação explícita e única
+ * ao {@link AuthService} (D01) como fonte das contas registadas e dos respetivos agregados individuais,
+ * garantindo:
  * <ul>
  *   <li>que apenas utilizadores adultos ativos e não bloqueados podem criar ou gerir agregados;</li>
  *   <li>a criação atómica do {@link Agregado} e do respetivo {@link Membro} inicial com papel {@code Gestor}
  *       e estado {@code Ativa};</li>
- *   <li>a invariante de exatamente um gestor adulto ativo por agregado;</li>
- *   <li>a gestão em memória e proteção estrita do agregado individual (sem alterar a tabela {@code agregado});</li>
+ *   <li>a invariante de exatamente um gestor adulto ativo por agregado, com blindagem integral de todas
+ *       as participações geridas ({@code MembroGerido}), tanto nas criadas localmente como nas importadas
+ *       de {@link AuthService} ou adicionadas via {@link #registarMembro(Membro)};</li>
+ *   <li>a sincronização automática e incremental com {@link AuthService}, sem estado {@code static} global,
+ *       sem alterar a tabela {@code agregado} e sem criar vias paralelas que dupliquem o agregado individual;</li>
  *   <li>o respeito pela eliminação lógica ({@code ativo}) e filtragem apenas de participações ativas.</li>
  * </ul>
  */
 public final class AgregadoService {
 
-    private static final int MAX_NOME_AGREGADO = 100;
-    private static final String PREFIXO_AGREGADO_PADRAO = "Agregado de ";
-
+    private final AuthService authService;
     private final PapelAgregado papelGestor;
     private final EstadoParticipacao estadoAtivo;
     private final Clock relogio;
 
     private final List<Agregado> agregados;
-    private final List<Membro> membros;
+    private final List<MembroGerido> membros;
     private final List<RegistoIndividual> agregadosIndividuais;
+    private final Set<Membro> membrosExternosRegistados;
+    private int indiceSincronizadoAuth;
 
     /**
-     * Construtor com relógio do sistema.
+     * Construtor com ligação explícita ao {@link AuthService} e relógio do sistema.
      *
+     * @param authService serviço de autenticação (D01) que origina as contas e os respetivos agregados individuais
      * @param papelGestor papel {@code Gestor} do catálogo
      * @param estadoAtivo estado de participação {@code Ativa} do catálogo
-     * @throws IllegalArgumentException se algum objeto de catálogo for nulo ou inválido
+     * @throws IllegalArgumentException se o {@code authService} ou algum objeto de catálogo for nulo ou inválido
      */
-    public AgregadoService(PapelAgregado papelGestor, EstadoParticipacao estadoAtivo) {
-        this(papelGestor, estadoAtivo, Clock.systemDefaultZone());
+    public AgregadoService(AuthService authService, PapelAgregado papelGestor, EstadoParticipacao estadoAtivo) {
+        this(authService, papelGestor, estadoAtivo, Clock.systemDefaultZone());
     }
 
     /**
-     * Construtor completo com relógio configurável (útil para testes determinísticos).
+     * Construtor completo com ligação explícita ao {@link AuthService} e relógio configurável
+     * (útil para testes determinísticos).
      *
+     * @param authService serviço de autenticação (D01) que origina as contas e os respetivos agregados individuais
      * @param papelGestor papel {@code Gestor} do catálogo
      * @param estadoAtivo estado de participação {@code Ativa} do catálogo
      * @param relogio     relógio utilizado para datas de criação e entrada
      * @throws IllegalArgumentException se algum argumento for nulo ou inválido
      */
-    public AgregadoService(PapelAgregado papelGestor, EstadoParticipacao estadoAtivo, Clock relogio) {
+    public AgregadoService(AuthService authService, PapelAgregado papelGestor,
+                           EstadoParticipacao estadoAtivo, Clock relogio) {
+        if (authService == null) {
+            throw new IllegalArgumentException("O serviço de autenticação é obrigatório.");
+        }
         validarCatalogo(papelGestor, estadoAtivo, false);
         if (relogio == null) {
             throw new IllegalArgumentException("O relógio é obrigatório.");
         }
 
+        this.authService = authService;
         this.papelGestor = papelGestor;
         this.estadoAtivo = estadoAtivo;
         this.relogio = relogio;
         this.agregados = new ArrayList<>();
         this.membros = new ArrayList<>();
         this.agregadosIndividuais = new ArrayList<>();
+        this.membrosExternosRegistados = Collections.newSetFromMap(new IdentityHashMap<>());
+        this.indiceSincronizadoAuth = 0;
+
+        sincronizarRegistosAuth();
     }
 
     // =========================================================================
@@ -93,6 +114,7 @@ public final class AgregadoService {
      */
     public ResultadoCriacaoAgregado criarAgregado(Utilizador gestor, String nome) {
         validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         validarGestorAdulto(gestor);
 
         LocalDateTime agora = LocalDateTime.now(relogio);
@@ -106,142 +128,12 @@ public final class AgregadoService {
     }
 
     // =========================================================================
-    // Ponte com D01 (AuthService) e gestão do agregado individual
+    // Consulta e proteção do agregado individual (sincronizado com D01 / AuthService)
     // =========================================================================
 
     /**
-     * Regista no {@link AgregadoService} o agregado individual e o membro gestor produzidos
-     * pelo registo de conta da tarefa D01 ({@link AuthService#registarConta}).
-     *
-     * @param registo resultado devolvido por {@link AuthService}
-     * @return resultado confirmando o registo do agregado individual
-     * @throws IllegalArgumentException se o registo ou os seus elementos forem nulos ou incoerentes
-     * @throws IllegalStateException    se o agregado ou utilizador não cumprirem as regras de estado ou já existir agregado individual registado
-     */
-    public ResultadoCriacaoAgregado registarAgregadoIndividual(AuthService.ResultadoRegisto registo) {
-        if (registo == null) {
-            throw new IllegalArgumentException("O resultado do registo é obrigatório.");
-        }
-        if (!mesmoUtilizador(registo.getUtilizador(), registo.getMembro().getUtilizador())) {
-            throw new IllegalArgumentException("O utilizador do registo não coincide com o utilizador do membro gestor.");
-        }
-        return registarAgregadoIndividual(registo.getAgregado(), registo.getMembro());
-    }
-
-    /**
-     * Regista em memória um agregado individual previamente criado e o respetivo membro gestor.
-     *
-     * @param agregadoIndividual agregado individual ativo
-     * @param membroGestor       participação ativa de {@code Gestor} (sem convite) associada ao agregado
-     * @return resultado confirmando o registo do agregado individual
-     * @throws IllegalArgumentException se os argumentos forem nulos ou estruturalmente incoerentes
-     * @throws IllegalStateException    se o agregado/utilizador/membro não estiverem ativos, se o agregado já existir ou se o utilizador já tiver agregado individual
-     */
-    public ResultadoCriacaoAgregado registarAgregadoIndividual(Agregado agregadoIndividual, Membro membroGestor) {
-        validarCatalogo(papelGestor, estadoAtivo, true);
-        if (agregadoIndividual == null) {
-            throw new IllegalArgumentException("O agregado individual é obrigatório.");
-        }
-        if (membroGestor == null) {
-            throw new IllegalArgumentException("O membro gestor é obrigatório.");
-        }
-        if (!agregadoIndividual.isAtivo()) {
-            throw new IllegalStateException("O agregado individual tem de estar ativo.");
-        }
-        if (membroGestor.getAgregado() == null || !mesmoAgregado(membroGestor.getAgregado(), agregadoIndividual)) {
-            throw new IllegalArgumentException("O membro gestor não pertence ao agregado individual indicado.");
-        }
-
-        Utilizador gestor = membroGestor.getUtilizador();
-        validarGestorAdulto(gestor);
-
-        if (!isPapelGestor(membroGestor.getPapelAgregado())) {
-            throw new IllegalArgumentException("A participação inicial do agregado individual deve ter o papel 'Gestor'.");
-        }
-        if (!membroGestor.isAtivo()) {
-            throw new IllegalStateException("A participação do gestor no agregado individual tem de estar ativa.");
-        }
-        if (membroGestor.getConvite() != null) {
-            throw new IllegalArgumentException("O gestor do agregado individual não pode ter convite associado.");
-        }
-        if (membroGestor.getDataEntrada() == null) {
-            throw new IllegalArgumentException("A data de entrada do membro gestor é obrigatória.");
-        }
-        if (procurarAgregadoRegistado(agregadoIndividual) != null) {
-            throw new IllegalStateException("O agregado indicado já está registado neste serviço.");
-        }
-        if (contemMembro(membroGestor)) {
-            throw new IllegalStateException("O membro indicado já está registado neste serviço.");
-        }
-        if (procurarRegistoIndividualPorUtilizador(gestor) != null) {
-            throw new IllegalStateException("O utilizador já possui um agregado individual registado.");
-        }
-
-        agregados.add(agregadoIndividual);
-        membros.add(membroGestor);
-        agregadosIndividuais.add(new RegistoIndividual(gestor, agregadoIndividual));
-
-        return new ResultadoCriacaoAgregado(agregadoIndividual, membroGestor, true);
-    }
-
-    /**
-     * Garante, de forma idempotente, a existência do agregado individual de um utilizador adulto
-     * com nome padrão ({@code "Agregado de <nome>"}).
-     *
-     * @param adulto utilizador adulto ativo e não bloqueado
-     * @return resultado contendo o agregado individual (existente ou recém-criado) e o respetivo gestor
-     * @throws IllegalArgumentException se o utilizador for nulo ou não for {@code Adulto}
-     * @throws IllegalStateException    se a conta/tipo/catálogo estiverem inválidos ou se o agregado individual existente estiver corrompido/inativo
-     */
-    public ResultadoCriacaoAgregado garantirAgregadoIndividual(Utilizador adulto) {
-        return garantirAgregadoIndividual(adulto, null);
-    }
-
-    /**
-     * Garante, de forma idempotente, a existência do agregado individual de um utilizador adulto.
-     * Se o utilizador já tiver um agregado individual registado, devolve-o após validar as invariantes;
-     * caso contrário, cria-o atomicamente com o nome indicado (ou padrão se nulo/vazio).
-     *
-     * @param adulto       utilizador adulto ativo e não bloqueado
-     * @param nomeAgregado nome opcional para criação do agregado individual (se nulo/vazio, usa nome padrão)
-     * @return resultado contendo o agregado individual e o respetivo gestor ativo
-     * @throws IllegalArgumentException se o utilizador for inválido ou o nome exceder os limites
-     * @throws IllegalStateException    se a conta/tipo/catálogo estiverem inválidos ou se o agregado individual existente estiver corrompido/inativo
-     */
-    public ResultadoCriacaoAgregado garantirAgregadoIndividual(Utilizador adulto, String nomeAgregado) {
-        validarCatalogo(papelGestor, estadoAtivo, true);
-        validarGestorAdulto(adulto);
-
-        RegistoIndividual existente = procurarRegistoIndividualPorUtilizador(adulto);
-        if (existente != null) {
-            if (!existente.agregado.isAtivo()) {
-                throw new IllegalStateException("O agregado individual do utilizador encontra-se inativo.");
-            }
-            Membro gestorAtivo = validarEObterGestorAtivo(existente.agregado);
-            if (!mesmoUtilizador(gestorAtivo.getUtilizador(), adulto)) {
-                throw new IllegalStateException(
-                        "Invariante violada: o gestor ativo do agregado individual não corresponde ao titular.");
-            }
-            return new ResultadoCriacaoAgregado(existente.agregado, gestorAtivo, true);
-        }
-
-        String nomeFinal = (nomeAgregado == null || nomeAgregado.isBlank())
-                ? gerarNomeAgregadoPadrao(adulto.getNome())
-                : nomeAgregado;
-
-        LocalDateTime agora = LocalDateTime.now(relogio);
-        Agregado agregado = new Agregado(null, nomeFinal, agora, true);
-        MembroGerido membroGestor = criarMembroGestorGerido(adulto, agregado, agora);
-
-        agregados.add(agregado);
-        membros.add(membroGestor);
-        agregadosIndividuais.add(new RegistoIndividual(adulto, agregado));
-
-        return new ResultadoCriacaoAgregado(agregado, membroGestor, true);
-    }
-
-    /**
-     * Consulta o agregado individual ativo de um utilizador.
+     * Consulta o agregado individual ativo de um utilizador, sincronizando previamente
+     * os registos de conta provenientes do {@link AuthService} associado.
      * Respeita a eliminação lógica: devolve vazio caso o agregado individual esteja inativo ou não exista.
      *
      * @param utilizador utilizador ativo e não bloqueado
@@ -251,6 +143,7 @@ public final class AgregadoService {
      */
     public Optional<Agregado> consultarAgregadoIndividual(Utilizador utilizador) {
         validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         validarUtilizadorAtivo(utilizador);
         RegistoIndividual registo = procurarRegistoIndividualPorUtilizador(utilizador);
         if (registo == null || !registo.agregado.isAtivo()) {
@@ -265,16 +158,20 @@ public final class AgregadoService {
     }
 
     /**
-     * Indica se o agregado fornecido corresponde a um agregado individual registado neste serviço.
+     * Indica se o agregado fornecido corresponde a um agregado individual sincronizado a partir do
+     * {@link AuthService} associado (mesmo que o agregado tenha sido posteriormente desativado).
      *
      * @param agregado agregado a verificar
      * @return {@code true} se estiver marcado como agregado individual; {@code false} caso contrário
      * @throws IllegalArgumentException se o agregado for nulo
+     * @throws IllegalStateException    se o catálogo ou o estado do {@link AuthService} estiverem inválidos
      */
     public boolean isAgregadoIndividual(Agregado agregado) {
         if (agregado == null) {
             throw new IllegalArgumentException("O agregado é obrigatório.");
         }
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         return isAgregadoIndividualInterno(agregado);
     }
 
@@ -285,16 +182,24 @@ public final class AgregadoService {
     /**
      * Regista uma participação ({@link Membro}) num agregado já gerido pelo serviço,
      * preservando a proteção estrita do agregado individual e a regra de exatamente um gestor ativo.
+     * <p>
+     * A participação é armazenada internamente como uma cópia gerida e blindada, pelo que mutações
+     * posteriores sobre a instância externa recebida não afetam o estado interno deste serviço.
      *
      * @param membro participação a registar
-     * @throws IllegalArgumentException se o membro, agregado, utilizador, papel ou estado forem nulos ou incompatíveis
+     * @throws IllegalArgumentException se o membro, utilizador, agregado, papel, estado ou data de entrada forem nulos ou incompatíveis
      * @throws IllegalStateException    se o agregado não existir/estiver inativo, for individual, já tiver gestor ativo,
-     *                                  ou se o utilizador já tiver participação ativa no mesmo agregado
+     *                                  ou se a participação/utilizador já estiverem ativos no mesmo agregado
      */
     public void registarMembro(Membro membro) {
         validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         if (membro == null) {
             throw new IllegalArgumentException("O membro é obrigatório.");
+        }
+        Utilizador utilizador = membro.getUtilizador();
+        if (utilizador == null || utilizador.getTipoUtilizador() == null) {
+            throw new IllegalArgumentException("O utilizador e o respetivo tipo de utilizador são obrigatórios.");
         }
         if (membro.getAgregado() == null) {
             throw new IllegalArgumentException("O agregado do membro é obrigatório.");
@@ -323,13 +228,9 @@ public final class AgregadoService {
         // Garante que o agregado não se encontra previamente corrompido
         validarEObterGestorAtivo(agregadoRegistado);
 
-        Utilizador utilizador = membro.getUtilizador();
-        if (utilizador == null || utilizador.getTipoUtilizador() == null) {
-            throw new IllegalArgumentException("O utilizador e o respetivo tipo de utilizador são obrigatórios.");
-        }
         validarCompatibilidadeTipoEPapel(utilizador, membro.getPapelAgregado());
 
-        if (contemMembro(membro)) {
+        if (membrosExternosRegistados.contains(membro) || contemMembro(membro)) {
             throw new IllegalStateException("A participação indicada já está registada neste serviço.");
         }
 
@@ -343,7 +244,9 @@ public final class AgregadoService {
             }
         }
 
-        membros.add(membro);
+        MembroGerido membroGerido = criarMembroGeridoDe(membro, agregadoRegistado);
+        membros.add(membroGerido);
+        membrosExternosRegistados.add(membro);
     }
 
     // =========================================================================
@@ -361,6 +264,7 @@ public final class AgregadoService {
      */
     public List<Agregado> listarAgregadosDoUtilizador(Utilizador utilizador) {
         validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         validarUtilizadorAtivo(utilizador);
         List<Agregado> resultado = new ArrayList<>();
         for (Agregado agregado : agregados) {
@@ -385,6 +289,7 @@ public final class AgregadoService {
      */
     public List<Agregado> listarAgregadosGeridosPor(Utilizador gestor) {
         validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         validarUtilizadorAtivo(gestor);
         List<Agregado> resultado = new ArrayList<>();
         for (Agregado agregado : agregados) {
@@ -413,6 +318,7 @@ public final class AgregadoService {
      */
     public DetalheAgregado consultarAgregado(Agregado agregado, Utilizador solicitante) {
         validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         validarUtilizadorAtivo(solicitante);
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
         exigirMembroAtivoNoAgregado(agregadoRegistado, solicitante);
@@ -437,6 +343,7 @@ public final class AgregadoService {
      */
     public List<Membro> listarMembrosAtivos(Agregado agregado, Utilizador solicitante) {
         validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         validarUtilizadorAtivo(solicitante);
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
         exigirMembroAtivoNoAgregado(agregadoRegistado, solicitante);
@@ -455,6 +362,7 @@ public final class AgregadoService {
      */
     public Membro obterGestorAtivo(Agregado agregado) {
         validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
         return validarEObterGestorAtivo(agregadoRegistado);
     }
@@ -470,6 +378,7 @@ public final class AgregadoService {
      */
     public Optional<Agregado> procurarPorId(Long id) {
         validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
         ValidacaoId.validarObrigatorio(id, "O identificador do agregado é obrigatório.");
         for (Agregado agregado : agregados) {
             if (id.equals(agregado.getId())) {
@@ -487,8 +396,83 @@ public final class AgregadoService {
     // Auxiliares internos e validações
     // =========================================================================
 
+    private void sincronizarRegistosAuth() {
+        List<Utilizador> utilizadoresAuth = authService.listarUtilizadores();
+        List<Agregado> agregadosAuth = authService.listarAgregados();
+        List<Membro> membrosAuth = authService.listarMembros();
+
+        int total = utilizadoresAuth.size();
+        if (total != agregadosAuth.size() || total != membrosAuth.size()) {
+            throw new IllegalStateException(
+                    "Estado incoerente no AuthService: listas de utilizadores, agregados e membros desalinhadas.");
+        }
+        if (indiceSincronizadoAuth > total) {
+            throw new IllegalStateException(
+                    "Estado incoerente no AuthService: o número de registos diminuiu após sincronização anterior.");
+        }
+
+        for (int i = indiceSincronizadoAuth; i < total; i++) {
+            Utilizador titular = utilizadoresAuth.get(i);
+            Agregado agregadoIndividual = agregadosAuth.get(i);
+            Membro membroOrigem = membrosAuth.get(i);
+
+            if (titular == null || agregadoIndividual == null || membroOrigem == null) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: registo de conta com elementos nulos.");
+            }
+
+            if (procurarRegistoIndividualPorUtilizador(titular) != null
+                    || procurarAgregadoRegistado(agregadoIndividual) != null) {
+                indiceSincronizadoAuth = i + 1;
+                continue;
+            }
+
+            MembroGerido membroGestor = criarMembroGestorIndividualDeAuth(titular, agregadoIndividual, membroOrigem);
+            agregados.add(agregadoIndividual);
+            membros.add(membroGestor);
+            agregadosIndividuais.add(new RegistoIndividual(titular, agregadoIndividual));
+            membrosExternosRegistados.add(membroOrigem);
+            indiceSincronizadoAuth = i + 1;
+        }
+    }
+
     private MembroGerido criarMembroGestorGerido(Utilizador gestor, Agregado agregado, LocalDateTime agora) {
         MembroGerido membro = new MembroGerido(gestor, agregado, papelGestor, estadoAtivo, agora);
+        membro.marcarComoGerido();
+        return membro;
+    }
+
+    private MembroGerido criarMembroGestorIndividualDeAuth(
+            Utilizador titular, Agregado agregadoIndividual, Membro membroOrigem) {
+        MembroGerido membro = new MembroGerido(
+                membroOrigem.getId(),
+                titular,
+                agregadoIndividual,
+                papelGestor,
+                estadoAtivo,
+                null,
+                membroOrigem.getTipoTrabalhador(),
+                membroOrigem.getRendimentoMensal(),
+                agregadoIndividual.getDataCriacao(),
+                null
+        );
+        membro.marcarComoGerido();
+        return membro;
+    }
+
+    private MembroGerido criarMembroGeridoDe(Membro origem, Agregado agregadoRegistado) {
+        MembroGerido membro = new MembroGerido(
+                origem.getId(),
+                origem.getUtilizador(),
+                agregadoRegistado,
+                origem.getPapelAgregado(),
+                origem.getEstadoParticipacao(),
+                origem.getConvite(),
+                origem.getTipoTrabalhador(),
+                origem.getRendimentoMensal(),
+                origem.getDataEntrada(),
+                origem.getDataSaida()
+        );
         membro.marcarComoGerido();
         return membro;
     }
@@ -725,19 +709,6 @@ public final class AgregadoService {
         return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
     }
 
-    private static String gerarNomeAgregadoPadrao(String nomeUtilizador) {
-        if (nomeUtilizador == null || nomeUtilizador.isBlank()) {
-            throw new IllegalArgumentException(
-                    "O nome do utilizador é obrigatório para gerar o nome padrão do agregado.");
-        }
-        String sugerido = PREFIXO_AGREGADO_PADRAO + nomeUtilizador.strip();
-        if (sugerido.codePointCount(0, sugerido.length()) <= MAX_NOME_AGREGADO) {
-            return sugerido;
-        }
-        int indiceCorte = sugerido.offsetByCodePoints(0, MAX_NOME_AGREGADO);
-        return sugerido.substring(0, indiceCorte).stripTrailing();
-    }
-
     // =========================================================================
     // Classes internas auxiliares e DTOs imutáveis
     // =========================================================================
@@ -754,7 +725,7 @@ public final class AgregadoService {
 
     /**
      * Subclasse interna de {@link Membro} que protege os campos estruturais de uma participação
-     * criada pelo {@link AgregadoService}, impedindo mutações externas que violem as invariantes
+     * gerida pelo {@link AgregadoService}, impedindo mutações externas que violem as invariantes
      * de associação e de gestor único.
      */
     private static final class MembroGerido extends Membro {
@@ -765,6 +736,14 @@ public final class AgregadoService {
                              EstadoParticipacao estadoParticipacao, LocalDateTime dataEntrada) {
             super(null, utilizador, agregado, papelAgregado, estadoParticipacao,
                     null, null, null, dataEntrada, null);
+        }
+
+        private MembroGerido(Long id, Utilizador utilizador, Agregado agregado, PapelAgregado papelAgregado,
+                             EstadoParticipacao estadoParticipacao, Convite convite,
+                             TipoTrabalhador tipoTrabalhador, BigDecimal rendimentoMensal,
+                             LocalDateTime dataEntrada, LocalDateTime dataSaida) {
+            super(id, utilizador, agregado, papelAgregado, estadoParticipacao,
+                    convite, tipoTrabalhador, rendimentoMensal, dataEntrada, dataSaida);
         }
 
         private void marcarComoGerido() {
