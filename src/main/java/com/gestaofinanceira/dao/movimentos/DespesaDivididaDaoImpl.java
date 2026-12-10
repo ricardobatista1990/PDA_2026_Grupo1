@@ -1,0 +1,148 @@
+package com.gestaofinanceira.dao.movimentos;
+
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDao;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.movimentos.DespesaDividida;
+import com.gestaofinanceira.model.movimentos.EstadoDespesaDividida;
+import com.gestaofinanceira.model.movimentos.Movimento;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+public class DespesaDivididaDaoImpl implements DespesaDivididaDao {
+
+    private final MovimentoDao movimentoDao = new MovimentoDaoImpl();
+    private final UtilizadorDao utilizadorDao = new UtilizadorDaoImpl();
+    private final EstadoDespesaDivididaDao estadoDao = new EstadoDespesaDivididaDaoImpl();
+
+    @Override
+    public DespesaDividida inserir(DespesaDividida d) {
+        String sql = "INSERT INTO despesa_dividida (movimento_id, utilizador_id, estado_despesa_dividida_id, percentagem, valor) " +
+                     "VALUES (?, ?, ?, ?, ?)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setLong(1, d.getMovimento().getId());
+            ps.setLong(2, d.getUtilizador().getId());
+            ps.setLong(3, d.getEstadoDespesaDividida().getId());
+            ps.setBigDecimal(4, d.getPercentagem());
+            ps.setBigDecimal(5, d.getValor());
+            ps.executeUpdate();
+            try (ResultSet rs = ps.getGeneratedKeys()) {
+                if (rs.next()) d.setId(rs.getLong(1));
+            }
+            return d;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao inserir DespesaDividida", e);
+        }
+    }
+
+    @Override
+    public boolean atualizar(DespesaDividida d) {
+        String sql = "UPDATE despesa_dividida SET estado_despesa_dividida_id = ?, percentagem = ?, valor = ? WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, d.getEstadoDespesaDividida().getId());
+            ps.setBigDecimal(2, d.getPercentagem());
+            ps.setBigDecimal(3, d.getValor());
+            ps.setLong(4, d.getId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao atualizar DespesaDividida", e);
+        }
+    }
+
+    @Override
+    public Optional<DespesaDividida> procurarPorId(Long id) {
+        String sql = "SELECT id, movimento_id, utilizador_id, estado_despesa_dividida_id, percentagem, valor FROM despesa_dividida WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao procurar DespesaDividida por ID", e);
+        }
+    }
+
+    @Override
+    public List<DespesaDividida> listarPorMovimento(Long movimentoId) {
+        String sql = "SELECT id, movimento_id, utilizador_id, estado_despesa_dividida_id, percentagem, valor FROM despesa_dividida WHERE movimento_id = ?";
+        List<DespesaDividida> lista = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, movimentoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) lista.add(mapear(rs));
+            }
+            return lista;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao listar DespesaDividida por movimento", e);
+        }
+    }
+
+    @Override
+    public List<DespesaDividida> listarPorUtilizador(Long utilizadorId) {
+        String sql = "SELECT id, movimento_id, utilizador_id, estado_despesa_dividida_id, percentagem, valor FROM despesa_dividida WHERE utilizador_id = ?";
+        List<DespesaDividida> lista = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, utilizadorId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) lista.add(mapear(rs));
+            }
+            return lista;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao listar DespesaDividida por utilizador", e);
+        }
+    }
+
+    @Override
+    public List<DespesaDividida> listarTodos() {
+        String sql = "SELECT id, movimento_id, utilizador_id, estado_despesa_dividida_id, percentagem, valor FROM despesa_dividida";
+        List<DespesaDividida> lista = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) lista.add(mapear(rs));
+            return lista;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao listar todas as DespesaDividida", e);
+        }
+    }
+
+    @Override
+    public boolean eliminar(Long id) {
+        // Composição no DER (ON DELETE CASCADE) -> remoção física permitida
+        String sql = "DELETE FROM despesa_dividida WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao eliminar DespesaDividida", e);
+        }
+    }
+
+    private DespesaDividida mapear(ResultSet rs) throws SQLException {
+        Movimento mov = movimentoDao.procurarPorId(rs.getLong("movimento_id"))
+                .orElseThrow(() -> new DaoException("Movimento não encontrado"));
+        Utilizador ut = utilizadorDao.procurarPorId(rs.getLong("utilizador_id"))
+                .orElseThrow(() -> new DaoException("Utilizador não encontrado"));
+        EstadoDespesaDividida est = estadoDao.procurarPorId(rs.getLong("estado_despesa_dividida_id"))
+                .orElseThrow(() -> new DaoException("EstadoDespesaDividida não encontrado"));
+        return new DespesaDividida(
+                rs.getLong("id"),
+                mov,
+                ut,
+                est,
+                rs.getBigDecimal("percentagem"),
+                rs.getBigDecimal("valor")
+        );
+    }
+}
