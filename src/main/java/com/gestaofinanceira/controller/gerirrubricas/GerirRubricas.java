@@ -2,7 +2,6 @@ package com.gestaofinanceira.controller.gerirrubricas;
 
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
-import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -19,23 +18,19 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 
 /**
  * Controller JavaFX para Gerir Rubricas (D04).
  *
- * Estado atual: implementacao em memoria (sem SQL/JDBC nesta fase),
- * com verificacao de permissao administrativa e sem FXML/ligacao a app principal
- * ainda integrada neste PR (entrega parcial enquanto o FXML e a navegacao nao
- * estiverem ligados).
+ * Delega as regras de negocio, autorizacao e lista de rubricas para
+ * CatalogoRubricasService (em memoria partilhado nesta fase, sem SQL/JDBC).
  *
- * Ponto de integracao previsto: associar ao FXML de gestao de rubricas
- * (fx:controller="com.gestaofinanceira.controller.gerirrubrica.GerirRubricas")
- * e abrir/inicializar a partir do menu/ecra de Administracao da aplicacao,
- * injetando o utilizador autenticado via setUtilizadorAtual(Utilizador)
- * (e, numa fase posterior, ligar a camada de servico/persistencia).
+ * Ponto de integracao previsto: associar ao FXML de gestao de rubricas com
+ * fx:controller="com.gestaofinanceira.controller.gerirrubricas.GerirRubricas"
+ * e, ao abrir a partir do menu/ecra de Administracao, injetar o utilizador
+ * autenticado via setUtilizadorAtual(Utilizador) e o servico partilhado via
+ * setServico(CatalogoRubricasService).
  */
 public class GerirRubricas {
 
@@ -70,54 +65,32 @@ public class GerirRubricas {
     private Label lblMensagem;
 
     private final ObservableList<Rubrica> dadosVisiveis = FXCollections.observableArrayList();
-    private final List<Rubrica> repositorioMemoria = new ArrayList<>();
-    private final List<TipoRubrica> tiposDisponiveis = new ArrayList<>();
 
+    private CatalogoRubricasService servico;
     private Utilizador utilizadorAtual;
     private Rubrica rubricaSelecionada;
-    private long proximoIdTemporario = 1L;
 
     @FXML
     public void initialize() {
         configurarColunas();
         configurarComboBox();
         configurarSelecaoTabela();
+        configurarFiltroInativas();
         if (tabelaRubricas != null) {
             tabelaRubricas.setItems(dadosVisiveis);
         }
-
-        inicializarDadosBaseMemoria();
-        atualizarTabela();
     }
 
-    /**
-     * Ponto de injecao do utilizador autenticado a partir da aplicacao/menu principal.
-     */
     public void setUtilizadorAtual(Utilizador utilizadorAtual) {
         this.utilizadorAtual = utilizadorAtual;
     }
 
-    /**
-     * Permite injetar ou substituir a lista de tipos de rubrica disponiveis.
-     */
-    public void setTiposRubrica(List<TipoRubrica> tipos) {
-        tiposDisponiveis.clear();
-        if (tipos != null) {
-            tiposDisponiveis.addAll(tipos);
-        }
+    public void setServico(CatalogoRubricasService servico) {
+        this.servico = Objects.requireNonNull(servico, "O servico de rubricas e obrigatorio.");
         if (cbTipoRubrica != null) {
-            cbTipoRubrica.setItems(FXCollections.observableArrayList(tiposDisponiveis));
+            cbTipoRubrica.setItems(FXCollections.observableArrayList(servico.getTiposCatalogo()));
         }
-    }
-
-    private void inicializarDadosBaseMemoria() {
-        if (tiposDisponiveis.isEmpty()) {
-            tiposDisponiveis.add(new TipoRubrica(1L, TipoRubrica.GASTO, "Rubrica de despesas"));
-            tiposDisponiveis.add(new TipoRubrica(2L, TipoRubrica.RENDIMENTO, "Rubrica de ganhos"));
-        }
-        if (cbTipoRubrica != null) {
-            cbTipoRubrica.setItems(FXCollections.observableArrayList(tiposDisponiveis));
-        }
+        atualizarTabela();
     }
 
     private void configurarColunas() {
@@ -177,35 +150,34 @@ public class GerirRubricas {
         });
     }
 
+    private void configurarFiltroInativas() {
+        if (chkMostrarInativas != null) {
+            chkMostrarInativas.selectedProperty().addListener((obs, antiga, nova) -> atualizarTabela());
+        }
+    }
+
     @FXML
     public void onCarregarRubricas() {
         atualizarTabela();
+        if (lblMensagem != null) {
+            lblMensagem.setText("Lista de rubricas atualizada (" + dadosVisiveis.size() + ").");
+        }
     }
 
     @FXML
     public void onCriarRubrica() {
         try {
-            validarPermissaoAdministracao("criar rubricas");
+            exigirServico();
+            servico.validarPermissaoAdministrador(utilizadorAtual, "criar rubricas");
 
             TipoRubrica tipo = cbTipoRubrica != null ? cbTipoRubrica.getValue() : null;
-            if (tipo == null) {
-                throw new IllegalArgumentException("Seleciona um tipo de rubrica.");
-            }
-
             String nomeTexto = txtNome != null ? txtNome.getText() : null;
-            Rubrica nova = new Rubrica(nomeTexto, tipo);
 
-            if (existeNomeDuplicado(nova.getNome(), null)) {
-                throw new IllegalArgumentException("Ja existe uma rubrica com esse nome.");
-            }
-
-            nova.setId(proximoIdTemporario++);
-            nova.setAtivo(true);
-            repositorioMemoria.add(nova);
+            servico.criar(utilizadorAtual, nomeTexto, tipo);
 
             limparFormulario();
             atualizarTabela();
-            mostrarInfo("Rubrica criada com sucesso (em memoria).");
+            mostrarInfo("Rubrica criada com sucesso.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
         }
@@ -214,29 +186,20 @@ public class GerirRubricas {
     @FXML
     public void onEditarRubrica() {
         try {
-            validarPermissaoAdministracao("editar rubricas");
+            exigirServico();
+            servico.validarPermissaoAdministrador(utilizadorAtual, "editar rubricas");
 
             if (rubricaSelecionada == null) {
                 throw new IllegalArgumentException("Seleciona uma rubrica na tabela para editar.");
             }
 
             TipoRubrica novoTipo = cbTipoRubrica != null ? cbTipoRubrica.getValue() : null;
-            if (novoTipo == null) {
-                throw new IllegalArgumentException("Seleciona um tipo de rubrica.");
-            }
-
             String nomeTexto = txtNome != null ? txtNome.getText() : null;
-            Rubrica validacao = new Rubrica(nomeTexto, novoTipo);
 
-            if (existeNomeDuplicado(validacao.getNome(), rubricaSelecionada.getId())) {
-                throw new IllegalArgumentException("Ja existe outra rubrica com esse nome.");
-            }
-
-            rubricaSelecionada.setNome(validacao.getNome());
-            rubricaSelecionada.setTipoRubrica(novoTipo);
+            servico.editar(utilizadorAtual, rubricaSelecionada, nomeTexto, novoTipo);
 
             atualizarTabela();
-            mostrarInfo("Rubrica atualizada com sucesso (em memoria).");
+            mostrarInfo("Rubrica atualizada com sucesso.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
         }
@@ -245,17 +208,18 @@ public class GerirRubricas {
     @FXML
     public void onAlternarAtivo() {
         try {
-            validarPermissaoAdministracao("alterar o estado de rubricas");
+            exigirServico();
+            servico.validarPermissaoAdministrador(utilizadorAtual, "alterar o estado de rubricas");
 
             if (rubricaSelecionada == null) {
                 throw new IllegalArgumentException("Seleciona uma rubrica na tabela.");
             }
 
-            boolean novoEstado = !rubricaSelecionada.isAtivo();
-            rubricaSelecionada.setAtivo(novoEstado);
+            boolean estavaAtiva = rubricaSelecionada.isAtivo();
+            servico.alternarAtivo(utilizadorAtual, rubricaSelecionada);
 
             atualizarTabela();
-            mostrarInfo(novoEstado ? "Rubrica ativada (em memoria)." : "Rubrica desativada (em memoria).");
+            mostrarInfo(estavaAtiva ? "Rubrica desativada." : "Rubrica ativada.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
         }
@@ -264,55 +228,23 @@ public class GerirRubricas {
     @FXML
     public void onLimpar() {
         limparFormulario();
-    }
-
-    /**
-     * Regra de autorizacao: apenas utilizador autenticado, ativo, nao bloqueado
-     * e com tipo de utilizador Administrador pode gerir rubricas.
-     */
-    private void validarPermissaoAdministracao(String acao) {
-        Objects.requireNonNull(acao, "A acao e obrigatoria.");
-        if (utilizadorAtual == null) {
-            throw new SecurityException("Sessao invalida: e necessario um utilizador autenticado para " + acao + ".");
-        }
-        if (!utilizadorAtual.isAtivo()) {
-            throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
-        }
-        if (utilizadorAtual.isBloqueado()) {
-            throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
-        }
-
-        TipoUtilizador tipo = utilizadorAtual.getTipoUtilizador();
-        boolean ehAdmin = tipo != null
-                && tipo.isAtivo()
-                && TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
-
-        if (!ehAdmin) {
-            throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
+        if (lblMensagem != null) {
+            lblMensagem.setText("");
         }
     }
 
-    private boolean existeNomeDuplicado(String nome, Long ignorarId) {
-        for (Rubrica r : repositorioMemoria) {
-            if (ignorarId != null && ignorarId.equals(r.getId())) {
-                continue;
-            }
-            if (r.getNome().equalsIgnoreCase(nome)) {
-                return true;
-            }
+    private void exigirServico() {
+        if (servico == null) {
+            throw new IllegalStateException("O ecra ainda nao foi ligado ao servico de rubricas.");
         }
-        return false;
     }
 
     private void atualizarTabela() {
-        boolean mostrarInativas = chkMostrarInativas != null && chkMostrarInativas.isSelected();
-        List<Rubrica> filtradas = new ArrayList<>();
-        for (Rubrica r : repositorioMemoria) {
-            if (mostrarInativas || r.isAtivo()) {
-                filtradas.add(r);
-            }
+        if (servico == null) {
+            return;
         }
-        dadosVisiveis.setAll(filtradas);
+        boolean mostrarInativas = chkMostrarInativas != null && chkMostrarInativas.isSelected();
+        dadosVisiveis.setAll(servico.listar(mostrarInativas));
     }
 
     private void limparFormulario() {
