@@ -1,7 +1,13 @@
 package com.gestaofinanceira.controller.consultaralertas;
 
-import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Objects;
+
+import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.AlertaLinha;
+import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.MembroOpcao;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -13,45 +19,23 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
 
 /**
  * Controller JavaFX para Consultar Alertas (D19 / PK4).
  *
- * Consulta os limiares configurados em 'configuracao_alertas' (por membro/agregado)
- * e compara o gasto real ('movimento') com o previsto ('linha_orcamento' / 'orcamento_anual').
+ * Camada de apresentacao sem SQL/JDBC: delega a consulta e o detalhe dos
+ * alertas em ConsultaAlertasService e restringe as participacoes/agregados
+ * ao utilizador autenticado.
  *
  * Ponto de integracao previsto: associar ao FXML de consulta de alertas
- * (fx:controller="com.gestaofinanceira.controller.alerta.ConsultarAlertas")
+ * (fx:controller="com.gestaofinanceira.controller.consultaralertas.ConsultarAlertas")
  * e abrir/inicializar a partir do menu/ecra principal da aplicacao,
  * injetando o utilizador autenticado via setUtilizadorAtual(Utilizador)
- * e a ligacao via setConnection(Connection).
+ * e o servico via setServico(ConsultaAlertasService).
  */
 public class ConsultarAlertas {
-
-    public record MembroOpcao(Long membroId, Long agregadoId, Long utilizadorId, String rotulo) {
-        @Override
-        public String toString() {
-            return rotulo;
-        }
-    }
-
-    public record AlertaLinha(
-            String rubricaNome,
-            double valorPrevisto,
-            double valorGasto,
-            double percentagem,
-            String estado
-    ) {}
 
     @FXML
     private ComboBox<MembroOpcao> cbMembro;
@@ -67,6 +51,9 @@ public class ConsultarAlertas {
 
     @FXML
     private Label lblResumo;
+
+    @FXML
+    private TextArea txtDetalheAlerta;
 
     @FXML
     private TableView<AlertaLinha> tabelaAlertas;
@@ -87,13 +74,15 @@ public class ConsultarAlertas {
     private TableColumn<AlertaLinha, String> colEstado;
 
     private final ObservableList<AlertaLinha> dadosAlertas = FXCollections.observableArrayList();
-    private Connection connection;
+
+    private ConsultaAlertasService servico;
     private Utilizador utilizadorAtual;
 
     @FXML
     public void initialize() {
         configurarColunas();
         configurarFiltros();
+        configurarDetalheSelecao();
         if (tabelaAlertas != null) {
             tabelaAlertas.setItems(dadosAlertas);
         }
@@ -102,24 +91,22 @@ public class ConsultarAlertas {
             txtAno.setText(String.valueOf(LocalDate.now().getYear()));
         }
 
-        if (connection != null && utilizadorAtual != null) {
-            carregarMembros();
-            consultarAlertas();
-        }
+        sincronizarEstadoSePronto();
     }
 
-    public void setConnection(Connection connection) {
-        this.connection = connection;
-        if (cbMembro != null && connection != null && utilizadorAtual != null) {
-            carregarMembros();
-            consultarAlertas();
-        }
+    public void setServico(ConsultaAlertasService servico) {
+        this.servico = Objects.requireNonNull(servico, "O servico de consulta de alertas e obrigatorio.");
+        sincronizarEstadoSePronto();
     }
 
     public void setUtilizadorAtual(Utilizador utilizadorAtual) {
         this.utilizadorAtual = utilizadorAtual;
-        if (cbMembro != null && connection != null && utilizadorAtual != null) {
-            carregarMembros();
+        sincronizarEstadoSePronto();
+    }
+
+    private void sincronizarEstadoSePronto() {
+        if (servico != null && utilizadorAtual != null && cbMembro != null) {
+            carregarMembrosDoUtilizador();
             consultarAlertas();
         }
     }
@@ -172,6 +159,26 @@ public class ConsultarAlertas {
         }
     }
 
+    private void configurarDetalheSelecao() {
+        if (tabelaAlertas == null || txtDetalheAlerta == null) {
+            return;
+        }
+        tabelaAlertas.getSelectionModel().selectedItemProperty().addListener((obs, antiga, nova) -> {
+            if (nova == null) {
+                txtDetalheAlerta.clear();
+            } else {
+                String texto = nova.detalhe() != null && !nova.detalhe().isBlank()
+                        ? nova.detalhe()
+                        : "Rubrica: " + nova.rubricaNome()
+                        + " | Estado: " + nova.estado()
+                        + " | Previsto: " + nova.valorPrevisto()
+                        + " | Gasto: " + nova.valorGasto()
+                        + " (" + nova.percentagem() + "%)";
+                txtDetalheAlerta.setText(texto);
+            }
+        });
+    }
+
     @FXML
     public void onConsultarAlertas() {
         consultarAlertas();
@@ -185,222 +192,93 @@ public class ConsultarAlertas {
         if (txtAno != null) {
             txtAno.setText(String.valueOf(LocalDate.now().getYear()));
         }
+        if (txtDetalheAlerta != null) {
+            txtDetalheAlerta.clear();
+        }
         consultarAlertas();
     }
 
-    private void validarSessaoUtilizador() {
-        if (utilizadorAtual == null) {
-            throw new SecurityException("Sessao invalida: e necessario um utilizador autenticado para consultar alertas.");
-        }
-        if (!utilizadorAtual.isAtivo()) {
-            throw new SecurityException("Utilizador inativo sem permissao para consultar alertas.");
-        }
-        if (utilizadorAtual.isBloqueado()) {
-            throw new SecurityException("Utilizador bloqueado sem permissao para consultar alertas.");
-        }
-    }
-
-    private void carregarMembros() {
-        if (!validarLigacao()) {
-            return;
-        }
-
+    private void carregarMembrosDoUtilizador() {
         try {
-            validarSessaoUtilizador();
-        } catch (SecurityException e) {
+            exigirServico();
+            List<MembroOpcao> opcoes = servico.listarParticipacoesDoUtilizador(utilizadorAtual);
+
+            if (cbMembro != null) {
+                cbMembro.setItems(FXCollections.observableArrayList(opcoes));
+                if (!opcoes.isEmpty() && (cbMembro.getValue() == null || !opcoes.contains(cbMembro.getValue()))) {
+                    cbMembro.setValue(opcoes.get(0));
+                } else if (opcoes.isEmpty()) {
+                    cbMembro.setValue(null);
+                }
+            }
+        } catch (SecurityException | IllegalStateException e) {
             mostrarErro(e.getMessage());
-            return;
-        }
-
-        String sql = "SELECT m.id AS membro_id, m.agregado_id, m.utilizador_id, "
-                + "CONCAT(u.nome, ' (', a.nome, ')') AS rotulo "
-                + "FROM membro m "
-                + "INNER JOIN utilizador u ON m.utilizador_id = u.id "
-                + "INNER JOIN agregado a ON m.agregado_id = a.id "
-                + "WHERE u.ativo = TRUE AND a.ativo = TRUE AND m.data_saida IS NULL "
-                + "ORDER BY u.nome ASC";
-
-        List<MembroOpcao> opcoes = new ArrayList<>();
-        try (PreparedStatement ps = connection.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                opcoes.add(new MembroOpcao(
-                        rs.getLong("membro_id"),
-                        rs.getLong("agregado_id"),
-                        rs.getLong("utilizador_id"),
-                        rs.getString("rotulo")
-                ));
-            }
-        } catch (SQLException e) {
-            mostrarErro("Erro ao carregar membros: " + e.getMessage());
-            return;
-        }
-
-        if (cbMembro != null) {
-            cbMembro.setItems(FXCollections.observableArrayList(opcoes));
-            if (!opcoes.isEmpty() && cbMembro.getValue() == null) {
-                cbMembro.setValue(opcoes.get(0));
-            }
         }
     }
 
     private void consultarAlertas() {
-        if (!validarLigacao()) {
-            return;
-        }
-
         try {
-            validarSessaoUtilizador();
-        } catch (SecurityException e) {
-            mostrarErro(e.getMessage());
-            return;
-        }
+            exigirServico();
+            servico.validarSessaoUtilizador(utilizadorAtual);
 
-        MembroOpcao membro = cbMembro != null ? cbMembro.getValue() : null;
-        if (membro == null) {
-            dadosAlertas.clear();
-            atualizarLabels(
-                    ConfiguracaoAlertas.LIMIAR_AVISO_PREDEFINIDO,
-                    ConfiguracaoAlertas.LIMIAR_EXCESSO_PREDEFINIDO,
-                    0,
-                    0
-            );
-            return;
-        }
+            MembroOpcao membro = cbMembro != null ? cbMembro.getValue() : null;
+            if (membro == null) {
+                dadosAlertas.clear();
+                if (txtDetalheAlerta != null) {
+                    txtDetalheAlerta.clear();
+                }
+                atualizarLabels(
+                        servico.getLimiarAvisoPredefinido(),
+                        servico.getLimiarExcessoPredefinido(),
+                        0,
+                        0
+                );
+                return;
+            }
 
-        int ano;
-        try {
-            String textoAno = txtAno != null ? txtAno.getText().trim() : String.valueOf(LocalDate.now().getYear());
-            ano = Integer.parseInt(textoAno);
-        } catch (NumberFormatException e) {
-            mostrarErro("Indica um ano valido entre 2000 e 2100.");
-            return;
-        }
+            servico.validarPertencaAgregado(utilizadorAtual, membro);
 
-        if (ano < 2000 || ano > 2100) {
-            mostrarErro("O ano deve estar entre 2000 e 2100.");
-            return;
-        }
-
-        try {
-            int[] limiares = obterLimiares(membro.membroId());
-            int limiarAviso = limiares[0];
-            int limiarExcesso = limiares[1];
-
-            List<AlertaLinha> calculadas = calcularAlertasPorRubrica(
-                    membro.agregadoId(),
-                    ano,
-                    limiarAviso,
-                    limiarExcesso
-            );
+            int ano;
+            try {
+                String textoAno = txtAno != null ? txtAno.getText().trim() : String.valueOf(LocalDate.now().getYear());
+                ano = Integer.parseInt(textoAno);
+            } catch (NumberFormatException e) {
+                mostrarErro("Indica um ano valido entre 2000 e 2100.");
+                return;
+            }
 
             String filtro = cbFiltroEstado != null ? cbFiltroEstado.getValue() : "Todos";
-            List<AlertaLinha> filtradas = new ArrayList<>();
+            List<AlertaLinha> linhas = servico.consultarAlertas(utilizadorAtual, membro, ano, filtro);
+
             int qtdAvisos = 0;
             int qtdExcessos = 0;
-
-            for (AlertaLinha linha : calculadas) {
+            for (AlertaLinha linha : linhas) {
                 if ("Aviso".equalsIgnoreCase(linha.estado())) {
                     qtdAvisos++;
                 } else if ("Excesso".equalsIgnoreCase(linha.estado())) {
                     qtdExcessos++;
                 }
-
-                if (filtro == null || "Todos".equalsIgnoreCase(filtro) || filtro.equalsIgnoreCase(linha.estado())) {
-                    filtradas.add(linha);
-                }
             }
 
-            dadosAlertas.setAll(filtradas);
-            atualizarLabels(limiarAviso, limiarExcesso, qtdAvisos, qtdExcessos);
-        } catch (SQLException e) {
-            mostrarErro("Erro ao consultar alertas: " + e.getMessage());
+            dadosAlertas.setAll(linhas);
+            if (txtDetalheAlerta != null && linhas.isEmpty()) {
+                txtDetalheAlerta.clear();
+            }
+            atualizarLabels(
+                    servico.getLimiarAvisoPredefinido(),
+                    servico.getLimiarExcessoPredefinido(),
+                    qtdAvisos,
+                    qtdExcessos
+            );
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            mostrarErro(e.getMessage());
         }
     }
 
-    private int[] obterLimiares(Long membroId) throws SQLException {
-        Objects.requireNonNull(membroId, "O identificador do membro e obrigatorio.");
-        String sql = "SELECT limiar_aviso, limiar_excesso "
-                + "FROM configuracao_alertas "
-                + "WHERE membro_id = ? AND ativo = TRUE "
-                + "LIMIT 1";
-
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setLong(1, membroId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return new int[]{
-                            rs.getInt("limiar_aviso"),
-                            rs.getInt("limiar_excesso")
-                    };
-                }
-            }
+    private void exigirServico() {
+        if (servico == null) {
+            throw new IllegalStateException("O ecra ainda nao foi ligado ao servico de consulta de alertas.");
         }
-        return new int[]{
-                ConfiguracaoAlertas.LIMIAR_AVISO_PREDEFINIDO,
-                ConfiguracaoAlertas.LIMIAR_EXCESSO_PREDEFINIDO
-        };
-    }
-
-    private List<AlertaLinha> calcularAlertasPorRubrica(
-            Long agregadoId,
-            int ano,
-            int limiarAviso,
-            int limiarExcesso
-    ) throws SQLException {
-        String sql = "SELECT r.nome AS rubrica_nome, "
-                + "COALESCE(lo.valor_previsto, 0) AS valor_previsto, "
-                + "COALESCE(( "
-                + "    SELECT SUM(m.valor) "
-                + "    FROM movimento m "
-                + "    WHERE m.agregado_id = oa.agregado_id "
-                + "      AND m.rubrica_id = lo.rubrica_id "
-                + "      AND m.ativo = TRUE "
-                + "      AND YEAR(m.data_documento) = oa.ano "
-                + "), 0) AS valor_gasto "
-                + "FROM orcamento_anual oa "
-                + "INNER JOIN linha_orcamento lo ON lo.orcamento_anual_id = oa.id "
-                + "INNER JOIN rubrica r ON r.id = lo.rubrica_id "
-                + "WHERE oa.agregado_id = ? AND oa.ano = ? AND oa.ativo = TRUE AND r.ativo = TRUE "
-                + "ORDER BY r.nome ASC";
-
-        List<AlertaLinha> resultados = new ArrayList<>();
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setLong(1, agregadoId);
-            ps.setInt(2, ano);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    String rubricaNome = rs.getString("rubrica_nome");
-                    double previsto = rs.getDouble("valor_previsto");
-                    double gasto = rs.getDouble("valor_gasto");
-
-                    double pct = 0.0;
-                    if (previsto > 0) {
-                        pct = (gasto / previsto) * 100.0;
-                    } else if (gasto > 0) {
-                        pct = 100.0;
-                    }
-
-                    String estado;
-                    if (pct >= limiarExcesso) {
-                        estado = "Excesso";
-                    } else if (pct >= limiarAviso) {
-                        estado = "Aviso";
-                    } else {
-                        estado = "Normal";
-                    }
-
-                    resultados.add(new AlertaLinha(
-                            rubricaNome,
-                            previsto,
-                            gasto,
-                            Math.round(pct * 100.0) / 100.0,
-                            estado
-                    ));
-                }
-            }
-        }
-        return resultados;
     }
 
     private void atualizarLabels(int aviso, int excesso, int qtdAvisos, int qtdExcessos) {
@@ -410,14 +288,6 @@ public class ConsultarAlertas {
         if (lblResumo != null) {
             lblResumo.setText("Avisos: " + qtdAvisos + " | Excessos: " + qtdExcessos);
         }
-    }
-
-    private boolean validarLigacao() {
-        if (connection == null) {
-            mostrarErro("Ligacao a base de dados nao configurada.");
-            return false;
-        }
-        return true;
     }
 
     private void mostrarErro(String mensagem) {
