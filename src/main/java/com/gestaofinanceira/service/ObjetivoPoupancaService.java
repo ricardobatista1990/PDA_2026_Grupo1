@@ -13,19 +13,25 @@ public class ObjetivoPoupancaService {
 
     // ========== MÉTODOS ==========
 
-    // Calcula o progresso (0 a 100): (rendimentos - despesas) / valor alvo x 100
+    // Calcula o progresso do objetivo em percentagem (de 0 a 100)
     public BigDecimal calcularProgresso(BigDecimal totalRendimentos, BigDecimal totalDespesas, BigDecimal valorAlvo) {
+
+        // Dinheiro poupado = o que se ganhou menos o que se gastou
         BigDecimal poupado = totalRendimentos.subtract(totalDespesas);
 
-        if (poupado.signum() <= 0) {
+        // Se não se poupou nada, o progresso é 0
+        if (poupado.compareTo(BigDecimal.ZERO) <= 0) {
             return BigDecimal.ZERO;
         }
 
-        BigDecimal progresso = poupado.multiply(CEM).divide(valorAlvo, 2, RoundingMode.HALF_UP);
+        // Percentagem = poupado / valor alvo x 100
+        BigDecimal percentagem = poupado.multiply(CEM).divide(valorAlvo, 2, RoundingMode.HALF_UP);
 
-        if (progresso.compareTo(CEM) > 0) {
+        // O progresso nunca passa dos 100%
+        if (percentagem.compareTo(CEM) > 0) {
             return CEM;
         }
-        return progresso;
+
+        return percentagem;
     }
 }
