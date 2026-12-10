@@ -1,4 +1,4 @@
-package com.gestaofinanceira.service;
+package com.gestaofinanceira.service.gerirConvites;
 
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.convite.EstadoConvite;

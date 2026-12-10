@@ -1,5 +1,6 @@
-package com.gestaofinanceira.service;
+package com.gestaofinanceira.service.gerirConvites;
 
+import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
