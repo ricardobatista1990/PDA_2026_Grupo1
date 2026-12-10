@@ -30,8 +30,9 @@ import javax.crypto.spec.PBEKeySpec;
  * (PK1 · UC01, UC02, UC03 e UC04).
  * Nesta fase opera em memória, sem persistência JDBC/MySQL.
  * <p>
- * As contas registadas geridas por este serviço protegem o seu e-mail, estado de autenticação,
- * credenciais, reativação e bloqueio contra alterações diretas não autorizadas.
+ * As contas registadas geridas por este serviço protegem os dados de perfil (nome, e-mail e NIF),
+ * o estado de autenticação, as credenciais, a reativação e o bloqueio contra alterações diretas
+ * não autorizadas.
  */
 public final class AuthService {
 
@@ -176,8 +177,9 @@ public final class AuthService {
      * <p>
      * O {@link Utilizador} devolvido preserva a unicidade de e-mail e mantém o índice do serviço
      * sincronizado quando a alteração é confirmada em {@code editarPerfil}.
-     * O e-mail, o estado de autenticação, as credenciais, a reativação e o bloqueio da conta
-     * registada ficam protegidos contra alterações diretas não autorizadas.
+     * Os dados de perfil ({@code setNome}, {@code setEmail} e {@code setNif}), o estado de
+     * autenticação, as credenciais, a reativação e o bloqueio da conta registada ficam protegidos
+     * contra alterações diretas não autorizadas.
      *
      * @param nome         nome do utilizador (obrigatório)
      * @param email        e-mail único do utilizador (obrigatório)
@@ -248,6 +250,10 @@ public final class AuthService {
      * A autenticação da sessão continua a ser responsabilidade do chamador.
      * A nova palavra-passe é opcional; se for nula, conserva-se a atual.
      * <p>
+     * Em contas registadas, as alterações de nome, e-mail e NIF só podem ser aplicadas através
+     * deste fluxo autorizado (os respetivos setters diretos {@code setNome}, {@code setEmail} e
+     * {@code setNif} ficam protegidos).
+     * <p>
      * Partilha com {@link #iniciarSessao(String, String)} a política de tentativas falhadas,
      * bloqueio temporário por excesso de tentativas e invalidação de sessão ativa.
      */
@@ -284,8 +290,8 @@ public final class AuthService {
         }
 
         atualizarEmailRegistado(registado, emailNormalizado);
-        registado.setNome(validacao.getNome());
-        registado.setNif(validacao.getNif());
+        registado.definirNomeInterno(validacao.getNome());
+        registado.definirNifInterno(validacao.getNif());
         if (novoHash != null) {
             atualizarPalavraPasseRegistado(registado, novoHash);
         }
@@ -678,8 +684,9 @@ public final class AuthService {
      * Subclasse interna de {@link Utilizador} que garante, no momento da alteração de e-mail
      * através de fluxos autorizados, a validação de unicidade e a atualização imediata do índice
      * em memória do {@link AuthService}, distinguindo bloqueios temporários por tentativas falhadas
-     * de bloqueios externos e protegendo o e-mail, o estado de autenticação, as credenciais,
-     * a reativação e o desbloqueio contra alterações diretas não autorizadas.
+     * de bloqueios externos e protegendo os dados de perfil ({@code setNome}, {@code setEmail} e
+     * {@code setNif}), o estado de autenticação, as credenciais, a reativação e o desbloqueio
+     * contra alterações diretas não autorizadas.
      */
     private final class UtilizadorRegistado extends Utilizador {
 
@@ -695,8 +702,31 @@ public final class AuthService {
             this.registado = true;
         }
 
+        private void definirNomeInterno(String nome) {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.setNome(nome);
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
         private void definirEmailInterno(String email) {
-            super.setEmail(email);
+            this.alteracaoInternaEstado = true;
+            try {
+                super.setEmail(email);
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void definirNifInterno(String nif) {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.setNif(nif);
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
         }
 
         private void definirPalavraPasseInterna(String hashPalavraPasse) {
@@ -760,12 +790,30 @@ public final class AuthService {
         }
 
         @Override
+        public void setNome(String nome) {
+            if (!registado || alteracaoInternaEstado) {
+                super.setNome(nome);
+                return;
+            }
+            throw new SecurityException("Altera o nome através de editarPerfil com a palavra-passe atual.");
+        }
+
+        @Override
         public void setEmail(String email) {
-            if (!registado) {
+            if (!registado || alteracaoInternaEstado) {
                 super.setEmail(email);
                 return;
             }
             throw new SecurityException("Altera o e-mail através de editarPerfil com a palavra-passe atual.");
+        }
+
+        @Override
+        public void setNif(String nif) {
+            if (!registado || alteracaoInternaEstado) {
+                super.setNif(nif);
+                return;
+            }
+            throw new SecurityException("Altera o NIF através de editarPerfil com a palavra-passe atual.");
         }
 
         @Override
