@@ -31,6 +31,8 @@ import java.util.List;
  *   <li>Enquanto o mês está fechado, os seus movimentos não se alteram ({@link #podeAlterar}).</li>
  *   <li>O fecho do ano ({@code OrcamentoAnual.dataFecho}) exige os 12 meses fechados e depois
  *       bloqueia tudo desse ano, incluindo reabrir meses (RN-10).</li>
+ *   <li>No último ano aceite pelo modelo ({@link OrcamentoAnual#ANO_MAXIMO}) o ano fecha-se
+ *       na mesma, mas <b>sem</b> proposta para o ano seguinte.</li>
  * </ol>
  *
  * <p><b>Atomicidade:</b> cada operação valida tudo primeiro e só depois altera os objetos.
@@ -190,6 +192,12 @@ public class FechoService {
      * calcula a visão anual e a comparação com o ano anterior, e propõe o orçamento do ano
      * seguinte com os mesmos valores, para o Gestor ajustar e confirmar (RF-ORC-04).
      *
+     * <p><b>Tudo ou nada:</b> a proposta e as suas linhas são criadas <b>antes</b> de fechar o
+     * orçamento. Se alguma falhar, o orçamento continua aberto. Fechar é o último passo.</p>
+     *
+     * <p>Sem proposta quando o ano seguinte já tem orçamento ou quando o ano é o
+     * {@link OrcamentoAnual#ANO_MAXIMO} (o modelo não aceita o ano seguinte).</p>
+     *
      * @param linhasDoAno  linhas do orçamento que se vai fechar (base da proposta)
      * @param todasLinhas  linhas de todos os anos (para a comparação com o ano anterior)
      */
@@ -208,6 +216,9 @@ public class FechoService {
         }
         if (orcamento.isFechado()) {
             throw new IllegalStateException("O ano " + orcamento.getAno() + " já está fechado.");
+        }
+        if (agora.isBefore(orcamento.getDataConfirmacao())) {
+            throw new IllegalArgumentException("A data de fecho não pode ser anterior à de confirmação.");
         }
         Agregado agregado = orcamento.getAgregado();
         List<YearMonth> faltam = new ArrayList<>();
@@ -228,13 +239,14 @@ public class FechoService {
         // 2) Contas que não alteram nada
         Indicadores visao = analise.doAno(agregado, orcamento.getAno(), doAgregado, todasLinhas);
         Indicadores anterior = analise.doAnoAnterior(visao, agregado, doAgregado, todasLinhas);
-        boolean jaHaSeguinte = procurarOrcamento(agregado, orcamento.getAno() + 1, orcamentosDoAgregado) != null;
+        boolean ultimoAno = orcamento.getAno() >= OrcamentoAnual.ANO_MAXIMO;
+        boolean jaHaSeguinte = !ultimoAno
+                && procurarOrcamento(agregado, orcamento.getAno() + 1, orcamentosDoAgregado) != null;
 
-        // 3) Alterar
-        orcamento.fecharAno(agora);
+        // 3) Preparar a proposta (objetos novos, ainda não gravados). Se falhar, nada foi alterado.
         OrcamentoAnual proposta = null;
         List<LinhaOrcamento> linhasPropostas = new ArrayList<>();
-        if (!jaHaSeguinte) {
+        if (!ultimoAno && !jaHaSeguinte) {
             proposta = orcamentos.criarOrcamento(agregado, orcamento.getAno() + 1,
                     orcamentosDoAgregado == null ? List.of() : orcamentosDoAgregado);
             for (LinhaOrcamento linha : linhasAno) {
@@ -244,6 +256,9 @@ public class FechoService {
                 }
             }
         }
+
+        // 4) Só agora se altera o orçamento: fechar é o último passo.
+        orcamento.fecharAno(agora);
         return new ResultadoFechoAno(orcamento, visao, anterior, proposta, linhasPropostas);
     }
 
