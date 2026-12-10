@@ -1,0 +1,204 @@
+package com.gestaofinanceira.dao.membro;
+
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDao;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.agregado.PapelAgregadoDao;
+import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
+import com.gestaofinanceira.dao.convite.ConviteDao;
+import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDao;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.convite.Convite;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.membro.TipoTrabalhador;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+public class MembroDaoImpl implements MembroDao {
+
+    private final UtilizadorDao utilizadorDao = new UtilizadorDaoImpl();
+    private final AgregadoDao agregadoDao = new AgregadoDaoImpl();
+    private final PapelAgregadoDao papelDao = new PapelAgregadoDaoImpl();
+    private final EstadoParticipacaoDao estadoDao = new EstadoParticipacaoDaoImpl();
+    private final ConviteDao conviteDao = new ConviteDaoImpl();
+    private final TipoTrabalhadorDao tipoTrabDao = new TipoTrabalhadorDaoImpl();
+
+    @Override
+    public Membro inserir(Membro m) {
+        String sql = "INSERT INTO membro (utilizador_id, agregado_id, papel_agregado_id, estado_participacao_id, " +
+                     "convite_id, tipo_trabalhador_id, rendimento_mensal, data_entrada, data_saida) " +
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setLong(1, m.getUtilizador().getId());
+            ps.setLong(2, m.getAgregado().getId());
+            ps.setLong(3, m.getPapelAgregado().getId());
+            ps.setLong(4, m.getEstadoParticipacao().getId());
+            if (m.getConvite() == null) ps.setNull(5, Types.BIGINT); else ps.setLong(5, m.getConvite().getId());
+            if (m.getTipoTrabalhador() == null) ps.setNull(6, Types.BIGINT); else ps.setLong(6, m.getTipoTrabalhador().getId());
+            if (m.getRendimentoMensal() == null) ps.setNull(7, Types.DECIMAL); else ps.setBigDecimal(7, m.getRendimentoMensal());
+            ps.setTimestamp(8, Timestamp.valueOf(m.getDataEntrada()));
+            if (m.getDataSaida() == null) ps.setNull(9, Types.TIMESTAMP); else ps.setTimestamp(9, Timestamp.valueOf(m.getDataSaida()));
+
+            ps.executeUpdate();
+            try (ResultSet rs = ps.getGeneratedKeys()) {
+                if (rs.next()) m.setId(rs.getLong(1));
+            }
+            return m;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao inserir Membro", e);
+        }
+    }
+
+    @Override
+    public boolean atualizar(Membro m) {
+        String sql = "UPDATE membro SET papel_agregado_id = ?, estado_participacao_id = ?, tipo_trabalhador_id = ?, " +
+                     "rendimento_mensal = ?, data_saida = ? WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, m.getPapelAgregado().getId());
+            ps.setLong(2, m.getEstadoParticipacao().getId());
+            if (m.getTipoTrabalhador() == null) ps.setNull(3, Types.BIGINT); else ps.setLong(3, m.getTipoTrabalhador().getId());
+            if (m.getRendimentoMensal() == null) ps.setNull(4, Types.DECIMAL); else ps.setBigDecimal(4, m.getRendimentoMensal());
+            if (m.getDataSaida() == null) ps.setNull(5, Types.TIMESTAMP); else ps.setTimestamp(5, Timestamp.valueOf(m.getDataSaida()));
+            ps.setLong(6, m.getId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao atualizar Membro", e);
+        }
+    }
+
+    @Override
+    public Optional<Membro> procurarPorId(Long id) {
+        String sql = "SELECT * FROM membro WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao procurar Membro por ID", e);
+        }
+    }
+
+    @Override
+    public List<Membro> listarPorAgregado(Long agregadoId) {
+        String sql = "SELECT * FROM membro WHERE agregado_id = ? ORDER BY data_entrada";
+        List<Membro> lista = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, agregadoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) lista.add(mapear(rs));
+            }
+            return lista;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao listar Membros por Agregado", e);
+        }
+    }
+
+    @Override
+    public List<Membro> listarPorUtilizador(Long utilizadorId) {
+        String sql = "SELECT * FROM membro WHERE utilizador_id = ? ORDER BY data_entrada DESC";
+        List<Membro> lista = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, utilizadorId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) lista.add(mapear(rs));
+            }
+            return lista;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao listar Membros por Utilizador", e);
+        }
+    }
+
+    @Override
+    public Optional<Membro> procurarAtivoPorUtilizadorEAgregado(Long utilizadorId, Long agregadoId) {
+        String sql = "SELECT * FROM membro WHERE utilizador_id = ? AND agregado_id = ? AND data_saida IS NULL";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, utilizadorId);
+            ps.setLong(2, agregadoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao procurar Membro ativo", e);
+        }
+    }
+
+    @Override
+    public List<Membro> listarTodos() {
+        String sql = "SELECT * FROM membro ORDER BY id";
+        List<Membro> lista = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) lista.add(mapear(rs));
+            return lista;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao listar todos os Membros", e);
+        }
+    }
+
+    @Override
+    public boolean eliminar(Long id) {
+        // A tabela membro não tem coluna ativo. Preserva-se o histórico através do estado Removido.
+        String sql = "UPDATE membro SET estado_participacao_id = " +
+                "(SELECT id FROM estado_participacao WHERE designacao = ?), " +
+                "data_saida = COALESCE(data_saida, CURRENT_TIMESTAMP) " +
+                "WHERE id = ? AND EXISTS (SELECT 1 FROM estado_participacao WHERE designacao = ?)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, EstadoParticipacao.DESIGNACAO_REMOVIDO);
+            ps.setLong(2, id);
+            ps.setString(3, EstadoParticipacao.DESIGNACAO_REMOVIDO);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao marcar Membro como removido", e);
+        }
+    }
+
+    private Membro mapear(ResultSet rs) throws SQLException {
+        Utilizador utilizador = utilizadorDao.procurarPorId(rs.getLong("utilizador_id"))
+                .orElseThrow(() -> new DaoException("Utilizador não encontrado"));
+        Agregado agregado = agregadoDao.procurarPorId(rs.getLong("agregado_id"))
+                .orElseThrow(() -> new DaoException("Agregado não encontrado"));
+        PapelAgregado papel = papelDao.procurarPorId(rs.getLong("papel_agregado_id"))
+                .orElseThrow(() -> new DaoException("PapelAgregado não encontrado"));
+        EstadoParticipacao estado = estadoDao.procurarPorId(rs.getLong("estado_participacao_id"))
+                .orElseThrow(() -> new DaoException("EstadoParticipacao não encontrado"));
+
+        long convId = rs.getLong("convite_id");
+        Convite convite = rs.wasNull() ? null : conviteDao.procurarPorId(convId).orElse(null);
+
+        long ttId = rs.getLong("tipo_trabalhador_id");
+        TipoTrabalhador tipoTrab = rs.wasNull() ? null : tipoTrabDao.procurarPorId(ttId).orElse(null);
+
+        Timestamp dtSaida = rs.getTimestamp("data_saida");
+
+        return new Membro(
+                rs.getLong("id"),
+                utilizador,
+                agregado,
+                papel,
+                estado,
+                convite,
+                tipoTrab,
+                rs.getBigDecimal("rendimento_mensal"),
+                rs.getTimestamp("data_entrada").toLocalDateTime(),
+                dtSaida != null ? dtSaida.toLocalDateTime() : null
+        );
+    }
+}

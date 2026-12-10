@@ -58,4 +58,7 @@ secrets.*
 logs/
 ~$*
 
+
+# Configuração privada da base de dados
 /db.properties
+/src/main/resources/db.properties
