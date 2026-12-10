@@ -28,6 +28,9 @@ import javax.crypto.spec.PBEKeySpec;
 /**
  * Serviço de autenticação, registo de contas e gestão de sessão em memória (PK1 · UC01, UC03 e UC04).
  * Nesta fase opera em memória, sem persistência JDBC/MySQL.
+ * <p>
+ * As contas registadas geridas por este serviço protegem o seu estado de autenticação, credenciais,
+ * reativação e bloqueio contra alterações diretas não autorizadas.
  */
 public final class AuthService {
 
@@ -46,6 +49,16 @@ public final class AuthService {
     private static final int MAX_NOME_AGREGADO = 100;
     private static final String PREFIXO_AGREGADO_PADRAO = "Agregado de ";
     private static final String MENSAGEM_CREDENCIAIS_INVALIDAS = "Credenciais inválidas.";
+    private static final String MENSAGEM_DESBLOQUEIO_NAO_AUTORIZADO =
+            "O desbloqueio de uma conta registada só é permitido em fluxos autorizados.";
+    private static final String MENSAGEM_DATA_BLOQUEIO_TEMPORARIO_PROTEGIDA =
+            "Não é permitido alterar externamente a data de um bloqueio temporário por tentativas.";
+    private static final String MENSAGEM_TENTATIVAS_GERIDAS_SERVICO =
+            "As tentativas falhadas de uma conta registada são geridas exclusivamente pelo serviço de autenticação.";
+    private static final String MENSAGEM_ULTIMO_LOGIN_GERIDO_SERVICO =
+            "O último login de uma conta registada é gerido exclusivamente pelo serviço de autenticação.";
+    private static final String MENSAGEM_REATIVACAO_NAO_AUTORIZADA =
+            "A reativação de uma conta registada só é permitida em fluxos autorizados.";
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -162,6 +175,8 @@ public final class AuthService {
      * <p>
      * O {@link Utilizador} devolvido preserva a unicidade de e-mail e mantém o índice do serviço
      * sincronizado no momento da alteração, inclusive quando {@link Utilizador#setEmail(String)} é invocado diretamente.
+     * O estado de autenticação, credenciais, reativação e bloqueio da conta registada fica protegido
+     * contra alterações diretas não autorizadas.
      *
      * @param nome         nome do utilizador (obrigatório)
      * @param email        e-mail único do utilizador (obrigatório)
@@ -369,7 +384,8 @@ public final class AuthService {
      * temporariamente a conta ao atingir {@code maxTentativasFalhadas}.
      * Apenas bloqueios temporários originados por excesso de tentativas falhadas expiram
      * automaticamente após {@code duracaoBloqueio}; qualquer outro bloqueio permanece ativo
-     * até ser levantado por fluxo autorizado.
+     * até ser levantado por fluxo autorizado. O estado de autenticação e bloqueio das contas
+     * registadas está protegido contra alterações diretas não autorizadas.
      *
      * @param email        e-mail da conta registada (obrigatório)
      * @param palavraPasse palavra-passe em texto simples (obrigatória)
@@ -418,7 +434,7 @@ public final class AuthService {
         }
 
         if (!verificarPalavraPasse(palavraPasse, utilizador.getPalavraPasse())) {
-            utilizador.registarTentativaFalhada();
+            utilizador.registarTentativaFalhadaInterna();
             if (utilizador.getTentativasFalhadas() >= maxTentativasFalhadas) {
                 utilizador.bloquearPorTentativas(agora);
                 throw new IllegalStateException(
@@ -427,8 +443,8 @@ public final class AuthService {
             throw new IllegalStateException(MENSAGEM_CREDENCIAIS_INVALIDAS);
         }
 
-        utilizador.reiniciarTentativasFalhadas();
-        utilizador.registarUltimoLogin(agora);
+        utilizador.reiniciarTentativasFalhadasInterno();
+        utilizador.registarUltimoLoginInterno(agora);
         Sessao novaSessao = new Sessao(utilizador, agora);
         this.sessaoAtual = novaSessao;
         return novaSessao;
@@ -622,13 +638,14 @@ public final class AuthService {
     /**
      * Subclasse interna de {@link Utilizador} que garante, no momento da alteração de e-mail,
      * a validação de unicidade e a atualização imediata do índice em memória do {@link AuthService},
-     * distinguindo ainda bloqueios temporários por tentativas falhadas de qualquer bloqueio externo.
+     * distinguindo bloqueios temporários por tentativas falhadas de bloqueios externos e protegendo
+     * o estado de autenticação, credenciais, reativação e desbloqueio contra alterações diretas não autorizadas.
      */
     private final class UtilizadorRegistado extends Utilizador {
 
         private boolean registado;
         private boolean bloqueioTemporarioPorTentativas;
-        private boolean alteracaoInternaBloqueio;
+        private boolean alteracaoInternaEstado;
 
         private UtilizadorRegistado() {
             super();
@@ -642,23 +659,50 @@ public final class AuthService {
             super.setEmail(email);
         }
 
+        private void registarTentativaFalhadaInterna() {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.registarTentativaFalhada();
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void reiniciarTentativasFalhadasInterno() {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.reiniciarTentativasFalhadas();
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void registarUltimoLoginInterno(LocalDateTime instante) {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.registarUltimoLogin(instante);
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
         private void bloquearPorTentativas(LocalDateTime instante) {
-            this.alteracaoInternaBloqueio = true;
+            this.alteracaoInternaEstado = true;
             try {
                 super.bloquear(instante);
                 this.bloqueioTemporarioPorTentativas = true;
             } finally {
-                this.alteracaoInternaBloqueio = false;
+                this.alteracaoInternaEstado = false;
             }
         }
 
         private void desbloquearBloqueioPorTentativas() {
-            this.alteracaoInternaBloqueio = true;
+            this.alteracaoInternaEstado = true;
             try {
                 super.desbloquear();
                 this.bloqueioTemporarioPorTentativas = false;
             } finally {
-                this.alteracaoInternaBloqueio = false;
+                this.alteracaoInternaEstado = false;
             }
         }
 
@@ -677,42 +721,166 @@ public final class AuthService {
 
         @Override
         public void bloquear() {
-            super.bloquear();
-            if (!alteracaoInternaBloqueio) {
+            if (!registado || alteracaoInternaEstado) {
+                super.bloquear();
+                return;
+            }
+            this.alteracaoInternaEstado = true;
+            try {
+                super.bloquear();
                 this.bloqueioTemporarioPorTentativas = false;
+            } finally {
+                this.alteracaoInternaEstado = false;
             }
         }
 
         @Override
         public void bloquear(LocalDateTime dataBloqueio) {
-            super.bloquear(dataBloqueio);
-            if (!alteracaoInternaBloqueio) {
+            if (!registado || alteracaoInternaEstado) {
+                super.bloquear(dataBloqueio);
+                return;
+            }
+            this.alteracaoInternaEstado = true;
+            try {
+                super.bloquear(dataBloqueio);
                 this.bloqueioTemporarioPorTentativas = false;
+            } finally {
+                this.alteracaoInternaEstado = false;
             }
         }
 
         @Override
         public void setBloqueado(boolean bloqueado) {
-            super.setBloqueado(bloqueado);
-            if (!alteracaoInternaBloqueio) {
+            if (!registado || alteracaoInternaEstado) {
+                super.setBloqueado(bloqueado);
+                return;
+            }
+            if (!bloqueado) {
+                throw new IllegalStateException(MENSAGEM_DESBLOQUEIO_NAO_AUTORIZADO);
+            }
+            this.alteracaoInternaEstado = true;
+            try {
+                super.setBloqueado(true);
                 this.bloqueioTemporarioPorTentativas = false;
+            } finally {
+                this.alteracaoInternaEstado = false;
             }
         }
 
         @Override
         public void setDataBloqueio(LocalDateTime dataBloqueio) {
-            super.setDataBloqueio(dataBloqueio);
-            if (!alteracaoInternaBloqueio) {
-                this.bloqueioTemporarioPorTentativas = false;
+            if (!registado || alteracaoInternaEstado) {
+                super.setDataBloqueio(dataBloqueio);
+                return;
             }
+            if (bloqueioTemporarioPorTentativas) {
+                throw new IllegalStateException(MENSAGEM_DATA_BLOQUEIO_TEMPORARIO_PROTEGIDA);
+            }
+            super.setDataBloqueio(dataBloqueio);
         }
 
         @Override
         public void desbloquear() {
-            super.desbloquear();
-            if (!alteracaoInternaBloqueio) {
-                this.bloqueioTemporarioPorTentativas = false;
+            if (!registado || alteracaoInternaEstado) {
+                super.desbloquear();
+                return;
             }
+            throw new IllegalStateException(MENSAGEM_DESBLOQUEIO_NAO_AUTORIZADO);
+        }
+
+        @Override
+        public void setTentativasFalhadas(int tentativasFalhadas) {
+            if (!registado || alteracaoInternaEstado) {
+                super.setTentativasFalhadas(tentativasFalhadas);
+                return;
+            }
+            throw new IllegalStateException(MENSAGEM_TENTATIVAS_GERIDAS_SERVICO);
+        }
+
+        @Override
+        public void registarTentativaFalhada() {
+            if (!registado || alteracaoInternaEstado) {
+                super.registarTentativaFalhada();
+                return;
+            }
+            throw new IllegalStateException(MENSAGEM_TENTATIVAS_GERIDAS_SERVICO);
+        }
+
+        @Override
+        public void reiniciarTentativasFalhadas() {
+            if (!registado || alteracaoInternaEstado) {
+                super.reiniciarTentativasFalhadas();
+                return;
+            }
+            throw new IllegalStateException(MENSAGEM_TENTATIVAS_GERIDAS_SERVICO);
+        }
+
+        @Override
+        public void setUltimoLogin(LocalDateTime ultimoLogin) {
+            if (!registado || alteracaoInternaEstado) {
+                super.setUltimoLogin(ultimoLogin);
+                return;
+            }
+            throw new IllegalStateException(MENSAGEM_ULTIMO_LOGIN_GERIDO_SERVICO);
+        }
+
+        @Override
+        public void registarUltimoLogin(LocalDateTime dataHora) {
+            if (!registado || alteracaoInternaEstado) {
+                super.registarUltimoLogin(dataHora);
+                return;
+            }
+            throw new IllegalStateException(MENSAGEM_ULTIMO_LOGIN_GERIDO_SERVICO);
+        }
+
+        @Override
+        public void setPalavraPasse(String palavraPasse) {
+            if (!registado || alteracaoInternaEstado) {
+                super.setPalavraPasse(palavraPasse);
+                return;
+            }
+            throw new IllegalStateException(
+                    "A alteração da palavra-passe de uma conta registada só é permitida em fluxos autorizados.");
+        }
+
+        @Override
+        public void setTipoUtilizador(TipoUtilizador tipoUtilizador) {
+            if (!registado || alteracaoInternaEstado) {
+                super.setTipoUtilizador(tipoUtilizador);
+                return;
+            }
+            throw new IllegalStateException(
+                    "A alteração do tipo de utilizador de uma conta registada só é permitida em fluxos autorizados.");
+        }
+
+        @Override
+        public void setDataRegisto(LocalDateTime dataRegisto) {
+            if (!registado || alteracaoInternaEstado) {
+                super.setDataRegisto(dataRegisto);
+                return;
+            }
+            throw new IllegalStateException("A data de registo de uma conta registada não pode ser alterada.");
+        }
+
+        @Override
+        public void setAtivo(boolean ativo) {
+            if (!registado || alteracaoInternaEstado) {
+                super.setAtivo(ativo);
+                return;
+            }
+            if (ativo) {
+                throw new IllegalStateException(MENSAGEM_REATIVACAO_NAO_AUTORIZADA);
+            }
+            super.setAtivo(false);
+        }
+
+        @Override
+        public void ativar() {
+            if (!registado || alteracaoInternaEstado) {
+                super.ativar();
+                return;
+            }
+            throw new IllegalStateException(MENSAGEM_REATIVACAO_NAO_AUTORIZADA);
         }
     }
 
