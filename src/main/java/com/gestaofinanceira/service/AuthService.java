@@ -11,6 +11,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.security.spec.InvalidKeySpecException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -25,13 +26,15 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 /**
- * Serviço de autenticação e registo de contas (PK1 · UC01).
+ * Serviço de autenticação, registo de contas e gestão de sessão em memória (PK1 · UC01, UC03 e UC04).
  * Nesta fase opera em memória, sem persistência JDBC/MySQL.
  */
 public final class AuthService {
 
     public static final int MIN_TAMANHO_PALAVRA_PASSE = 8;
     public static final int MAX_TAMANHO_PALAVRA_PASSE_TEXTO = 128;
+    public static final int MAX_TENTATIVAS_FALHADAS_PADRAO = 5;
+    public static final Duration DURACAO_BLOQUEIO_PADRAO = Duration.ofMinutes(15);
 
     private static final String ALGORITMO_HASH = "PBKDF2WithHmacSHA256";
     private static final String PREFIXO_HASH = "pbkdf2_sha256";
@@ -42,6 +45,7 @@ public final class AuthService {
     private static final int MAX_TAMANHO_HASH_BYTES = 64;
     private static final int MAX_NOME_AGREGADO = 100;
     private static final String PREFIXO_AGREGADO_PADRAO = "Agregado de ";
+    private static final String MENSAGEM_CREDENCIAIS_INVALIDAS = "Credenciais inválidas.";
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -49,11 +53,14 @@ public final class AuthService {
     private final PapelAgregado papelGestor;
     private final EstadoParticipacao estadoAtivo;
     private final Clock relogio;
+    private final int maxTentativasFalhadas;
+    private final Duration duracaoBloqueio;
 
     private final List<UtilizadorRegistado> utilizadores;
     private final Map<String, UtilizadorRegistado> utilizadoresPorEmail;
     private final List<Agregado> agregados;
     private final List<Membro> membros;
+    private Sessao sessaoAtual;
 
     /**
      * Construtor com relógio do sistema.
@@ -78,19 +85,46 @@ public final class AuthService {
      */
     public AuthService(TipoUtilizador tipoAdulto, PapelAgregado papelGestor,
                        EstadoParticipacao estadoAtivo, Clock relogio) {
+        this(tipoAdulto, papelGestor, estadoAtivo, relogio,
+                MAX_TENTATIVAS_FALHADAS_PADRAO, DURACAO_BLOQUEIO_PADRAO);
+    }
+
+    /**
+     * Construtor completo com relógio e política de bloqueio configuráveis.
+     *
+     * @param tipoAdulto            tipo de utilizador {@code Adulto} (ativo) do catálogo
+     * @param papelGestor           papel {@code Gestor} do catálogo
+     * @param estadoAtivo           estado de participação {@code Ativa} do catálogo
+     * @param relogio               relógio utilizado para datas de registo, criação, entrada, login e bloqueio
+     * @param maxTentativasFalhadas número máximo de tentativas falhadas até bloquear a conta (deve ser positivo)
+     * @param duracaoBloqueio       duração do bloqueio temporário (obrigatória e positiva)
+     * @throws IllegalArgumentException se algum argumento for nulo ou inválido
+     */
+    public AuthService(TipoUtilizador tipoAdulto, PapelAgregado papelGestor,
+                       EstadoParticipacao estadoAtivo, Clock relogio,
+                       int maxTentativasFalhadas, Duration duracaoBloqueio) {
         validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, false);
         if (relogio == null) {
             throw new IllegalArgumentException("O relógio é obrigatório.");
+        }
+        if (maxTentativasFalhadas <= 0) {
+            throw new IllegalArgumentException("O número máximo de tentativas falhadas deve ser positivo.");
+        }
+        if (duracaoBloqueio == null || duracaoBloqueio.isZero() || duracaoBloqueio.isNegative()) {
+            throw new IllegalArgumentException("A duração do bloqueio é obrigatória e deve ser positiva.");
         }
 
         this.tipoAdulto = tipoAdulto;
         this.papelGestor = papelGestor;
         this.estadoAtivo = estadoAtivo;
         this.relogio = relogio;
+        this.maxTentativasFalhadas = maxTentativasFalhadas;
+        this.duracaoBloqueio = duracaoBloqueio;
         this.utilizadores = new ArrayList<>();
         this.utilizadoresPorEmail = new LinkedHashMap<>();
         this.agregados = new ArrayList<>();
         this.membros = new ArrayList<>();
+        this.sessaoAtual = null;
     }
 
     /**
@@ -325,6 +359,168 @@ public final class AuthService {
      */
     public List<Membro> listarMembros() {
         return Collections.unmodifiableList(new ArrayList<>(membros));
+    }
+
+    /**
+     * Inicia uma sessão autenticada em memória para uma conta registada (UC03).
+     * <p>
+     * Atualiza {@code ultimoLogin} e repõe {@code tentativasFalhadas} em caso de sucesso.
+     * Em caso de palavra-passe errada, incrementa {@code tentativasFalhadas} e bloqueia
+     * temporariamente a conta ao atingir {@code maxTentativasFalhadas}.
+     *
+     * @param email        e-mail da conta registada (obrigatório)
+     * @param palavraPasse palavra-passe em texto simples (obrigatória)
+     * @return a nova {@link Sessao} ativa em memória
+     * @throws IllegalArgumentException se o e-mail ou a palavra-passe forem nulos ou em branco
+     * @throws IllegalStateException    se já existir uma sessão ativa, se as credenciais forem inválidas,
+     *                                  se a conta ou o seu tipo estiverem inativos, ou se a conta estiver bloqueada
+     */
+    public Sessao iniciarSessao(String email, String palavraPasse) {
+        String emailNormalizado = normalizarEmail(email);
+        if (emailNormalizado == null) {
+            throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
+        }
+        if (palavraPasse == null || palavraPasse.isBlank()) {
+            throw new IllegalArgumentException("A palavra-passe é obrigatória.");
+        }
+
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        limparSessaoInvalidaSeNecessario(agora);
+        if (sessaoAtual != null) {
+            throw new IllegalStateException(
+                    "Já existe uma sessão ativa. Termina a sessão atual antes de iniciar outra.");
+        }
+
+        UtilizadorRegistado utilizador = utilizadoresPorEmail.get(emailNormalizado);
+        if (utilizador == null) {
+            throw new IllegalStateException(MENSAGEM_CREDENCIAIS_INVALIDAS);
+        }
+        if (!utilizador.isAtivo()) {
+            throw new IllegalStateException("A conta de utilizador encontra-se inativa.");
+        }
+        if (utilizador.getTipoUtilizador() == null || !utilizador.getTipoUtilizador().isAtivo()) {
+            throw new IllegalStateException("O tipo de utilizador associado à conta encontra-se inativo.");
+        }
+
+        if (utilizador.isBloqueado()) {
+            LocalDateTime dataBloqueio = utilizador.getDataBloqueio();
+            if (dataBloqueio != null && !agora.isBefore(dataBloqueio.plus(duracaoBloqueio))) {
+                utilizador.desbloquear();
+            } else {
+                throw new IllegalStateException(dataBloqueio != null
+                        ? "A conta encontra-se temporariamente bloqueada."
+                        : "A conta encontra-se bloqueada.");
+            }
+        }
+
+        if (!verificarPalavraPasse(palavraPasse, utilizador.getPalavraPasse())) {
+            utilizador.registarTentativaFalhada();
+            if (utilizador.getTentativasFalhadas() >= maxTentativasFalhadas) {
+                utilizador.bloquear(agora);
+                throw new IllegalStateException(
+                        "A conta foi temporariamente bloqueada por excesso de tentativas falhadas.");
+            }
+            throw new IllegalStateException(MENSAGEM_CREDENCIAIS_INVALIDAS);
+        }
+
+        utilizador.reiniciarTentativasFalhadas();
+        utilizador.registarUltimoLogin(agora);
+        Sessao novaSessao = new Sessao(utilizador, agora);
+        this.sessaoAtual = novaSessao;
+        return novaSessao;
+    }
+
+    /**
+     * Termina a sessão ativa atual em memória (UC04).
+     *
+     * @return a {@link Sessao} encerrada, com {@code ativa = false} e {@code dataHoraFim} preenchida
+     * @throws IllegalStateException se não existir nenhuma sessão ativa válida
+     */
+    public Sessao terminarSessao() {
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        limparSessaoInvalidaSeNecessario(agora);
+        if (sessaoAtual == null) {
+            throw new IllegalStateException("Não existe nenhuma sessão ativa.");
+        }
+        Sessao encerrada = this.sessaoAtual;
+        encerrada.terminar(agora);
+        this.sessaoAtual = null;
+        return encerrada;
+    }
+
+    /**
+     * Devolve a sessão ativa atual em memória, caso exista e permaneça válida.
+     *
+     * @return {@link Optional} com a sessão ativa ou vazio se não existir sessão válida
+     */
+    public Optional<Sessao> obterSessaoAtiva() {
+        limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
+        return Optional.ofNullable(sessaoAtual);
+    }
+
+    /**
+     * Indica se existe atualmente uma sessão ativa válida em memória.
+     *
+     * @return {@code true} se existir sessão ativa válida; {@code false} caso contrário
+     */
+    public boolean temSessaoAtiva() {
+        return obterSessaoAtiva().isPresent();
+    }
+
+    /**
+     * Desbloqueia explicitamente uma conta registada, repondo o estado de bloqueio e as tentativas falhadas.
+     *
+     * @param email endereço de e-mail da conta registada (obrigatório)
+     * @throws IllegalArgumentException se o e-mail for nulo ou vazio
+     * @throws IllegalStateException    se não existir nenhuma conta registada com o e-mail indicado
+     */
+    public void desbloquearConta(String email) {
+        String emailNormalizado = normalizarEmail(email);
+        if (emailNormalizado == null) {
+            throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
+        }
+        UtilizadorRegistado utilizador = utilizadoresPorEmail.get(emailNormalizado);
+        if (utilizador == null) {
+            throw new IllegalStateException("Não existe nenhuma conta registada com o e-mail indicado.");
+        }
+        utilizador.desbloquear();
+    }
+
+    /**
+     * Devolve o número máximo de tentativas falhadas configurado para bloqueio.
+     *
+     * @return máximo de tentativas falhadas
+     */
+    public int getMaxTentativasFalhadas() {
+        return maxTentativasFalhadas;
+    }
+
+    /**
+     * Devolve a duração configurada para o bloqueio temporário de contas.
+     *
+     * @return duração do bloqueio temporário
+     */
+    public Duration getDuracaoBloqueio() {
+        return duracaoBloqueio;
+    }
+
+    private void limparSessaoInvalidaSeNecessario(LocalDateTime agora) {
+        if (sessaoAtual == null) {
+            return;
+        }
+        if (!sessaoAtual.isAtiva()) {
+            sessaoAtual = null;
+            return;
+        }
+        Utilizador utilizador = sessaoAtual.getUtilizador();
+        boolean valida = utilizador.isAtivo()
+                && !utilizador.isBloqueado()
+                && utilizador.getTipoUtilizador() != null
+                && utilizador.getTipoUtilizador().isAtivo();
+        if (!valida) {
+            sessaoAtual.terminar(agora);
+            sessaoAtual = null;
+        }
     }
 
     private UtilizadorRegistado procurarInstanciaRegistada(Utilizador alvo) {
