@@ -6,12 +6,12 @@ import java.math.RoundingMode;
 // Serviço que calcula o progresso dos objetivos de poupança
 public class ObjetivoPoupancaService {
 
-    // ========== ATRIBUTOS ==========
+    // -- Atributos --
 
     // Valor usado para converter o rácio em percentagem e limitar o máximo
     private static final BigDecimal CEM = new BigDecimal("100");
 
-    // ========== MÉTODOS ==========
+    // -- Métodos --
 
     // Calcula o progresso do objetivo em percentagem (de 0 a 100)
     public BigDecimal calcularProgresso(BigDecimal totalRendimentos, BigDecimal totalDespesas, BigDecimal valorAlvo) {
