@@ -1,0 +1,31 @@
+package com.gestaofinanceira.controller.movimentos;
+
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.movimentos.Movimento;
+import com.gestaofinanceira.model.justificacaoemotivo.Justificacao;
+import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.model.fornecedor.Fornecedor;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.ConsultaMovimentoService;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Objects;
+
+/** Ponto de ligação do futuro ecrã de histórico ao serviço de consulta. */
+public class MovimentosController {
+    private final ConsultaMovimentoService service;
+
+    public MovimentosController(ConsultaMovimentoService service) {
+        this.service = Objects.requireNonNull(service, "O serviço é obrigatório.");
+    }
+
+    public List<Movimento> consultar(Membro membro, List<Movimento> movimentos,
+            LocalDate inicio, LocalDate fim, Rubrica rubrica, Fornecedor fornecedor,
+            Utilizador autor, String tipo, Boolean necessario, String pesquisa) {
+        return service.consultar(membro, movimentos, inicio, fim, rubrica, fornecedor, autor, tipo, necessario, pesquisa);
+    }
+
+    public List<Justificacao> justificacoes(Membro membro, Movimento movimento, List<Justificacao> justificacoes) {
+        return service.consultarJustificacoes(membro, movimento, justificacoes);
+    }
+}
