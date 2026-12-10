@@ -367,6 +367,9 @@ public final class AuthService {
      * Atualiza {@code ultimoLogin} e repõe {@code tentativasFalhadas} em caso de sucesso.
      * Em caso de palavra-passe errada, incrementa {@code tentativasFalhadas} e bloqueia
      * temporariamente a conta ao atingir {@code maxTentativasFalhadas}.
+     * Apenas bloqueios temporários originados por excesso de tentativas falhadas expiram
+     * automaticamente após {@code duracaoBloqueio}; qualquer outro bloqueio permanece ativo
+     * até ser levantado por fluxo autorizado.
      *
      * @param email        e-mail da conta registada (obrigatório)
      * @param palavraPasse palavra-passe em texto simples (obrigatória)
@@ -403,20 +406,21 @@ public final class AuthService {
         }
 
         if (utilizador.isBloqueado()) {
+            if (!utilizador.isBloqueioTemporarioPorTentativas()) {
+                throw new IllegalStateException("A conta encontra-se bloqueada.");
+            }
             LocalDateTime dataBloqueio = utilizador.getDataBloqueio();
             if (dataBloqueio != null && !agora.isBefore(dataBloqueio.plus(duracaoBloqueio))) {
-                utilizador.desbloquear();
+                utilizador.desbloquearBloqueioPorTentativas();
             } else {
-                throw new IllegalStateException(dataBloqueio != null
-                        ? "A conta encontra-se temporariamente bloqueada."
-                        : "A conta encontra-se bloqueada.");
+                throw new IllegalStateException("A conta encontra-se temporariamente bloqueada.");
             }
         }
 
         if (!verificarPalavraPasse(palavraPasse, utilizador.getPalavraPasse())) {
             utilizador.registarTentativaFalhada();
             if (utilizador.getTentativasFalhadas() >= maxTentativasFalhadas) {
-                utilizador.bloquear(agora);
+                utilizador.bloquearPorTentativas(agora);
                 throw new IllegalStateException(
                         "A conta foi temporariamente bloqueada por excesso de tentativas falhadas.");
             }
@@ -465,25 +469,6 @@ public final class AuthService {
      */
     public boolean temSessaoAtiva() {
         return obterSessaoAtiva().isPresent();
-    }
-
-    /**
-     * Desbloqueia explicitamente uma conta registada, repondo o estado de bloqueio e as tentativas falhadas.
-     *
-     * @param email endereço de e-mail da conta registada (obrigatório)
-     * @throws IllegalArgumentException se o e-mail for nulo ou vazio
-     * @throws IllegalStateException    se não existir nenhuma conta registada com o e-mail indicado
-     */
-    public void desbloquearConta(String email) {
-        String emailNormalizado = normalizarEmail(email);
-        if (emailNormalizado == null) {
-            throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
-        }
-        UtilizadorRegistado utilizador = utilizadoresPorEmail.get(emailNormalizado);
-        if (utilizador == null) {
-            throw new IllegalStateException("Não existe nenhuma conta registada com o e-mail indicado.");
-        }
-        utilizador.desbloquear();
     }
 
     /**
@@ -636,11 +621,14 @@ public final class AuthService {
 
     /**
      * Subclasse interna de {@link Utilizador} que garante, no momento da alteração de e-mail,
-     * a validação de unicidade e a atualização imediata do índice em memória do {@link AuthService}.
+     * a validação de unicidade e a atualização imediata do índice em memória do {@link AuthService},
+     * distinguindo ainda bloqueios temporários por tentativas falhadas de qualquer bloqueio externo.
      */
     private final class UtilizadorRegistado extends Utilizador {
 
         private boolean registado;
+        private boolean bloqueioTemporarioPorTentativas;
+        private boolean alteracaoInternaBloqueio;
 
         private UtilizadorRegistado() {
             super();
@@ -654,6 +642,30 @@ public final class AuthService {
             super.setEmail(email);
         }
 
+        private void bloquearPorTentativas(LocalDateTime instante) {
+            this.alteracaoInternaBloqueio = true;
+            try {
+                super.bloquear(instante);
+                this.bloqueioTemporarioPorTentativas = true;
+            } finally {
+                this.alteracaoInternaBloqueio = false;
+            }
+        }
+
+        private void desbloquearBloqueioPorTentativas() {
+            this.alteracaoInternaBloqueio = true;
+            try {
+                super.desbloquear();
+                this.bloqueioTemporarioPorTentativas = false;
+            } finally {
+                this.alteracaoInternaBloqueio = false;
+            }
+        }
+
+        private boolean isBloqueioTemporarioPorTentativas() {
+            return bloqueioTemporarioPorTentativas;
+        }
+
         @Override
         public void setEmail(String email) {
             if (!registado) {
@@ -661,6 +673,46 @@ public final class AuthService {
                 return;
             }
             atualizarEmailRegistado(this, email);
+        }
+
+        @Override
+        public void bloquear() {
+            super.bloquear();
+            if (!alteracaoInternaBloqueio) {
+                this.bloqueioTemporarioPorTentativas = false;
+            }
+        }
+
+        @Override
+        public void bloquear(LocalDateTime dataBloqueio) {
+            super.bloquear(dataBloqueio);
+            if (!alteracaoInternaBloqueio) {
+                this.bloqueioTemporarioPorTentativas = false;
+            }
+        }
+
+        @Override
+        public void setBloqueado(boolean bloqueado) {
+            super.setBloqueado(bloqueado);
+            if (!alteracaoInternaBloqueio) {
+                this.bloqueioTemporarioPorTentativas = false;
+            }
+        }
+
+        @Override
+        public void setDataBloqueio(LocalDateTime dataBloqueio) {
+            super.setDataBloqueio(dataBloqueio);
+            if (!alteracaoInternaBloqueio) {
+                this.bloqueioTemporarioPorTentativas = false;
+            }
+        }
+
+        @Override
+        public void desbloquear() {
+            super.desbloquear();
+            if (!alteracaoInternaBloqueio) {
+                this.bloqueioTemporarioPorTentativas = false;
+            }
         }
     }
 
