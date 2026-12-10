@@ -162,42 +162,102 @@ public class DespesaRecorrenteService {
 
     /**
      * Opção "só este": altera apenas este movimento. Valores {@code null} não mudam nada.
+     *
+     * <p><b>Tudo ou nada:</b> o valor e a descrição são validados antes de mexer no movimento.
+     * Se algum for inválido, o movimento fica exatamente como estava.</p>
      */
     public void alterarSoEste(Movimento movimento, BigDecimal novoValor, String novaDescricao) {
         exigirMovimentoDeSerie(movimento);
-        aplicar(movimento, novoValor, novaDescricao);
+        validarAlteracao(novoValor, novaDescricao);
+        List<Movimento> destino = new ArrayList<>();
+        destino.add(movimento);
+        aplicarATodos(destino, novoValor, novaDescricao);
     }
 
     /**
      * Opção "este e os seguintes": altera este movimento e os da mesma série com data igual ou
      * posterior. Os anteriores não mudam.
      *
+     * <p><b>Tudo ou nada:</b> primeiro valida os dados e escolhe todos os movimentos a alterar;
+     * só depois altera. Se algo falhar a meio, os movimentos já alterados voltam ao que eram,
+     * para a série nunca ficar meio alterada.</p>
+     *
      * @return os movimentos alterados (para o DAO gravar)
      */
     public List<Movimento> alterarEsteESeguintes(Movimento movimento, List<Movimento> movimentosDaSerie,
             BigDecimal novoValor, String novaDescricao) {
+        // 1) Validar tudo (nada muda se falhar)
         exigirMovimentoDeSerie(movimento);
-        // Primeiro o próprio: se o valor ou a descrição forem inválidos, falha aqui e nada muda.
-        aplicar(movimento, novoValor, novaDescricao);
+        validarAlteracao(novoValor, novaDescricao);
 
+        // 2) Escolher os destinatários (ainda sem alterar)
         List<Movimento> alterados = new ArrayList<>();
         alterados.add(movimento);
         for (Movimento m : seguintes(movimento.getDespesaRecorrente(), movimentosDaSerie,
                 movimento.getDataDocumento())) {
             if (m != movimento) {
-                aplicar(m, novoValor, novaDescricao);
                 alterados.add(m);
             }
         }
+
+        // 3) Alterar
+        aplicarATodos(alterados, novoValor, novaDescricao);
         return alterados;
     }
 
-    private void aplicar(Movimento m, BigDecimal novoValor, String novaDescricao) {
+    /**
+     * Valida o novo valor e a nova descrição com as regras do próprio {@link Movimento}
+     * (num movimento de rascunho, que é deitado fora). Assim as regras não ficam repetidas aqui.
+     */
+    private void validarAlteracao(BigDecimal novoValor, String novaDescricao) {
+        if (novoValor == null && novaDescricao == null) {
+            throw new IllegalArgumentException("Indique o novo valor e/ou a nova descrição.");
+        }
+        Movimento rascunho = new Movimento();
         if (novoValor != null) {
-            m.setValor(novoValor);
+            rascunho.setValor(novoValor);
         }
         if (novaDescricao != null) {
-            m.setDescricao(novaDescricao);
+            rascunho.setDescricao(novaDescricao);
+        }
+    }
+
+    /**
+     * Aplica as alterações a todos. Guarda antes o valor e a descrição de cada um: se alguma
+     * alteração falhar, repõe os que já tinham sido alterados e volta a lançar o erro.
+     */
+    private void aplicarATodos(List<Movimento> destino, BigDecimal novoValor, String novaDescricao) {
+        List<BigDecimal> valoresAntes = new ArrayList<>();
+        List<String> descricoesAntes = new ArrayList<>();
+        for (Movimento m : destino) {
+            valoresAntes.add(m.getValor());
+            descricoesAntes.add(m.getDescricao());
+        }
+        int feitos = 0;
+        try {
+            for (Movimento m : destino) {
+                if (novoValor != null) {
+                    m.setValor(novoValor);
+                }
+                if (novaDescricao != null) {
+                    m.setDescricao(novaDescricao);
+                }
+                feitos++;
+            }
+        } catch (RuntimeException e) {
+            for (int i = 0; i <= feitos && i < destino.size(); i++) {
+                repor(destino.get(i), valoresAntes.get(i), descricoesAntes.get(i));
+            }
+            throw e;
+        }
+    }
+
+    private void repor(Movimento m, BigDecimal valor, String descricao) {
+        if (valor != null) {
+            m.setValor(valor);
+        }
+        if (descricao != null) {
+            m.setDescricao(descricao);
         }
     }
 
