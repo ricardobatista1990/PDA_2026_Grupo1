@@ -3,6 +3,7 @@ package com.gestaofinanceira.dao.agregado;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
 
 import java.sql.*;
 import java.util.ArrayList;
@@ -69,13 +70,17 @@ public class AgregadoDaoImpl implements AgregadoDao {
 
     @Override
     public List<Agregado> listarPorUtilizador(Long utilizadorId) {
-        String sql = "SELECT a.id, a.nome, a.data_criacao, a.ativo FROM agregado a " +
+        String sql = "SELECT DISTINCT a.id, a.nome, a.data_criacao, a.ativo FROM agregado a " +
                      "INNER JOIN membro m ON m.agregado_id = a.id " +
-                     "WHERE m.utilizador_id = ? AND a.ativo = TRUE ORDER BY a.nome";
+                     "INNER JOIN estado_participacao ep ON ep.id = m.estado_participacao_id " +
+                     "WHERE m.utilizador_id = ? AND a.ativo = TRUE " +
+                     "AND LOWER(ep.designacao) = LOWER(?) AND m.data_saida IS NULL " +
+                     "ORDER BY a.nome";
         List<Agregado> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, utilizadorId);
+            ps.setString(2, EstadoParticipacao.DESIGNACAO_ATIVA);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) lista.add(mapear(rs));
             }
