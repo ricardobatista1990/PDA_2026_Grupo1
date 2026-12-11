@@ -31,8 +31,9 @@ import javax.crypto.spec.PBEKeySpec;
  * Nesta fase opera em memória, sem persistência JDBC/MySQL.
  * <p>
  * As contas registadas geridas por este serviço protegem os dados de perfil (nome, e-mail e NIF),
- * o estado de autenticação, as credenciais, a reativação e o bloqueio contra alterações diretas
- * não autorizadas.
+ * o estado de autenticação, as credenciais, a desativação e a reativação direta, o bloqueio e o
+ * tipo de utilizador (exposto através de uma representação imutável em {@code getTipoUtilizador()})
+ * contra alterações diretas não autorizadas.
  */
 public final class AuthService {
 
@@ -61,6 +62,10 @@ public final class AuthService {
             "O último login de uma conta registada é gerido exclusivamente pelo serviço de autenticação.";
     private static final String MENSAGEM_REATIVACAO_NAO_AUTORIZADA =
             "A reativação de uma conta registada só é permitida em fluxos autorizados.";
+    private static final String MENSAGEM_DESATIVACAO_NAO_AUTORIZADA =
+            "A desativação de uma conta registada só é permitida em fluxos autorizados.";
+    private static final String MENSAGEM_TIPO_UTILIZADOR_IMUTAVEL =
+            "O tipo de utilizador de uma conta registada não pode ser alterado diretamente.";
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -178,7 +183,9 @@ public final class AuthService {
      * O {@link Utilizador} devolvido preserva a unicidade de e-mail e mantém o índice do serviço
      * sincronizado quando a alteração é confirmada em {@code editarPerfil}.
      * Os dados de perfil ({@code setNome}, {@code setEmail} e {@code setNif}), o estado de
-     * autenticação, as credenciais, a reativação e o bloqueio da conta registada ficam protegidos
+     * autenticação, as credenciais, a desativação e a reativação direta ({@code desativar},
+     * {@code ativar} e {@code setAtivo}), o bloqueio e o tipo de utilizador (exposto em
+     * {@code getTipoUtilizador()} como representação imutável) da conta registada ficam protegidos
      * contra alterações diretas não autorizadas.
      *
      * @param nome         nome do utilizador (obrigatório)
@@ -263,8 +270,9 @@ public final class AuthService {
         limparSessaoInvalidaSeNecessario(agora);
 
         UtilizadorRegistado registado = procurarInstanciaRegistada(utilizador);
+        TipoUtilizador tipoUtilizador = registado != null ? registado.obterTipoUtilizadorInterno() : null;
         if (registado == null || !registado.isAtivo()
-                || registado.getTipoUtilizador() == null || !registado.getTipoUtilizador().isAtivo()
+                || tipoUtilizador == null || !tipoUtilizador.isAtivo()
                 || avaliarBloqueio(registado, agora) != EstadoBloqueio.NAO_BLOQUEADO) {
             throw new SecurityException("Conta indisponível para edição.");
         }
@@ -396,8 +404,10 @@ public final class AuthService {
      * temporariamente a conta ao atingir {@code maxTentativasFalhadas}.
      * Apenas bloqueios temporários originados por excesso de tentativas falhadas expiram
      * automaticamente após {@code duracaoBloqueio}; qualquer outro bloqueio permanece ativo
-     * até ser levantado por fluxo autorizado. O estado de autenticação e bloqueio das contas
-     * registadas está protegido contra alterações diretas não autorizadas.
+     * até ser levantado por fluxo autorizado. O estado de autenticação, o bloqueio, a desativação
+     * e a reativação direta das contas registadas estão protegidos contra alterações diretas não
+     * autorizadas, e {@code getTipoUtilizador()} devolve uma representação imutável mantendo
+     * internamente a referência de catálogo controlada pelo serviço.
      *
      * @param email        e-mail da conta registada (obrigatório)
      * @param palavraPasse palavra-passe em texto simples (obrigatória)
@@ -429,7 +439,8 @@ public final class AuthService {
         if (!utilizador.isAtivo()) {
             throw new IllegalStateException("A conta de utilizador encontra-se inativa.");
         }
-        if (utilizador.getTipoUtilizador() == null || !utilizador.getTipoUtilizador().isAtivo()) {
+        TipoUtilizador tipoUtilizador = utilizador.obterTipoUtilizadorInterno();
+        if (tipoUtilizador == null || !tipoUtilizador.isAtivo()) {
             throw new IllegalStateException("O tipo de utilizador associado à conta encontra-se inativo.");
         }
 
@@ -553,10 +564,13 @@ public final class AuthService {
             return;
         }
         Utilizador utilizador = sessaoAtual.getUtilizador();
+        TipoUtilizador tipoUtilizador = (utilizador instanceof UtilizadorRegistado registado)
+                ? registado.obterTipoUtilizadorInterno()
+                : utilizador.getTipoUtilizador();
         boolean valida = utilizador.isAtivo()
                 && !utilizador.isBloqueado()
-                && utilizador.getTipoUtilizador() != null
-                && utilizador.getTipoUtilizador().isAtivo();
+                && tipoUtilizador != null
+                && tipoUtilizador.isAtivo();
         if (!valida) {
             sessaoAtual.terminar(agora);
             sessaoAtual = null;
@@ -681,12 +695,92 @@ public final class AuthService {
     }
 
     /**
+     * Representação imutável de um {@link TipoUtilizador} associado a uma conta registada.
+     * <p>
+     * Preserva {@code equals}, {@code hashCode} e {@code toString} herdados de {@link TipoUtilizador}
+     * e bloqueia todos os mutadores após a cópia do estado atual do catálogo controlado pelo serviço.
+     */
+    private static final class TipoUtilizadorProtegido extends TipoUtilizador {
+
+        private boolean imutavel;
+
+        private TipoUtilizadorProtegido(TipoUtilizador origem) {
+            super();
+            if (origem.getId() != null) {
+                super.setId(origem.getId());
+            }
+            if (origem.getDesignacao() != null) {
+                super.setDesignacao(origem.getDesignacao());
+            }
+            if (origem.getDescricao() != null) {
+                super.setDescricao(origem.getDescricao());
+            }
+            super.setAtivo(origem.isAtivo());
+            this.imutavel = true;
+        }
+
+        private static TipoUtilizadorProtegido de(TipoUtilizador origem) {
+            return origem == null ? null : new TipoUtilizadorProtegido(origem);
+        }
+
+        @Override
+        public void setId(Long id) {
+            if (imutavel) {
+                throw new UnsupportedOperationException(MENSAGEM_TIPO_UTILIZADOR_IMUTAVEL);
+            }
+            super.setId(id);
+        }
+
+        @Override
+        public void setDesignacao(String designacao) {
+            if (imutavel) {
+                throw new UnsupportedOperationException(MENSAGEM_TIPO_UTILIZADOR_IMUTAVEL);
+            }
+            super.setDesignacao(designacao);
+        }
+
+        @Override
+        public void setDescricao(String descricao) {
+            if (imutavel) {
+                throw new UnsupportedOperationException(MENSAGEM_TIPO_UTILIZADOR_IMUTAVEL);
+            }
+            super.setDescricao(descricao);
+        }
+
+        @Override
+        public void setAtivo(boolean ativo) {
+            if (imutavel) {
+                throw new UnsupportedOperationException(MENSAGEM_TIPO_UTILIZADOR_IMUTAVEL);
+            }
+            super.setAtivo(ativo);
+        }
+
+        @Override
+        public void ativar() {
+            if (imutavel) {
+                throw new UnsupportedOperationException(MENSAGEM_TIPO_UTILIZADOR_IMUTAVEL);
+            }
+            super.ativar();
+        }
+
+        @Override
+        public void desativar() {
+            if (imutavel) {
+                throw new UnsupportedOperationException(MENSAGEM_TIPO_UTILIZADOR_IMUTAVEL);
+            }
+            super.desativar();
+        }
+    }
+
+    /**
      * Subclasse interna de {@link Utilizador} que garante, no momento da alteração de e-mail
      * através de fluxos autorizados, a validação de unicidade e a atualização imediata do índice
      * em memória do {@link AuthService}, distinguindo bloqueios temporários por tentativas falhadas
-     * de bloqueios externos e protegendo os dados de perfil ({@code setNome}, {@code setEmail} e
-     * {@code setNif}), o estado de autenticação, as credenciais, a reativação e o desbloqueio
-     * contra alterações diretas não autorizadas.
+     * de bloqueios externos, expondo {@code getTipoUtilizador()} como representação imutável
+     * (mantendo internamente a referência de catálogo controlada) e protegendo os dados de perfil
+     * ({@code setNome}, {@code setEmail} e {@code setNif}), o estado de autenticação, as
+     * credenciais, a desativação e a reativação direta e o desbloqueio contra alterações diretas
+     * não autorizadas.
      */
     private final class UtilizadorRegistado extends Utilizador {
 
@@ -787,6 +881,19 @@ public final class AuthService {
 
         private boolean isBloqueioTemporarioPorTentativas() {
             return bloqueioTemporarioPorTentativas;
+        }
+
+        private TipoUtilizador obterTipoUtilizadorInterno() {
+            return super.getTipoUtilizador();
+        }
+
+        @Override
+        public TipoUtilizador getTipoUtilizador() {
+            TipoUtilizador tipoAtual = super.getTipoUtilizador();
+            if (!registado || alteracaoInternaEstado) {
+                return tipoAtual;
+            }
+            return TipoUtilizadorProtegido.de(tipoAtual);
         }
 
         @Override
@@ -965,10 +1072,8 @@ public final class AuthService {
                 super.setAtivo(ativo);
                 return;
             }
-            if (ativo) {
-                throw new IllegalStateException(MENSAGEM_REATIVACAO_NAO_AUTORIZADA);
-            }
-            super.setAtivo(false);
+            throw new IllegalStateException(
+                    ativo ? MENSAGEM_REATIVACAO_NAO_AUTORIZADA : MENSAGEM_DESATIVACAO_NAO_AUTORIZADA);
         }
 
         @Override
@@ -978,6 +1083,15 @@ public final class AuthService {
                 return;
             }
             throw new IllegalStateException(MENSAGEM_REATIVACAO_NAO_AUTORIZADA);
+        }
+
+        @Override
+        public void desativar() {
+            if (!registado || alteracaoInternaEstado) {
+                super.desativar();
+                return;
+            }
+            throw new IllegalStateException(MENSAGEM_DESATIVACAO_NAO_AUTORIZADA);
         }
     }
 
