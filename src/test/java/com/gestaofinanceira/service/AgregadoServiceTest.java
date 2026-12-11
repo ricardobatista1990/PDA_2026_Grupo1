@@ -337,16 +337,14 @@ class AgregadoServiceTest {
                     null, "pbkdf2_sha256$100000$c2FsdA==$aGFzaA==", DATA_BASE, null, 0, false, null, true);
             Utilizador admin = criarAdministrador(888L, "Admin", "admin@exemplo.pt");
 
-            // Solicitantes ativos sem participação ativa -> procurarPorId devolve Optional.empty() (sem enumeração de IDs)
-            List<Utilizador> semAcessoAtivos = List.of(
+            // Solicitantes confiáveis e ativos sem participação ativa -> procurarPorId devolve Optional.empty() (sem enumeração de IDs)
+            List<Utilizador> semAcessoConfiaveis = List.of(
                     regOutro.getUtilizador(),
-                    externo,
-                    admin,
                     regPendente.getUtilizador(),
                     regSaiu.getUtilizador(),
                     regRemovido.getUtilizador()
             );
-            for (Utilizador solicitante : semAcessoAtivos) {
+            for (Utilizador solicitante : semAcessoConfiaveis) {
                 assertTrue(agregadoService.procurarPorId(50L, solicitante).isEmpty(),
                         "procurarPorId deve devolver vazio para " + solicitante.getEmail());
                 assertThrows(IllegalStateException.class,
@@ -358,6 +356,31 @@ class AgregadoServiceTest {
                 assertThrows(IllegalStateException.class,
                         () -> agregadoService.listarMembrosAtivos(agregado, solicitante),
                         "listarMembrosAtivos deve rejeitar " + solicitante.getEmail());
+            }
+
+            // Identidades externas / não registadas neste serviço -> IllegalStateException em todas as consultas
+            for (Utilizador naoConfiavel : List.of(externo, admin)) {
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.procurarPorId(50L, naoConfiavel),
+                        "procurarPorId deve rejeitar identidade não confiável " + naoConfiavel.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.obterGestorAtivo(agregado, naoConfiavel),
+                        "obterGestorAtivo deve rejeitar identidade não confiável " + naoConfiavel.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.consultarAgregado(agregado, naoConfiavel),
+                        "consultarAgregado deve rejeitar identidade não confiável " + naoConfiavel.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarMembrosAtivos(agregado, naoConfiavel),
+                        "listarMembrosAtivos deve rejeitar identidade não confiável " + naoConfiavel.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarAgregadosDoUtilizador(naoConfiavel),
+                        "listarAgregadosDoUtilizador deve rejeitar identidade não confiável " + naoConfiavel.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarAgregadosGeridosPor(naoConfiavel),
+                        "listarAgregadosGeridosPor deve rejeitar identidade não confiável " + naoConfiavel.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.consultarAgregadoIndividual(naoConfiavel),
+                        "consultarAgregadoIndividual deve rejeitar identidade não confiável " + naoConfiavel.getEmail());
             }
 
             // Contas inativa e bloqueada (mesmo tendo participação ativa) -> IllegalStateException em tudo
@@ -417,6 +440,274 @@ class AgregadoServiceTest {
             for (Field campo : AgregadoService.class.getDeclaredFields()) {
                 assertFalse(Modifier.isStatic(campo.getModifiers()),
                         "AgregadoService não deve manter estado static: " + campo.getName());
+            }
+        }
+
+        @Test
+        @DisplayName("Bypass por ID fabricado (gestor, membro adulto e criança) rejeitado em todas as consultas, criarAgregado e registarMembro")
+        void utilizadorFabricadoComIdDeMembroRejeitadoEmTodasAsOperacoes() {
+            ResultadoRegisto regGestor = authService.registarConta("Ana Gestora", "ana@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regMembro = authService.registarConta("Bruno Membro", "bruno@exemplo.pt", "SenhaForte2!");
+            Utilizador gestor = regGestor.getUtilizador();
+            Utilizador membroAdulto = regMembro.getUtilizador();
+            gestor.setId(1L);
+            membroAdulto.setId(2L);
+
+            ResultadoCriacaoAgregado criacaoPrincipal = agregadoService.criarAgregado(gestor, "Casa Principal");
+            Agregado agregado = agregadoService.atribuirIdAgregado(criacaoPrincipal.getAgregado(), 60L);
+            ResultadoCriacaoAgregado criacaoSecundaria = agregadoService.criarAgregado(gestor, "Casa Férias");
+            Agregado agregadoSecundario = agregadoService.atribuirIdAgregado(criacaoSecundaria.getAgregado(), 61L);
+
+            agregadoService.registarMembro(new Membro(null, membroAdulto, agregado,
+                    papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+            Utilizador crianca = criarCrianca(3L, "Inês Criança", "ines@exemplo.pt");
+            agregadoService.registarMembro(new Membro(null, crianca, agregado,
+                    papelCrianca, estadoAtivo, null, null, null, DATA_BASE, null));
+
+            // Reprodução exata do bypass: objetos Utilizador novos e ativos com o mesmo ID e dados diferentes
+            Utilizador gestorFabricado = new Utilizador(
+                    1L, tipoAdulto, "Impostor Gestor", "impostor.gestor@exemplo.pt",
+                    null, "pbkdf2_sha256$100000$c2FsdA==$aGFzaA==", DATA_BASE, null, 0, false, null, true);
+            Utilizador membroAdultoFabricado = new Utilizador(
+                    2L, tipoAdulto, "Impostor Membro", "impostor.membro@exemplo.pt",
+                    null, "pbkdf2_sha256$100000$c2FsdA==$aGFzaA==", DATA_BASE, null, 0, false, null, true);
+            Utilizador criancaFabricada = criarCrianca(3L, "Impostor Criança", "impostor.crianca@exemplo.pt");
+            Utilizador adultoComIdCrianca = new Utilizador(
+                    3L, tipoAdulto, "Impostor Adulto Criança", "impostor.adulto.crianca@exemplo.pt",
+                    null, "pbkdf2_sha256$100000$c2FsdA==$aGFzaA==", DATA_BASE, null, 0, false, null, true);
+
+            List<Utilizador> fabricados = List.of(
+                    gestorFabricado,
+                    membroAdultoFabricado,
+                    criancaFabricada,
+                    adultoComIdCrianca
+            );
+            for (Utilizador fabricado : fabricados) {
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.consultarAgregado(agregado, fabricado),
+                        "consultarAgregado deve rejeitar " + fabricado.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarMembrosAtivos(agregado, fabricado),
+                        "listarMembrosAtivos deve rejeitar " + fabricado.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.obterGestorAtivo(agregado, fabricado),
+                        "obterGestorAtivo deve rejeitar " + fabricado.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.procurarPorId(60L, fabricado),
+                        "procurarPorId deve rejeitar " + fabricado.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarAgregadosDoUtilizador(fabricado),
+                        "listarAgregadosDoUtilizador deve rejeitar " + fabricado.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarAgregadosGeridosPor(fabricado),
+                        "listarAgregadosGeridosPor deve rejeitar " + fabricado.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.consultarAgregadoIndividual(fabricado),
+                        "consultarAgregadoIndividual deve rejeitar " + fabricado.getEmail());
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.criarAgregado(fabricado, "Agregado Indevido"),
+                        "criarAgregado deve rejeitar " + fabricado.getEmail());
+            }
+
+            // registarMembro rejeita falsificação de identidade por ID (mesmo num agregado onde o real ainda não participa)
+            assertThrows(IllegalStateException.class, () -> agregadoService.registarMembro(
+                    new Membro(null, gestorFabricado, agregadoSecundario, papelMembro, estadoAtivo,
+                            null, null, null, DATA_BASE, null)));
+            assertThrows(IllegalStateException.class, () -> agregadoService.registarMembro(
+                    new Membro(null, membroAdultoFabricado, agregadoSecundario, papelMembro, estadoAtivo,
+                            null, null, null, DATA_BASE, null)));
+            assertThrows(IllegalStateException.class, () -> agregadoService.registarMembro(
+                    new Membro(null, criancaFabricada, agregadoSecundario, papelCrianca, estadoAtivo,
+                            null, null, null, DATA_BASE, null)));
+            assertThrows(IllegalStateException.class, () -> agregadoService.registarMembro(
+                    new Membro(null, adultoComIdCrianca, agregadoSecundario, papelMembro, estadoAtivo,
+                            null, null, null, DATA_BASE, null)));
+
+            // Confirma que as instâncias canónicas continuam a consultar normalmente
+            assertEquals(3, agregadoService.consultarAgregado(agregado, gestor).getMembrosAtivos().size());
+            assertEquals(3, agregadoService.consultarAgregado(agregado, membroAdulto).getMembrosAtivos().size());
+            assertEquals(3, agregadoService.consultarAgregado(agregado, crianca).getMembrosAtivos().size());
+        }
+
+        @Test
+        @DisplayName("Cópia emitida por outro AgregadoService ou via new DetalheAgregado/ResultadoCriacaoAgregado é rejeitada")
+        void copiaDeOutroServicoOuDtoPublicoRejeitada() {
+            ResultadoRegisto regGestor = authService.registarConta("Carla", "carla@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regMembro = authService.registarConta("Diogo", "diogo@exemplo.pt", "SenhaForte2!");
+            Utilizador gestor = regGestor.getUtilizador();
+            Utilizador membro = regMembro.getUtilizador();
+
+            AgregadoService outroServico = new AgregadoService(authService, papelGestor, estadoAtivo, relogio);
+
+            ResultadoCriacaoAgregado criacao = agregadoService.criarAgregado(gestor, "Casa Carla");
+            Agregado agregado = agregadoService.atribuirIdAgregado(criacao.getAgregado(), 70L);
+            ResultadoCriacaoAgregado criacaoSecundaria = agregadoService.criarAgregado(gestor, "Casa Secundária");
+            Agregado agregadoSecundario = agregadoService.atribuirIdAgregado(criacaoSecundaria.getAgregado(), 71L);
+            agregadoService.registarMembro(new Membro(null, membro, agregado,
+                    papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+
+            // 1) Cópias sem ID (id == null) obtidas de outro AgregadoService e de DTOs públicos
+            Utilizador copiaGestorOutroServicoSemId = outroServico
+                    .criarAgregado(gestor, "Outro Serviço").getMembroGestor().getUtilizador();
+            Utilizador copiaMembroOutroServicoSemId = outroServico
+                    .consultarAgregado(regMembro.getAgregado(), membro).getGestorAtivo().getUtilizador();
+            Utilizador copiaDetalhePublicoSemId = new DetalheAgregado(
+                    agregado, regGestor.getMembro(), List.of(regGestor.getMembro()), false)
+                    .getGestorAtivo().getUtilizador();
+            Utilizador copiaResultadoPublicoSemId = new ResultadoCriacaoAgregado(
+                    agregado, regGestor.getMembro(), false)
+                    .getMembroGestor().getUtilizador();
+
+            // 2) Cópias com ID (id != null) obtidas de outro AgregadoService e de DTOs públicos
+            gestor.setId(11L);
+            membro.setId(12L);
+            Utilizador copiaGestorOutroServicoComId = outroServico
+                    .consultarAgregado(regGestor.getAgregado(), gestor).getGestorAtivo().getUtilizador();
+            Utilizador copiaMembroOutroServicoComId = outroServico
+                    .consultarAgregado(regMembro.getAgregado(), membro).getGestorAtivo().getUtilizador();
+            Utilizador copiaDetalhePublicoComId = new DetalheAgregado(
+                    agregado, regGestor.getMembro(), List.of(regGestor.getMembro()), false)
+                    .getGestorAtivo().getUtilizador();
+
+            List<Utilizador> copiasNaoConfiaveis = List.of(
+                    copiaGestorOutroServicoSemId,
+                    copiaMembroOutroServicoSemId,
+                    copiaDetalhePublicoSemId,
+                    copiaResultadoPublicoSemId,
+                    copiaGestorOutroServicoComId,
+                    copiaMembroOutroServicoComId,
+                    copiaDetalhePublicoComId
+            );
+
+            for (Utilizador copia : copiasNaoConfiaveis) {
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.consultarAgregado(agregado, copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarMembrosAtivos(agregado, copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.obterGestorAtivo(agregado, copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.procurarPorId(70L, copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarAgregadosDoUtilizador(copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarAgregadosGeridosPor(copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.consultarAgregadoIndividual(copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.criarAgregado(copia, "Tentativa Indevida"));
+                assertThrows(IllegalStateException.class, () -> agregadoService.registarMembro(
+                        new Membro(null, copia, agregadoSecundario, papelMembro, estadoAtivo,
+                                null, null, null, DATA_BASE, null)));
+            }
+        }
+
+        @Test
+        @DisplayName("Origens confiáveis (canónico AuthService, Criança registada e cópias emitidas por este serviço com e sem ID) são aceites e respeitam desativação/bloqueio")
+        void origensConfiaveisAceitesERespeitamDesativacaoEBloqueio() {
+            ResultadoRegisto regGestor = authService.registarConta("Eva", "eva@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regMembro = authService.registarConta("Filipe", "filipe@exemplo.pt", "SenhaForte2!");
+            Utilizador gestor = regGestor.getUtilizador();
+            Utilizador membro = regMembro.getUtilizador();
+            assertNull(gestor.getId());
+            assertNull(membro.getId());
+
+            ResultadoCriacaoAgregado criacao = agregadoService.criarAgregado(gestor, "Casa Eva");
+            Agregado ag = agregadoService.atribuirIdAgregado(criacao.getAgregado(), 80L);
+
+            Membro membroAdultoCopiaSemId = agregadoService.registarMembro(new Membro(
+                    null, membro, ag, papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+            Utilizador criancaSemId = criarCrianca(null, "Gabi", "gabi@exemplo.pt");
+            Membro criancaCopiaSemId = agregadoService.registarMembro(new Membro(
+                    null, criancaSemId, ag, papelCrianca, estadoAtivo, null, null, null, DATA_BASE, null));
+            Utilizador criancaComId = criarCrianca(801L, "Hugo", "hugo@exemplo.pt");
+            Membro criancaCopiaComId = agregadoService.registarMembro(new Membro(
+                    null, criancaComId, ag, papelCrianca, estadoAtivo, null, null, null, DATA_BASE, null));
+
+            Utilizador copiaGestorSemId = criacao.getMembroGestor().getUtilizador();
+            Utilizador copiaMembroSemId = membroAdultoCopiaSemId.getUtilizador();
+            Utilizador copiaCriancaSemId = criancaCopiaSemId.getUtilizador();
+            Utilizador copiaCriancaComId = criancaCopiaComId.getUtilizador();
+
+            // 1) Todas as origens confiáveis (canónicas e cópias emitidas por este serviço, com id == null) funcionam
+            for (Utilizador confiavel : List.of(gestor, copiaGestorSemId, membro, copiaMembroSemId,
+                    criancaSemId, copiaCriancaSemId, criancaComId, copiaCriancaComId)) {
+                assertEquals(4, agregadoService.consultarAgregado(ag, confiavel).getMembrosAtivos().size());
+                assertEquals(4, agregadoService.listarMembrosAtivos(ag, confiavel).size());
+                assertEquals("Eva", agregadoService.obterGestorAtivo(ag, confiavel).getUtilizador().getNome());
+                assertTrue(agregadoService.procurarPorId(80L, confiavel).isPresent());
+                assertFalse(agregadoService.listarAgregadosDoUtilizador(confiavel).isEmpty());
+                assertNotNull(agregadoService.listarAgregadosGeridosPor(confiavel));
+            }
+            assertTrue(agregadoService.consultarAgregadoIndividual(gestor).isPresent());
+            assertTrue(agregadoService.consultarAgregadoIndividual(copiaGestorSemId).isPresent());
+            assertTrue(agregadoService.consultarAgregadoIndividual(copiaMembroSemId).isPresent());
+            assertTrue(agregadoService.consultarAgregadoIndividual(criancaSemId).isEmpty());
+            assertTrue(agregadoService.consultarAgregadoIndividual(copiaCriancaSemId).isEmpty());
+
+            // Cópia destacada do gestor (id == null) emitida por este serviço pode criar novo agregado
+            ResultadoCriacaoAgregado criadoComCopiaSemId = agregadoService.criarAgregado(copiaGestorSemId, "Casa Copiada Sem ID");
+            assertEquals("Casa Copiada Sem ID", criadoComCopiaSemId.getAgregado().getNome());
+
+            // 2) Atribuir IDs aos canónicos e obter novas cópias com id != null
+            gestor.setId(800L);
+            membro.setId(802L);
+            Utilizador copiaGestorComId = agregadoService.obterGestorAtivo(ag, gestor).getUtilizador();
+            assertEquals(800L, copiaGestorComId.getId());
+            Utilizador copiaMembroComId = agregadoService.listarMembrosAtivos(ag, gestor).stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "filipe@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals(802L, copiaMembroComId.getId());
+
+            assertEquals(4, agregadoService.consultarAgregado(ag, copiaGestorComId).getMembrosAtivos().size());
+            assertEquals(4, agregadoService.consultarAgregado(ag, copiaMembroComId).getMembrosAtivos().size());
+            assertTrue(agregadoService.procurarPorId(80L, copiaGestorComId).isPresent());
+            assertTrue(agregadoService.procurarPorId(80L, copiaMembroComId).isPresent());
+            assertTrue(agregadoService.consultarAgregadoIndividual(copiaGestorComId).isPresent());
+            assertEquals("Casa Copiada Com ID",
+                    agregadoService.criarAgregado(copiaGestorComId, "Casa Copiada Com ID").getAgregado().getNome());
+
+            // 3) Desativar e bloquear conta canónica adulta -> canónico e cópias (com e sem ID) são rejeitados
+            gestor.desativar();
+            for (Utilizador refGestor : List.of(gestor, copiaGestorSemId, copiaGestorComId)) {
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refGestor));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarMembrosAtivos(ag, refGestor));
+                assertThrows(IllegalStateException.class, () -> agregadoService.obterGestorAtivo(ag, refGestor));
+                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(80L, refGestor));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosDoUtilizador(refGestor));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosGeridosPor(refGestor));
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregadoIndividual(refGestor));
+                assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(refGestor, "Bloqueado"));
+            }
+
+            gestor.ativar();
+            gestor.bloquear(DATA_BASE);
+            for (Utilizador refGestor : List.of(gestor, copiaGestorSemId, copiaGestorComId)) {
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refGestor));
+                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(80L, refGestor));
+                assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(refGestor, "Bloqueado"));
+            }
+
+            // Reativar gestor para testar ciclo de desativação/bloqueio da criança canónica e sua cópia
+            gestor.desbloquear();
+            criancaSemId.desativar();
+            for (Utilizador refCrianca : List.of(criancaSemId, copiaCriancaSemId)) {
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refCrianca));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarMembrosAtivos(ag, refCrianca));
+                assertThrows(IllegalStateException.class, () -> agregadoService.obterGestorAtivo(ag, refCrianca));
+                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(80L, refCrianca));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosDoUtilizador(refCrianca));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosGeridosPor(refCrianca));
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregadoIndividual(refCrianca));
+            }
+
+            criancaSemId.ativar();
+            criancaSemId.bloquear(DATA_BASE);
+            for (Utilizador refCrianca : List.of(criancaSemId, copiaCriancaSemId)) {
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refCrianca));
+                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(80L, refCrianca));
             }
         }
     }

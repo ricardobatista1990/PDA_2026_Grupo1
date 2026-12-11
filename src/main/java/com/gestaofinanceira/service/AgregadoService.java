@@ -35,6 +35,9 @@ import java.util.Set;
  *       instância com {@link AuthService} sem criar cópias divergentes;</li>
  *   <li>a validação explícita de que o gestor que cria um agregado tem conta registada no {@link AuthService}
  *       associado e possui o respetivo agregado individual ativo (RN-18);</li>
+ *   <li>a exigência de identidade confiável (instância canónica registada em {@link AuthService} ou em membros
+ *       geridos, ou cópia destacada emitida por esta instância de serviço), rejeitando objetos {@link Utilizador}
+ *       externos ou fabricados que apenas copiem o identificador;</li>
  *   <li>a sincronização automática e incremental com {@link AuthService}, sem estado {@code static} global,
  *       sem alterar a tabela {@code agregado} e sem criar vias paralelas que dupliquem o agregado individual;</li>
  *   <li>o respeito pela eliminação lógica ({@code ativo}) e filtragem apenas de participações ativas.</li>
@@ -117,19 +120,37 @@ public final class AgregadoService {
      * (alinhado com a tabela {@code agregado} no SQL), desde que a sua conta esteja efetivamente
      * registada no {@link AuthService} associado e possua o respetivo agregado individual ativo (RN-18).
      *
-     * @param gestor utilizador adulto, ativo, não bloqueado, registado no {@link AuthService} e com agregado individual ativo
+     * @param gestor utilizador adulto com identidade confiável (instância canónica do {@link AuthService}
+     *               ou cópia emitida por este serviço), ativo, não bloqueado e com agregado individual ativo
      * @param nome   nome do agregado (obrigatório, 1 a 100 caracteres)
      * @return resultado contendo o agregado e o membro gestor criados atomicamente
      * @throws IllegalArgumentException se o gestor for nulo, não for {@code Adulto} ou o nome for inválido
-     * @throws IllegalStateException    se o gestor não estiver registado no {@link AuthService}, não tiver agregado individual ativo,
-     *                                  estiver inativo/bloqueado ou o catálogo estiver inválido
+     * @throws IllegalStateException    se o gestor não tiver origem confiável registada no {@link AuthService},
+     *                                  reutilizar o {@code id} de uma identidade já registada, não tiver agregado
+     *                                  individual ativo, estiver inativo/bloqueado ou o catálogo estiver inválido
      */
     public ResultadoCriacaoAgregado criarAgregado(Utilizador gestor, String nome) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
-        Utilizador gestorParaValidar = (gestor != null && copiasUtilizadorParaCanonico.containsKey(gestor))
-                ? procurarUtilizadorCanonico(gestor)
-                : gestor;
+        if (gestor == null) {
+            throw new IllegalArgumentException("O utilizador gestor é obrigatório.");
+        }
+        Utilizador gestorParaValidar;
+        if (copiasUtilizadorParaCanonico.containsKey(gestor)) {
+            gestorParaValidar = procurarUtilizadorConfiavel(gestor);
+            if (gestorParaValidar == null) {
+                throw new IllegalStateException(
+                        "O gestor indicado não corresponde a uma identidade confiável registada neste serviço.");
+            }
+        } else {
+            Utilizador confiavel = procurarUtilizadorConfiavel(gestor);
+            if (confiavel == null && existeColisaoIdComUtilizadorCanonico(gestor.getId())) {
+                throw new IllegalStateException(
+                        "O utilizador indicado reutiliza o identificador " + gestor.getId()
+                                + " de uma identidade já registada neste serviço.");
+            }
+            gestorParaValidar = (confiavel != null) ? confiavel : gestor;
+        }
         validarGestorAdulto(gestorParaValidar);
         Utilizador gestorRegistado = exigirContaRegistadaComAgregadoIndividualAtivo(gestorParaValidar);
 
@@ -229,21 +250,23 @@ public final class AgregadoService {
      * os registos de conta provenientes do {@link AuthService} associado.
      * Respeita a eliminação lógica: devolve vazio caso o agregado individual esteja inativo ou não exista.
      *
-     * @param utilizador utilizador ativo e não bloqueado
+     * @param utilizador utilizador com identidade confiável (instância canónica registada ou cópia emitida por este serviço),
+     *                   ativo e não bloqueado
      * @return {@link Optional} com o agregado individual ativo, ou vazio se não existir ou estiver inativo
-     * @throws IllegalArgumentException se o utilizador ou o seu tipo forem nulos
-     * @throws IllegalStateException    se a conta/tipo estiverem inativos/bloqueados ou se as invariantes do agregado estiverem corrompidas
+     * @throws IllegalArgumentException se o utilizador for nulo ou se o tipo da conta canónica for nulo/inválido
+     * @throws IllegalStateException    se o utilizador não tiver origem confiável registada neste serviço, se a conta/tipo
+     *                                  estiverem inativos/bloqueados ou se as invariantes do agregado estiverem corrompidas
      */
     public Optional<Agregado> consultarAgregadoIndividual(Utilizador utilizador) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
-        Utilizador titularEfetivo = validarUtilizadorAtivoComCanonico(utilizador);
+        Utilizador titularEfetivo = validarSolicitanteConfiavel(utilizador);
         RegistoIndividual registo = procurarRegistoIndividualPorUtilizador(titularEfetivo);
         if (registo == null || !registo.agregado.isAtivo()) {
             return Optional.empty();
         }
         Membro gestorAtivo = validarEObterGestorAtivo(registo.agregado);
-        if (!mesmoUtilizador(gestorAtivo.getUtilizador(), titularEfetivo)) {
+        if (gestorAtivo.getUtilizador() != titularEfetivo) {
             throw new IllegalStateException(
                     "Invariante violada: o gestor ativo do agregado individual não corresponde ao titular.");
         }
@@ -281,10 +304,13 @@ public final class AgregadoService {
      * encapsulada numa nova instância interna gerida e desacoplada (com cópia defensiva dos respetivos
      * objetos mutáveis), devolvendo uma cópia profunda destacada para não expor referências internas mutáveis.
      *
-     * @param membro participação a registar
+     * @param membro participação a registar (para {@code Adulto}, exige identidade confiável ligada ao {@link AuthService};
+     *               para {@code Crianca}, aceita instância canónica já registada, cópia emitida por este serviço ou nova
+     *               criança sem colisão de identificador)
      * @return cópia profunda defensiva da participação registada
      * @throws IllegalArgumentException se o membro, utilizador, agregado, papel, estado ou data de entrada forem nulos ou incompatíveis
      * @throws IllegalStateException    se o agregado não existir/estiver inativo, for individual, já tiver gestor ativo,
+     *                                  se o utilizador não tiver origem confiável ou colidir no {@code id} com outra identidade registada,
      *                                  se o identificador ou o convite já estiverem associados a outra participação,
      *                                  ou se a participação/utilizador já estiverem ativos no mesmo agregado
      */
@@ -327,25 +353,34 @@ public final class AgregadoService {
         // Garante que o agregado não se encontra previamente corrompido
         validarEObterGestorAtivo(agregadoRegistado);
 
-        Utilizador utilizadorCanonico = procurarUtilizadorCanonico(utilizador);
         boolean utilizadorECopia = copiasUtilizadorParaCanonico.containsKey(utilizador);
-        Utilizador utilizadorEfetivo = (utilizadorCanonico != null) ? utilizadorCanonico : utilizador;
+        Utilizador utilizadorConfiavel = procurarUtilizadorConfiavel(utilizador);
+        if (utilizadorECopia && utilizadorConfiavel == null) {
+            throw new IllegalStateException(
+                    "O utilizador indicado não corresponde a uma identidade confiável registada neste serviço.");
+        }
 
-        if (utilizadorECopia) {
+        Utilizador utilizadorEfetivo;
+        if (utilizadorConfiavel != null) {
+            utilizadorEfetivo = utilizadorConfiavel;
             if (utilizadorEfetivo.getTipoUtilizador() == null) {
                 throw new IllegalStateException(
                         "O utilizador canónico associado não possui tipo de utilizador válido.");
             }
             validarCompatibilidadeTipoEPapel(utilizadorEfetivo, membro.getPapelAgregado());
         } else {
-            validarCompatibilidadeTipoEPapel(utilizador, membro.getPapelAgregado());
-            if (utilizadorEfetivo != utilizador) {
-                if (utilizadorEfetivo.getTipoUtilizador() == null) {
-                    throw new IllegalStateException(
-                            "O utilizador canónico associado não possui tipo de utilizador válido.");
-                }
-                validarCompatibilidadeTipoEPapel(utilizadorEfetivo, membro.getPapelAgregado());
+            if (existeColisaoIdComUtilizadorCanonico(utilizador.getId())) {
+                throw new IllegalStateException(
+                        "O utilizador indicado reutiliza o identificador " + utilizador.getId()
+                                + " de uma identidade já registada neste serviço.");
             }
+            validarCompatibilidadeTipoEPapel(utilizador, membro.getPapelAgregado());
+            if (!TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(
+                    utilizador.getTipoUtilizador().getDesignacao())) {
+                throw new IllegalStateException(
+                        "O utilizador adulto indicado não corresponde a uma conta confiável registada no AuthService associado.");
+            }
+            utilizadorEfetivo = utilizador;
         }
 
         if (membro.getId() != null) {
@@ -378,14 +413,7 @@ public final class AgregadoService {
         }
 
         if (membro.isAtivo()) {
-            if (utilizadorECopia) {
-                validarUtilizadorAtivo(utilizadorEfetivo);
-            } else {
-                validarUtilizadorAtivo(utilizador);
-                if (utilizadorCanonico != null && utilizadorCanonico != utilizador) {
-                    validarUtilizadorAtivo(utilizadorCanonico);
-                }
-            }
+            validarUtilizadorAtivo(utilizadorEfetivo);
             if (isPapelGestor(membro.getPapelAgregado())) {
                 throw new IllegalStateException("O agregado já possui um gestor ativo.");
             }
@@ -411,15 +439,17 @@ public final class AgregadoService {
      * Lista todos os agregados ativos nos quais o utilizador possui participação ativa (UC45).
      * Exclui agregados desativados ({@code ativo == false}) e participações {@code Pendente}, {@code Saiu} ou {@code Removido}.
      *
-     * @param utilizador utilizador ativo e não bloqueado
+     * @param utilizador utilizador com identidade confiável (instância canónica registada ou cópia emitida por este serviço),
+     *                   ativo e não bloqueado
      * @return lista imutável de agregados ativos do utilizador
-     * @throws IllegalArgumentException se o utilizador ou o seu tipo forem nulos
-     * @throws IllegalStateException    se o utilizador estiver inativo/bloqueado ou se algum agregado apresentar invariante corrompida
+     * @throws IllegalArgumentException se o utilizador for nulo ou se o tipo da conta canónica for nulo/inválido
+     * @throws IllegalStateException    se o utilizador não tiver origem confiável registada neste serviço,
+     *                                  estiver inativo/bloqueado ou se algum agregado apresentar invariante corrompida
      */
     public List<Agregado> listarAgregadosDoUtilizador(Utilizador utilizador) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
-        Utilizador utilizadorEfetivo = validarUtilizadorAtivoComCanonico(utilizador);
+        Utilizador utilizadorEfetivo = validarSolicitanteConfiavel(utilizador);
         List<Agregado> resultado = new ArrayList<>();
         for (Agregado agregado : agregados) {
             if (!agregado.isAtivo()) {
@@ -436,15 +466,17 @@ public final class AgregadoService {
     /**
      * Lista todos os agregados ativos em que o utilizador indicado é o gestor ativo (UC45).
      *
-     * @param gestor utilizador ativo e não bloqueado
+     * @param gestor utilizador com identidade confiável (instância canónica registada ou cópia emitida por este serviço),
+     *               ativo e não bloqueado
      * @return lista imutável de agregados ativos geridos pelo utilizador
-     * @throws IllegalArgumentException se o utilizador ou o seu tipo forem nulos
-     * @throws IllegalStateException    se o utilizador estiver inativo/bloqueado ou se algum agregado apresentar invariante corrompida
+     * @throws IllegalArgumentException se o utilizador for nulo ou se o tipo da conta canónica for nulo/inválido
+     * @throws IllegalStateException    se o utilizador não tiver origem confiável registada neste serviço,
+     *                                  estiver inativo/bloqueado ou se algum agregado apresentar invariante corrompida
      */
     public List<Agregado> listarAgregadosGeridosPor(Utilizador gestor) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
-        Utilizador gestorEfetivo = validarUtilizadorAtivoComCanonico(gestor);
+        Utilizador gestorEfetivo = validarSolicitanteConfiavel(gestor);
         List<Agregado> resultado = new ArrayList<>();
         for (Agregado agregado : agregados) {
             if (!agregado.isAtivo()) {
@@ -461,19 +493,20 @@ public final class AgregadoService {
     /**
      * Consulta o detalhe de um agregado ativo, incluindo o seu gestor ativo e a lista de membros ativos (UC46).
      * Apenas membros com participação ativa no agregado ({@code Gestor}, {@code Membro} ou {@code Crianca})
-     * têm permissão de consulta; não-membros (incluindo {@code Administrador}) são rejeitados.
+     * e identidade confiável registada neste serviço têm permissão de consulta; não-membros (incluindo
+     * {@code Administrador}) e objetos externos/fabricados são rejeitados.
      *
      * @param agregado    agregado a consultar
-     * @param solicitante utilizador que solicita a consulta
+     * @param solicitante utilizador com identidade confiável que solicita a consulta
      * @return detalhe imutável do agregado com gestor ativo, membros ativos e indicação se é individual
      * @throws IllegalArgumentException se o agregado ou o solicitante forem nulos
-     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não estiver ativo/autorizado
-     *                                  ou se a invariante de gestor único estiver violada
+     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não tiver origem confiável
+     *                                  ou não estiver ativo/autorizado, ou se a invariante de gestor único estiver violada
      */
     public DetalheAgregado consultarAgregado(Agregado agregado, Utilizador solicitante) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
-        Utilizador solicitanteEfetivo = validarUtilizadorAtivoComCanonico(solicitante);
+        Utilizador solicitanteEfetivo = validarSolicitanteConfiavel(solicitante);
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
         exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteEfetivo);
 
@@ -496,19 +529,20 @@ public final class AgregadoService {
 
     /**
      * Lista os membros com participação ativa ({@code Ativa} e sem data de saída) de um agregado ativo (UC46).
-     * Apenas membros com participação ativa no agregado têm permissão de consulta.
+     * Apenas membros com participação ativa no agregado e identidade confiável registada neste serviço
+     * têm permissão de consulta.
      *
      * @param agregado    agregado a consultar
-     * @param solicitante utilizador que solicita a consulta
+     * @param solicitante utilizador com identidade confiável que solicita a consulta
      * @return lista imutável de membros ativos do agregado
      * @throws IllegalArgumentException se o agregado ou o solicitante forem nulos
-     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não estiver ativo/autorizado
-     *                                  ou se a invariante de gestor único estiver violada
+     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não tiver origem confiável
+     *                                  ou não estiver ativo/autorizado, ou se a invariante de gestor único estiver violada
      */
     public List<Membro> listarMembrosAtivos(Agregado agregado, Utilizador solicitante) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
-        Utilizador solicitanteEfetivo = validarUtilizadorAtivoComCanonico(solicitante);
+        Utilizador solicitanteEfetivo = validarSolicitanteConfiavel(solicitante);
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
         exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteEfetivo);
         validarEObterGestorAtivo(agregadoRegistado);
@@ -524,21 +558,22 @@ public final class AgregadoService {
     /**
      * Obtém o único gestor adulto ativo de um agregado ativo.
      * Apenas membros com participação ativa no agregado ({@code Gestor}, {@code Membro} ou {@code Crianca})
-     * têm permissão de consulta; não-membros (incluindo {@code Administrador}), contas inativas/bloqueadas
-     * e membros históricos ({@code Pendente}, {@code Saiu} ou {@code Removido}) são rejeitados.
+     * e identidade confiável registada neste serviço têm permissão de consulta; não-membros (incluindo
+     * {@code Administrador}), identidades externas/fabricadas, contas inativas/bloqueadas e membros históricos
+     * ({@code Pendente}, {@code Saiu} ou {@code Removido}) são rejeitados.
      * A cópia devolvida omite credenciais ({@code palavraPasse == null}).
      *
      * @param agregado    agregado a consultar
-     * @param solicitante utilizador ativo que solicita a consulta
+     * @param solicitante utilizador ativo com identidade confiável que solicita a consulta
      * @return cópia profunda defensiva da participação ativa do gestor (sem palavra-passe)
-     * @throws IllegalArgumentException se o agregado ou o solicitante (ou o seu tipo) forem nulos
-     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não estiver ativo/autorizado
-     *                                  ou se não existir exatamente um gestor adulto ativo
+     * @throws IllegalArgumentException se o agregado ou o solicitante forem nulos
+     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não tiver origem confiável
+     *                                  ou não estiver ativo/autorizado, ou se não existir exatamente um gestor adulto ativo
      */
     public Membro obterGestorAtivo(Agregado agregado, Utilizador solicitante) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
-        Utilizador solicitanteCanonico = validarUtilizadorAtivoComCanonico(solicitante);
+        Utilizador solicitanteCanonico = validarSolicitanteConfiavel(solicitante);
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
         exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteCanonico);
         return copiarMembro(validarEObterGestorAtivo(agregadoRegistado));
@@ -546,22 +581,24 @@ public final class AgregadoService {
 
     /**
      * Procura um agregado ativo registado pelo seu identificador persistente ({@code INT UNSIGNED}),
-     * validando a autorização do utilizador solicitante.
-     * Respeita a eliminação lógica e o controlo de acesso: devolve vazio caso o agregado não exista,
-     * esteja inativo ou o solicitante não possua participação ativa no agregado (evitando enumeração de IDs).
+     * validando a identidade confiável e a autorização do utilizador solicitante.
+     * Respeita a eliminação lógica e o controlo de acesso: exige um solicitante confiável e ativo;
+     * para solicitantes confiáveis e ativos que não possuam participação ativa no agregado (ou quando o
+     * agregado não existe/está inativo), devolve vazio para evitar enumeração de IDs.
      *
      * @param id          identificador positivo do agregado
-     * @param solicitante utilizador ativo que solicita a consulta
+     * @param solicitante utilizador ativo com identidade confiável que solicita a consulta
      * @return {@link Optional} com cópia defensiva do agregado ativo encontrado ou vazio se inacessível/inexistente
-     * @throws IllegalArgumentException se {@code id} for nulo/fora do intervalo válido ou se {@code solicitante} (ou o seu tipo) for nulo
-     * @throws IllegalStateException    se o solicitante estiver inativo/bloqueado, se o catálogo estiver inválido
-     *                                  ou se o agregado autorizado apresentar invariante de gestor corrompida
+     * @throws IllegalArgumentException se {@code id} for nulo/fora do intervalo válido ou se {@code solicitante} for nulo
+     * @throws IllegalStateException    se o solicitante não tiver origem confiável registada neste serviço, estiver
+     *                                  inativo/bloqueado, se o catálogo estiver inválido ou se o agregado autorizado
+     *                                  apresentar invariante de gestor corrompida
      */
     public Optional<Agregado> procurarPorId(Long id, Utilizador solicitante) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
         ValidacaoId.validarObrigatorio(id, "O identificador do agregado é obrigatório.");
-        Utilizador solicitanteCanonico = validarUtilizadorAtivoComCanonico(solicitante);
+        Utilizador solicitanteCanonico = validarSolicitanteConfiavel(solicitante);
         for (Agregado agregado : agregados) {
             if (id.equals(agregado.getId())) {
                 if (!agregado.isAtivo() || !temParticipacaoAtiva(agregado, solicitanteCanonico)) {
@@ -606,7 +643,7 @@ public final class AgregadoService {
                 throw new IllegalStateException(
                         "Estado incoerente no AuthService: a participação inicial não corresponde a um MembroGerido protegido.");
             }
-            if (!mesmoUtilizador(membroGestor.getUtilizador(), titular)
+            if (membroGestor.getUtilizador() != titular
                     || !mesmoAgregado(membroGestor.getAgregado(), agregadoIndividual)) {
                 throw new IllegalStateException(
                         "Estado incoerente no AuthService: a participação inicial não coincide com o titular ou agregado individual.");
@@ -631,10 +668,10 @@ public final class AgregadoService {
     }
 
     private Utilizador exigirContaRegistadaComAgregadoIndividualAtivo(Utilizador gestor) {
-        Utilizador contaRegistada = procurarUtilizadorRegistadoEmAuth(gestor);
+        Utilizador contaRegistada = procurarUtilizadorRegistadoEmAuthConfiavel(gestor);
         if (contaRegistada == null) {
             throw new IllegalStateException(
-                    "A conta do gestor não está registada no AuthService associado (RN-18).");
+                    "A conta do gestor não corresponde a uma identidade confiável registada no AuthService associado (RN-18).");
         }
         validarGestorAdulto(contaRegistada);
         RegistoIndividual registoIndividual = procurarRegistoIndividualPorUtilizador(contaRegistada);
@@ -647,7 +684,7 @@ public final class AgregadoService {
                     "O agregado individual do gestor encontra-se inativo; não é possível criar um agregado (RN-18).");
         }
         Membro gestorIndividual = validarEObterGestorAtivo(registoIndividual.agregado);
-        if (!mesmoUtilizador(gestorIndividual.getUtilizador(), contaRegistada)
+        if (gestorIndividual.getUtilizador() != contaRegistada
                 || gestorIndividual != registoIndividual.membroGestor) {
             throw new IllegalStateException(
                     "Invariante violada: o gestor ativo do agregado individual não corresponde ao titular.");
@@ -655,56 +692,82 @@ public final class AgregadoService {
         return contaRegistada;
     }
 
-    private Utilizador procurarUtilizadorRegistadoEmAuth(Utilizador alvo) {
+    private Utilizador procurarUtilizadorRegistadoEmAuthConfiavel(Utilizador alvo) {
         if (alvo == null) {
             return null;
         }
-        Utilizador alvoResolvido = copiasUtilizadorParaCanonico.getOrDefault(alvo, alvo);
+        Utilizador candidato = copiasUtilizadorParaCanonico.containsKey(alvo)
+                ? copiasUtilizadorParaCanonico.get(alvo)
+                : alvo;
+        if (candidato == null) {
+            return null;
+        }
         for (Utilizador registado : authService.listarUtilizadores()) {
-            if (mesmoUtilizador(registado, alvoResolvido)) {
+            if (registado == candidato) {
                 return registado;
             }
         }
         return null;
     }
 
-    private Utilizador procurarUtilizadorCanonico(Utilizador alvo) {
-        if (alvo == null) {
+    private Utilizador procurarUtilizadorEmMembrosConfiavel(Utilizador candidato) {
+        if (candidato == null) {
             return null;
         }
-        Utilizador canonicoDeCopia = copiasUtilizadorParaCanonico.get(alvo);
-        if (canonicoDeCopia != null) {
-            Utilizador registadoAuth = procurarUtilizadorRegistadoEmAuth(canonicoDeCopia);
-            return (registadoAuth != null) ? registadoAuth : canonicoDeCopia;
-        }
-        Utilizador registadoAuth = procurarUtilizadorRegistadoEmAuth(alvo);
-        if (registadoAuth != null) {
-            return registadoAuth;
-        }
-        for (Membro membro : membros) {
-            if (membro.getUtilizador() != null && mesmoUtilizador(membro.getUtilizador(), alvo)) {
+        for (MembroGerido membro : membros) {
+            if (membro.getUtilizador() == candidato) {
                 return membro.getUtilizador();
             }
         }
         return null;
     }
 
-    private Utilizador validarUtilizadorAtivoComCanonico(Utilizador utilizador) {
-        if (utilizador == null) {
+    private Utilizador procurarUtilizadorConfiavel(Utilizador alvo) {
+        if (alvo == null) {
+            return null;
+        }
+        Utilizador candidato = copiasUtilizadorParaCanonico.containsKey(alvo)
+                ? copiasUtilizadorParaCanonico.get(alvo)
+                : alvo;
+        if (candidato == null) {
+            return null;
+        }
+        for (Utilizador registado : authService.listarUtilizadores()) {
+            if (registado == candidato) {
+                return registado;
+            }
+        }
+        return procurarUtilizadorEmMembrosConfiavel(candidato);
+    }
+
+    private boolean existeColisaoIdComUtilizadorCanonico(Long id) {
+        if (id == null) {
+            return false;
+        }
+        for (Utilizador registado : authService.listarUtilizadores()) {
+            if (id.equals(registado.getId())) {
+                return true;
+            }
+        }
+        for (MembroGerido membro : membros) {
+            if (membro.getUtilizador() != null && id.equals(membro.getUtilizador().getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Utilizador validarSolicitanteConfiavel(Utilizador solicitante) {
+        if (solicitante == null) {
             throw new IllegalArgumentException("O utilizador é obrigatório.");
         }
-        if (copiasUtilizadorParaCanonico.containsKey(utilizador)) {
-            Utilizador canonico = procurarUtilizadorCanonico(utilizador);
-            validarUtilizadorAtivo(canonico);
-            return canonico;
+        Utilizador canonico = procurarUtilizadorConfiavel(solicitante);
+        if (canonico == null) {
+            throw new IllegalStateException(
+                    "O solicitante não corresponde a uma conta ou identidade confiável registada neste serviço.");
         }
-        validarUtilizadorAtivo(utilizador);
-        Utilizador canonico = procurarUtilizadorCanonico(utilizador);
-        if (canonico != null && canonico != utilizador) {
-            validarUtilizadorAtivo(canonico);
-            return canonico;
-        }
-        return utilizador;
+        validarUtilizadorAtivo(canonico);
+        return canonico;
     }
 
     private MembroGerido criarMembroGestorGerido(Utilizador gestor, Agregado agregado, LocalDateTime agora) {
@@ -1052,12 +1115,14 @@ public final class AgregadoService {
         return ativos;
     }
 
-    private boolean temParticipacaoAtiva(Agregado agregado, Utilizador utilizador) {
+    private boolean temParticipacaoAtiva(Agregado agregado, Utilizador utilizadorCanonico) {
+        if (utilizadorCanonico == null) {
+            return false;
+        }
         for (Membro membro : membros) {
             if (membro.getAgregado() != null
                     && mesmoAgregado(membro.getAgregado(), agregado)
-                    && membro.getUtilizador() != null
-                    && mesmoUtilizador(membro.getUtilizador(), utilizador)
+                    && membro.getUtilizador() == utilizadorCanonico
                     && membro.isAtivo()) {
                 return true;
             }
@@ -1065,12 +1130,14 @@ public final class AgregadoService {
         return false;
     }
 
-    private boolean temParticipacaoAtivaComoGestor(Agregado agregado, Utilizador utilizador) {
+    private boolean temParticipacaoAtivaComoGestor(Agregado agregado, Utilizador utilizadorCanonico) {
+        if (utilizadorCanonico == null) {
+            return false;
+        }
         for (Membro membro : membros) {
             if (membro.getAgregado() != null
                     && mesmoAgregado(membro.getAgregado(), agregado)
-                    && membro.getUtilizador() != null
-                    && mesmoUtilizador(membro.getUtilizador(), utilizador)
+                    && membro.getUtilizador() == utilizadorCanonico
                     && membro.isAtivo()
                     && isPapelGestor(membro.getPapelAgregado())) {
                 return true;
@@ -1123,10 +1190,12 @@ public final class AgregadoService {
         return procurarMembroRegistado(alvo) != null;
     }
 
-    private RegistoIndividual procurarRegistoIndividualPorUtilizador(Utilizador utilizador) {
-        Utilizador alvoResolvido = copiasUtilizadorParaCanonico.getOrDefault(utilizador, utilizador);
+    private RegistoIndividual procurarRegistoIndividualPorUtilizador(Utilizador utilizadorCanonico) {
+        if (utilizadorCanonico == null) {
+            return null;
+        }
         for (RegistoIndividual registo : agregadosIndividuais) {
-            if (mesmoUtilizador(registo.titular, alvoResolvido)) {
+            if (registo.titular == utilizadorCanonico) {
                 return registo;
             }
         }
@@ -1244,10 +1313,6 @@ public final class AgregadoService {
     }
 
     private static boolean mesmoAgregado(Agregado a, Agregado b) {
-        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
-    }
-
-    private static boolean mesmoUtilizador(Utilizador a, Utilizador b) {
         return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
     }
 
