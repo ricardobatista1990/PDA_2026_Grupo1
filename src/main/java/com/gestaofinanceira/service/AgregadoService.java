@@ -910,6 +910,132 @@ public final class AgregadoService {
         return copiarMembro(participacao);
     }
 
+    // =========================================================================
+    // D07 (UC47 · Relatório v15) · Eliminar agregado (eliminação lógica RN-12)
+    // =========================================================================
+
+    /**
+     * Elimina logicamente um agregado partilhado ativo ({@code ativo = false}, RN-12), preservando
+     * todos os registos de {@link Agregado} e {@link Membro} em memória (UC47 · Eliminar agregado).
+     * <p>
+     * Regras garantidas:
+     * <ul>
+     *   <li>apenas o único {@code Gestor} adulto ativo do agregado pode eliminá-lo (RN-11);</li>
+     *   <li>o agregado individual nunca pode ser eliminado através deste serviço (RN-18);</li>
+     *   <li>funciona mesmo que o agregado ainda possua membros ativos, pendentes ou histórico;</li>
+     *   <li>não apaga registos nem desativa contas {@link Utilizador} (adultos ou crianças), mantendo
+     *       intactos os agregados individuais de todos os adultos (RN-12, RN-18);</li>
+     *   <li>não exige {@code estadoSaiu} nem {@code estadoRemovido}, mantendo compatibilidade com os
+     *       construtores da D05.</li>
+     * </ul>
+     *
+     * @param agregado    agregado partilhado ativo a eliminar logicamente
+     * @param solicitante gestor adulto ativo com identidade confiável
+     * @return cópia profunda defensiva do agregado já desativado ({@code isAtivo() == false})
+     * @throws IllegalArgumentException se {@code agregado} ou {@code solicitante} forem nulos
+     * @throws IllegalStateException    se o catálogo estiver inválido, se o agregado não existir, já estiver
+     *                                  inativo ou for individual (RN-18), se o solicitante não tiver identidade
+     *                                  confiável ou não for o gestor ativo (RN-11), ou se a invariante de gestor
+     *                                  único estiver violada
+     */
+    public Agregado eliminarAgregado(Agregado agregado, Utilizador solicitante) {
+        Agregado agregadoRegistado = validarPreCondicoesEliminacao(agregado, solicitante);
+        agregadoRegistado.desativar();
+        return copiarAgregado(agregadoRegistado);
+    }
+
+    /**
+     * Elimina logicamente um agregado partilhado ativo ({@code ativo = false}, RN-12) e cancela,
+     * de forma atómica ("tudo ou nada"), os respetivos convites ainda {@code Pendente} através de
+     * {@link ConviteService} (UC47 · Eliminar agregado, preparado para integração com D06).
+     * <p>
+     * Todas as pré-condições — incluindo o estado {@code Cancelado} ativo, a ausência de elementos nulos,
+     * a pertença de todos os convites ao agregado alvo e a coerência temporal ({@code agora >= dataEnvio})
+     * dos convites pendentes — são validadas antes de qualquer mutação no agregado ou nos convites.
+     * Convites já em estado terminal ({@code Aceite}, {@code Recusado}, {@code Expirado}, {@code Cancelado})
+     * permanecem inalterados; convites pendentes cujo prazo tenha expirado segundo o {@code conviteService}
+     * transitam para {@code Expirado} sem bloquear a eliminação do agregado.
+     *
+     * @param agregado           agregado partilhado ativo a eliminar logicamente
+     * @param solicitante        gestor adulto ativo com identidade confiável
+     * @param convitesDoAgregado lista de convites associados ao agregado (pode ser vazia, mas não nula nem com nulos)
+     * @param conviteService     serviço de convites usado para consultar validade e cancelar convites pendentes
+     * @param estadoCancelado    estado de catálogo {@code Cancelado} ativo
+     * @return cópia profunda defensiva do agregado já desativado ({@code isAtivo() == false})
+     * @throws IllegalArgumentException se algum argumento obrigatório ou elemento da lista for nulo, ou se
+     *                                  {@code estadoCancelado} não for o estado {@code Cancelado} ativo do catálogo
+     * @throws IllegalStateException    se o catálogo estiver inválido, se o agregado não existir/estiver inativo/for
+     *                                  individual (RN-18), se o solicitante não for confiável ou não for o gestor
+     *                                  ativo (RN-11), se algum convite não pertencer ao agregado (ou este não tiver ID
+     *                                  com lista não vazia), ou se o relógio for anterior à data de envio de um convite pendente
+     */
+    public Agregado eliminarAgregado(Agregado agregado, Utilizador solicitante,
+                                     List<Convite> convitesDoAgregado,
+                                     ConviteService conviteService,
+                                     EstadoConvite estadoCancelado) {
+        validarCatalogo(true);
+        sincronizarRegistosAuth();
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+        if (convitesDoAgregado == null) {
+            throw new IllegalArgumentException("A lista de convites do agregado é obrigatória.");
+        }
+        if (conviteService == null) {
+            throw new IllegalArgumentException("O serviço de convites é obrigatório.");
+        }
+        if (estadoCancelado == null
+                || !EstadoConvite.CANCELADO.equals(estadoCancelado.getDesignacao())
+                || !estadoCancelado.isAtivo()) {
+            throw new IllegalArgumentException("Indica um estado de convite 'Cancelado' ativo do catálogo.");
+        }
+        for (Convite convite : convitesDoAgregado) {
+            if (convite == null) {
+                throw new IllegalArgumentException("A lista de convites não pode conter elementos nulos.");
+            }
+        }
+
+        Agregado agregadoRegistado = validarPreCondicoesEliminacaoSemSincronizar(agregado, solicitante);
+        LocalDateTime agora = LocalDateTime.now(relogio);
+
+        List<Convite> pendentesParaCancelar = new ArrayList<>();
+        Set<Convite> vistos = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (!convitesDoAgregado.isEmpty()) {
+            Long agregadoId = agregadoRegistado.getId();
+            if (agregadoId == null) {
+                throw new IllegalStateException(
+                        "O agregado não tem identificador atribuído para validar a pertença dos convites.");
+            }
+            for (Convite convite : convitesDoAgregado) {
+                if (!agregadoId.equals(convite.getAgregadoId())) {
+                    throw new IllegalStateException(
+                            "Todos os convites indicados devem pertencer ao agregado a eliminar.");
+                }
+                if (convite.getEstado() == null) {
+                    throw new IllegalStateException("O convite indicado não possui estado válido.");
+                }
+                if (EstadoConvite.PENDENTE.equals(convite.getEstado().getDesignacao()) && vistos.add(convite)) {
+                    if (agora.isBefore(convite.getDataEnvio())) {
+                        throw new IllegalStateException(
+                                "A data atual não pode ser anterior à data de envio do convite.");
+                    }
+                    pendentesParaCancelar.add(convite);
+                }
+            }
+        }
+
+        EstadoConvite estadoCanceladoCopia = copiarEstadoConvite(estadoCancelado);
+        for (Convite convite : pendentesParaCancelar) {
+            EstadoConvite estadoAtual = conviteService.consultarEstado(convite);
+            if (EstadoConvite.PENDENTE.equals(estadoAtual.getDesignacao())) {
+                conviteService.cancelar(convite, estadoCanceladoCopia);
+            }
+        }
+
+        agregadoRegistado.desativar();
+        return copiarAgregado(agregadoRegistado);
+    }
+
     /**
      * Obtém o único gestor adulto ativo de um agregado ativo.
      * Apenas membros com participação ativa no agregado ({@code Gestor}, {@code Membro} ou {@code Crianca})
@@ -1501,6 +1627,27 @@ public final class AgregadoService {
         }
         throw new IllegalArgumentException(
                 "Estado de participação desconhecido: '" + designacao + "'.");
+    }
+
+    private Agregado validarPreCondicoesEliminacao(Agregado agregado, Utilizador solicitante) {
+        validarCatalogo(true);
+        sincronizarRegistosAuth();
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+        return validarPreCondicoesEliminacaoSemSincronizar(agregado, solicitante);
+    }
+
+    private Agregado validarPreCondicoesEliminacaoSemSincronizar(Agregado agregado, Utilizador solicitante) {
+        Utilizador solicitanteEfetivo = validarSolicitanteConfiavel(solicitante);
+        Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
+        if (isAgregadoIndividualInterno(agregadoRegistado)) {
+            throw new IllegalStateException("Não é possível eliminar o agregado individual (RN-18).");
+        }
+        Membro gestorAtivo = validarEObterGestorAtivo(agregadoRegistado);
+        exigirGestorAtivoNoAgregado(gestorAtivo, solicitanteEfetivo,
+                "Apenas o gestor ativo do agregado pode eliminar o agregado (RN-11).");
+        return agregadoRegistado;
     }
 
     private EstadoParticipacao exigirEstadoRemovidoConfigurado() {
