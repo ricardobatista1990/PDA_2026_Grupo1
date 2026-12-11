@@ -755,6 +755,161 @@ public final class AgregadoService {
         );
     }
 
+    // =========================================================================
+    // D07 (UC50 e UC51 · Relatório v15) · Remover membro e sair do agregado
+    // =========================================================================
+
+    /**
+     * Remove um membro de um agregado partilhado ativo, encerrando a sua participação com o estado
+     * {@code Removido} e {@code dataSaida} igual ao instante atual do relógio (UC50 · Remover membro).
+     * <p>
+     * Regras garantidas:
+     * <ul>
+     *   <li>apenas o único {@code Gestor} adulto ativo do agregado pode remover membros (RN-11);</li>
+     *   <li>o gestor não se pode remover a si próprio (RN-11);</li>
+     *   <li>não é permitido remover membros de um agregado individual (RN-18);</li>
+     *   <li>o membro-alvo deve corresponder a uma participação confiável e aberta ({@code Ativa} ou
+     *       {@code Pendente}, sem {@code dataSaida}) pertencente exatamente ao agregado indicado;</li>
+     *   <li>a data de saída respeita {@code data_saida >= data_entrada} ({@code ck_membro_datas});</li>
+     *   <li>preserva o registo histórico em memória (RN-12) e mantém intactas a conta {@link Utilizador}
+     *       e o agregado individual do adulto removido (RN-18), sem desativar contas de utilizador.</li>
+     * </ul>
+     *
+     * @param agregado    agregado partilhado ativo
+     * @param membroAlvo  participação aberta a remover (instância canónica ou cópia emitida por este serviço)
+     * @param solicitante gestor adulto ativo com identidade confiável
+     * @return cópia profunda defensiva da participação atualizada com estado {@code Removido} (sem palavra-passe)
+     * @throws IllegalArgumentException se {@code agregado}, {@code membroAlvo} ou {@code solicitante} forem nulos
+     * @throws IllegalStateException    se o serviço não tiver {@code estadoRemovido} configurado/válido, se o catálogo
+     *                                  estiver corrompido, se o agregado não existir/estiver inativo ou for individual,
+     *                                  se o solicitante não for confiável ou não for o gestor ativo, se o alvo não for
+     *                                  confiável/pertencer a outro agregado/for o gestor/já estiver encerrado, ou se
+     *                                  o instante atual for anterior à data de entrada
+     */
+    public Membro removerMembro(Agregado agregado, Membro membroAlvo, Utilizador solicitante) {
+        validarCatalogo(true);
+        EstadoParticipacao estadoRemocao = exigirEstadoRemovidoConfigurado();
+        sincronizarRegistosAuth();
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+        if (membroAlvo == null) {
+            throw new IllegalArgumentException("O membro a remover é obrigatório.");
+        }
+        Utilizador solicitanteEfetivo = validarSolicitanteConfiavel(solicitante);
+        Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
+        if (isAgregadoIndividualInterno(agregadoRegistado)) {
+            throw new IllegalStateException("Não é possível remover membros do agregado individual (RN-18).");
+        }
+        Membro gestorAtivo = validarEObterGestorAtivo(agregadoRegistado);
+        exigirGestorAtivoNoAgregado(gestorAtivo, solicitanteEfetivo,
+                "Apenas o gestor ativo do agregado pode remover membros (RN-11).");
+
+        MembroGerido membroCanonico = procurarMembroConfiavel(membroAlvo);
+        if (membroCanonico == null) {
+            throw new IllegalStateException(
+                    "O membro indicado não corresponde a uma participação confiável registada neste serviço.");
+        }
+        if (membroCanonico.getAgregado() == null
+                || !mesmoAgregado(membroCanonico.getAgregado(), agregadoRegistado)) {
+            throw new IllegalStateException("O membro indicado não pertence ao agregado especificado.");
+        }
+        if (membroCanonico == gestorAtivo || isPapelGestor(membroCanonico.getPapelAgregado())) {
+            throw new IllegalStateException(
+                    "O gestor ativo não se pode remover a si próprio do agregado (RN-11).");
+        }
+        if (!isParticipacaoAberta(membroCanonico)) {
+            throw new IllegalStateException("A participação do membro já se encontra encerrada.");
+        }
+
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        if (agora.isBefore(membroCanonico.getDataEntrada())) {
+            throw new IllegalStateException(
+                    "A data de saída não pode ser anterior à data de entrada do membro (ck_membro_datas).");
+        }
+
+        membroCanonico.registarSaidaInterno(copiarEstadoParticipacao(estadoRemocao), agora);
+        return copiarMembro(membroCanonico);
+    }
+
+    /**
+     * Regista a saída voluntária de um membro adulto de um agregado partilhado ativo, encerrando a sua
+     * participação com o estado {@code Saiu} e {@code dataSaida} igual ao instante atual do relógio
+     * (UC51 · Sair do agregado).
+     * <p>
+     * Regras garantidas:
+     * <ul>
+     *   <li>não é permitido sair do agregado individual (RN-18);</li>
+     *   <li>o {@code Gestor} ativo não pode sair do agregado, devendo eliminá-lo no UC47 (RN-11);</li>
+     *   <li>uma {@code Crianca} não pode sair autonomamente do agregado, sendo gerida/removida pelo
+     *       {@code Gestor} no UC50 (RN-18);</li>
+     *   <li>o solicitante deve possuir uma participação aberta ({@code Ativa} ou {@code Pendente}, sem
+     *       {@code dataSaida}) no agregado indicado;</li>
+     *   <li>a data de saída respeita {@code data_saida >= data_entrada} ({@code ck_membro_datas});</li>
+     *   <li>preserva o registo histórico em memória (RN-12) e mantém intactas a conta e o agregado
+     *       individual do adulto (RN-18).</li>
+     * </ul>
+     *
+     * @param agregado    agregado partilhado ativo do qual o membro pretende sair
+     * @param solicitante membro adulto com identidade confiável e participação aberta no agregado
+     * @return cópia profunda defensiva da participação atualizada com estado {@code Saiu} (sem palavra-passe)
+     * @throws IllegalArgumentException se {@code agregado} ou {@code solicitante} forem nulos
+     * @throws IllegalStateException    se o serviço não tiver {@code estadoSaiu} configurado/válido, se o catálogo
+     *                                  estiver corrompido, se o agregado não existir/estiver inativo ou for individual,
+     *                                  se o solicitante não for confiável/for gestor/criança/administrador/não-membro
+     *                                  ou não tiver participação aberta, ou se o instante atual for anterior à entrada
+     */
+    public Membro sairDoAgregado(Agregado agregado, Utilizador solicitante) {
+        validarCatalogo(true);
+        EstadoParticipacao estadoSaida = exigirEstadoSaiuConfigurado();
+        sincronizarRegistosAuth();
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+        Utilizador solicitanteEfetivo = validarSolicitanteConfiavel(solicitante);
+        Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
+        if (isAgregadoIndividualInterno(agregadoRegistado)) {
+            throw new IllegalStateException("Não é possível sair do agregado individual (RN-18).");
+        }
+        Membro gestorAtivo = validarEObterGestorAtivo(agregadoRegistado);
+        if (gestorAtivo.getUtilizador() == solicitanteEfetivo) {
+            throw new IllegalStateException(
+                    "O gestor ativo não pode sair do agregado; para o encerrar deve eliminar o agregado (RN-11).");
+        }
+
+        String designacaoTipo = solicitanteEfetivo.getTipoUtilizador().getDesignacao();
+        if (TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(designacaoTipo)) {
+            throw new IllegalStateException(
+                    "Uma criança não pode sair autonomamente do agregado; apenas o gestor a pode remover (RN-18).");
+        }
+        if (TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(designacaoTipo)) {
+            throw new IllegalStateException("Um administrador não participa como membro de um agregado.");
+        }
+
+        MembroGerido participacao = procurarParticipacaoAberta(agregadoRegistado, solicitanteEfetivo);
+        if (participacao == null) {
+            throw new IllegalStateException("O utilizador não possui uma participação aberta neste agregado.");
+        }
+        if (isPapelGestor(participacao.getPapelAgregado())) {
+            throw new IllegalStateException(
+                    "O gestor ativo não pode sair do agregado; para o encerrar deve eliminar o agregado (RN-11).");
+        }
+        if (participacao.getPapelAgregado() != null
+                && PapelAgregado.CRIANCA.equalsIgnoreCase(participacao.getPapelAgregado().getDesignacao())) {
+            throw new IllegalStateException(
+                    "Uma criança não pode sair autonomamente do agregado; apenas o gestor a pode remover (RN-18).");
+        }
+
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        if (agora.isBefore(participacao.getDataEntrada())) {
+            throw new IllegalStateException(
+                    "A data de saída não pode ser anterior à data de entrada do membro (ck_membro_datas).");
+        }
+
+        participacao.registarSaidaInterno(copiarEstadoParticipacao(estadoSaida), agora);
+        return copiarMembro(participacao);
+    }
+
     /**
      * Obtém o único gestor adulto ativo de um agregado ativo.
      * Apenas membros com participação ativa no agregado ({@code Gestor}, {@code Membro} ou {@code Crianca})
@@ -1346,6 +1501,62 @@ public final class AgregadoService {
         }
         throw new IllegalArgumentException(
                 "Estado de participação desconhecido: '" + designacao + "'.");
+    }
+
+    private EstadoParticipacao exigirEstadoRemovidoConfigurado() {
+        if (estadoRemovido == null
+                || !EstadoParticipacao.DESIGNACAO_REMOVIDO.equalsIgnoreCase(estadoRemovido.getDesignacao())) {
+            throw new IllegalStateException(
+                    "O serviço não foi configurado com um estado de participação 'Removido' válido do catálogo.");
+        }
+        return estadoRemovido;
+    }
+
+    private EstadoParticipacao exigirEstadoSaiuConfigurado() {
+        if (estadoSaiu == null
+                || !EstadoParticipacao.DESIGNACAO_SAIU.equalsIgnoreCase(estadoSaiu.getDesignacao())) {
+            throw new IllegalStateException(
+                    "O serviço não foi configurado com um estado de participação 'Saiu' válido do catálogo.");
+        }
+        return estadoSaiu;
+    }
+
+    private MembroGerido procurarMembroConfiavel(Membro alvo) {
+        if (alvo == null) {
+            return null;
+        }
+        Membro candidato = copiasMembroParaCanonico.containsKey(alvo)
+                ? copiasMembroParaCanonico.get(alvo)
+                : alvo;
+        if (candidato == null) {
+            return null;
+        }
+        for (MembroGerido membro : membros) {
+            if (membro == candidato) {
+                return membro;
+            }
+        }
+        return null;
+    }
+
+    private MembroGerido procurarParticipacaoAberta(Agregado agregado, Utilizador utilizadorCanonico) {
+        if (utilizadorCanonico == null) {
+            return null;
+        }
+        MembroGerido encontrada = null;
+        for (MembroGerido membro : membros) {
+            if (membro.getAgregado() != null
+                    && mesmoAgregado(membro.getAgregado(), agregado)
+                    && membro.getUtilizador() == utilizadorCanonico
+                    && isParticipacaoAberta(membro)) {
+                if (encontrada != null) {
+                    throw new IllegalStateException(
+                            "Invariante violada: o utilizador possui mais do que uma participação aberta neste agregado.");
+                }
+                encontrada = membro;
+            }
+        }
+        return encontrada;
     }
 
     private Membro validarEObterGestorAtivo(Agregado agregado) {

@@ -1528,4 +1528,401 @@ class AgregadoServiceTest {
                     () -> servico.consultarDetalheMembro(ag, mAdulto, null));
         }
     }
+
+    // =========================================================================
+    // 5. D07 · Etapa 2: UC50 (Remover membro) e UC51 (Sair do agregado)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("D07 · Etapa 2: UC50 (Remover membro) e UC51 (Sair do agregado)")
+    class Etapa2RemoverESairTests {
+
+        private AgregadoService criarServicoCompleto(Clock clock) {
+            return new AgregadoService(authService, papelGestor, estadoAtivo, estadoSaiu, estadoRemovido, clock);
+        }
+
+        private Utilizador fabricarSpoofComMesmoId(Utilizador original) {
+            return new Utilizador(
+                    original.getId(),
+                    original.getTipoUtilizador(),
+                    original.getNome(),
+                    original.getEmail(),
+                    original.getNif(),
+                    "pbkdf2_sha256$100000$ZmFrZXNhbHQ=$ZmFrZWhhc2g=",
+                    DATA_BASE,
+                    null,
+                    0,
+                    false,
+                    null,
+                    true
+            );
+        }
+
+        @Test
+        @DisplayName("UC50: gestor remove adulto Ativa, Pendente e Criança, preservando histórico (RN-12) e contas/agregado individual (RN-18)")
+        void uc50RemoverMembrosAtivaPendenteECriancaComConsistenciaPosRemocao() {
+            Clock relogioSaida = Clock.fixed(INSTANTE_BASE.plusSeconds(3600), ZoneOffset.UTC);
+            LocalDateTime dataSaidaEsperada = DATA_BASE.plusHours(1);
+            AgregadoService servico = criarServicoCompleto(relogioSaida);
+
+            ResultadoRegisto regGestor = authService.registarConta("Ana", "ana@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regAdulto = authService.registarConta("Bruno", "bruno@exemplo.pt", "SenhaForte2!");
+            ResultadoRegisto regPendente = authService.registarConta("Carla", "carla@exemplo.pt", "SenhaForte3!");
+            Utilizador criancaAtiva = criarCrianca(301L, "Inês", "ines@exemplo.pt");
+            Utilizador criancaPendente = criarCrianca(302L, "Tomás", "tomas@exemplo.pt");
+
+            ResultadoCriacaoAgregado criacao = servico.criarAgregado(regGestor.getUtilizador(), "Casa Família");
+            Agregado ag = servico.atribuirIdAgregado(criacao.getAgregado(), 80L);
+
+            Membro mAdulto = servico.registarMembro(new Membro(401L, regAdulto.getUtilizador(), ag, papelMembro,
+                    estadoAtivo, null, tipoContaOutrem, new BigDecimal("1850.25"), DATA_BASE, null));
+            Membro mPendente = servico.registarMembro(new Membro(402L, regPendente.getUtilizador(), ag, papelMembro,
+                    estadoPendente, null, null, null, DATA_BASE, null));
+            Membro mCriancaAtiva = servico.registarMembro(new Membro(null, criancaAtiva, ag, papelCrianca,
+                    estadoAtivo, null, null, null, DATA_BASE, null));
+            Membro mCriancaPendente = servico.registarMembro(new Membro(null, criancaPendente, ag, papelCrianca,
+                    estadoPendente, null, null, null, DATA_BASE, null));
+
+            // 1) Remover membro adulto Ativa (com perfil preenchido)
+            Membro removidoAdulto = servico.removerMembro(ag, mAdulto, regGestor.getUtilizador());
+            verificarSemCredenciais(removidoAdulto, regAdulto.getUtilizador().getPalavraPasse());
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO,
+                    removidoAdulto.getEstadoParticipacao().getDesignacao());
+            assertEquals(dataSaidaEsperada, removidoAdulto.getDataSaida());
+            assertFalse(removidoAdulto.isAtivo());
+
+            // Consistência pós-remoção do adulto
+            assertEquals(2, servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).size()); // Gestor + Criança ativa
+            List<Agregado> agregadosBruno = servico.listarAgregadosDoUtilizador(regAdulto.getUtilizador());
+            assertEquals(1, agregadosBruno.size());
+            assertTrue(servico.isAgregadoIndividual(agregadosBruno.get(0)));
+            assertTrue(servico.consultarAgregadoIndividual(regAdulto.getUtilizador()).isPresent());
+            assertTrue(regAdulto.getUtilizador().isAtivo());
+
+            // Ex-membro perde acesso ao agregado partilhado
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarAgregado(ag, regAdulto.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.listarMembrosAtivos(ag, regAdulto.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, mAdulto, regAdulto.getUtilizador()));
+
+            // Gestor continua a ver no histórico preservando dataSaida, tipoTrabalhador e rendimentoMensal (RN-12)
+            DetalheMembro detHist = servico.consultarDetalheMembro(ag, mAdulto, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO, detHist.getEstadoParticipacao().getDesignacao());
+            assertEquals(dataSaidaEsperada, detHist.getDataSaida());
+            assertEquals(TipoTrabalhador.DESIGNACAO_CONTA_OUTREM, detHist.getTipoTrabalhador().getDesignacao());
+            assertEquals(new BigDecimal("1850.25"), detHist.getRendimentoMensal());
+
+            // Segunda remoção do mesmo membro -> IllegalStateException
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mAdulto, regGestor.getUtilizador()));
+
+            // 2) Remover adulto Pendente
+            Membro removidoPendente = servico.removerMembro(ag, mPendente, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO,
+                    removidoPendente.getEstadoParticipacao().getDesignacao());
+            assertEquals(dataSaidaEsperada, removidoPendente.getDataSaida());
+
+            // 3) Remover Criança Ativa (usando cópia 2-hop via DetalheMembro e id == null) e Criança Pendente
+            Membro copia2HopCrianca = servico.consultarDetalheMembro(ag, mCriancaAtiva, regGestor.getUtilizador())
+                    .getMembro();
+            Membro removidaCrianca = servico.removerMembro(ag, copia2HopCrianca, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO,
+                    removidaCrianca.getEstadoParticipacao().getDesignacao());
+            assertEquals(dataSaidaEsperada, removidaCrianca.getDataSaida());
+            // Conta Utilizador da criança permanece inalterada em AgregadoService
+            assertTrue(criancaAtiva.isAtivo());
+            assertThrows(IllegalStateException.class, () -> servico.consultarAgregado(ag, criancaAtiva));
+
+            Membro removidaCriancaPend = servico.removerMembro(ag, mCriancaPendente, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO,
+                    removidaCriancaPend.getEstadoParticipacao().getDesignacao());
+            assertTrue(criancaPendente.isAtivo());
+
+            // Histórico completo mantido no serviço (1 Gestor ativo + 4 Removidos = 5)
+            assertEquals(1, servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).size());
+            assertEquals(4, servico.listarMembrosPorEstado(ag, estadoRemovido, regGestor.getUtilizador()).size());
+            assertEquals(5, servico.listarMembros(ag, regGestor.getUtilizador(), true).size());
+        }
+
+        @Test
+        @DisplayName("UC50: bloqueia auto-remoção do gestor (RN-11), agregado individual (RN-18), não-gestores, alvo fabricado, ck_membro_datas e catálogo ausente/mutado")
+        void uc50ValidacoesNegativasSegurancaECatalogo() {
+            EstadoParticipacao saiuMutavel = new EstadoParticipacao(
+                    3L, EstadoParticipacao.DESIGNACAO_SAIU, "Membro saiu");
+            EstadoParticipacao removidoMutavel = new EstadoParticipacao(
+                    4L, EstadoParticipacao.DESIGNACAO_REMOVIDO, "Membro removido");
+            AgregadoService servico = new AgregadoService(
+                    authService, papelGestor, estadoAtivo, saiuMutavel, removidoMutavel, relogio);
+
+            ResultadoRegisto regGestor = authService.registarConta("Ana", "ana@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regMembro = authService.registarConta("Bruno", "bruno@exemplo.pt", "SenhaForte2!");
+            ResultadoRegisto regExterno = authService.registarConta("Fábio", "fabio@exemplo.pt", "SenhaForte3!");
+            regGestor.getUtilizador().setId(1L);
+            regMembro.getUtilizador().setId(2L);
+            Utilizador crianca = criarCrianca(3L, "Inês", "ines@exemplo.pt");
+            Utilizador admin = criarAdministrador(99L, "Admin", "admin@exemplo.pt");
+
+            ResultadoCriacaoAgregado criacao = servico.criarAgregado(regGestor.getUtilizador(), "Casa 1");
+            Agregado ag = servico.atribuirIdAgregado(criacao.getAgregado(), 81L);
+            ResultadoCriacaoAgregado outroAg = servico.criarAgregado(regGestor.getUtilizador(), "Casa 2");
+
+            Membro mAdulto = servico.registarMembro(new Membro(501L, regMembro.getUtilizador(), ag, papelMembro,
+                    estadoAtivo, null, tipoContaOutrem, new BigDecimal("1200.00"), DATA_BASE, null));
+            Membro mCrianca = servico.registarMembro(new Membro(502L, crianca, ag, papelCrianca,
+                    estadoAtivo, null, null, null, DATA_BASE, null));
+
+            // Argumentos nulos -> IllegalArgumentException
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.removerMembro(null, mAdulto, regGestor.getUtilizador()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.removerMembro(ag, null, regGestor.getUtilizador()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.removerMembro(ag, mAdulto, null));
+
+            // Construtor antigo da D05 sem estadoRemovido -> IllegalStateException
+            AgregadoService servicoD05 = new AgregadoService(authService, papelGestor, estadoAtivo, relogio);
+            ResultadoCriacaoAgregado cD05 = servicoD05.criarAgregado(regGestor.getUtilizador(), "Casa D05");
+            Membro mD05 = servicoD05.registarMembro(new Membro(null, regMembro.getUtilizador(), cD05.getAgregado(),
+                    papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+            assertThrows(IllegalStateException.class,
+                    () -> servicoD05.removerMembro(cD05.getAgregado(), mD05, regGestor.getUtilizador()));
+
+            // Agregado individual -> IllegalStateException (RN-18)
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(
+                            regGestor.getAgregado(), regGestor.getMembro(), regGestor.getUtilizador()));
+
+            // Auto-remoção do gestor -> IllegalStateException (RN-11)
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, criacao.getMembroGestor(), regGestor.getUtilizador()));
+
+            // Não-gestores e spoofing por ID -> IllegalStateException
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mCrianca, regMembro.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mAdulto, crianca));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mAdulto, admin));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mAdulto, regExterno.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mAdulto, fabricarSpoofComMesmoId(regGestor.getUtilizador())));
+
+            // Membro de outro agregado ou fabricado externamente (mesmo copiando ID 501L) -> IllegalStateException
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, outroAg.getMembroGestor(), regGestor.getUtilizador()));
+            Membro membroFabricadoMesmoId = new Membro(501L, regMembro.getUtilizador(), ag, papelMembro,
+                    estadoAtivo, null, null, null, DATA_BASE, null);
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, membroFabricadoMesmoId, regGestor.getUtilizador()));
+
+            // ck_membro_datas: relógio anterior à dataEntrada -> IllegalStateException sem alterar membro
+            Clock relogioRecuado = Clock.fixed(INSTANTE_BASE.minusSeconds(60), ZoneOffset.UTC);
+            AgregadoService servicoRecuado = criarServicoCompleto(relogioRecuado);
+            ResultadoCriacaoAgregado cRec = servicoRecuado.criarAgregado(regGestor.getUtilizador(), "Casa Relógio");
+            Membro mEntradaFutura = servicoRecuado.registarMembro(new Membro(null, regMembro.getUtilizador(),
+                    cRec.getAgregado(), papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+            assertThrows(IllegalStateException.class,
+                    () -> servicoRecuado.removerMembro(
+                            cRec.getAgregado(), mEntradaFutura, regGestor.getUtilizador()));
+            assertEquals(2, servicoRecuado.listarMembrosAtivos(cRec.getAgregado(), regGestor.getUtilizador()).size());
+
+            // Catálogo mutado ANTES -> bloqueia; mutado DEPOIS e mutação da cópia devolvida não corrompem o histórico
+            removidoMutavel.setDesignacao("Corrompido");
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mAdulto, regGestor.getUtilizador()));
+            removidoMutavel.setDesignacao(EstadoParticipacao.DESIGNACAO_REMOVIDO);
+
+            Membro copiaRemovida = servico.removerMembro(ag, mAdulto, regGestor.getUtilizador());
+            copiaRemovida.setRendimentoMensal(BigDecimal.ZERO);
+            copiaRemovida.getUtilizador().setNome("Adulterado");
+            removidoMutavel.setDesignacao("AlteradoDepois");
+            // Restaurar apenas para permitir consultar histórico e verificar cópia defensiva interna intacta
+            removidoMutavel.setDesignacao(EstadoParticipacao.DESIGNACAO_REMOVIDO);
+
+            DetalheMembro det = servico.consultarDetalheMembro(ag, mAdulto, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO, det.getEstadoParticipacao().getDesignacao());
+            assertEquals(new BigDecimal("1200.00"), det.getRendimentoMensal());
+            assertEquals("Bruno", det.getUtilizador().getNome());
+        }
+
+        @Test
+        @DisplayName("UC51: adulto Ativa e Pendente saem voluntariamente, mantendo histórico (RN-12) e agregado individual (RN-18)")
+        void uc51SaidaVoluntariaAdultoAtivaEPendente() {
+            Clock relogioSaida = Clock.fixed(INSTANTE_BASE.plusSeconds(7200), ZoneOffset.UTC);
+            LocalDateTime dataSaidaEsperada = DATA_BASE.plusHours(2);
+            AgregadoService servico = criarServicoCompleto(relogioSaida);
+
+            ResultadoRegisto regGestor = authService.registarConta("Ana", "ana@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regAtivo = authService.registarConta("Bruno", "bruno@exemplo.pt", "SenhaForte2!");
+            ResultadoRegisto regPendente = authService.registarConta("Carla", "carla@exemplo.pt", "SenhaForte3!");
+
+            ResultadoCriacaoAgregado criacao = servico.criarAgregado(regGestor.getUtilizador(), "Casa Partilhada");
+            Agregado ag = servico.atribuirIdAgregado(criacao.getAgregado(), 82L);
+
+            Membro mAtivo = servico.registarMembro(new Membro(601L, regAtivo.getUtilizador(), ag, papelMembro,
+                    estadoAtivo, null, tipoContaOutrem, new BigDecimal("1600.00"), DATA_BASE, null));
+            Membro mPendente = servico.registarMembro(new Membro(602L, regPendente.getUtilizador(), ag, papelMembro,
+                    estadoPendente, null, null, null, DATA_BASE, null));
+
+            // 1) Adulto Ativa sai usando cópia 2-hop vinda de DetalheMembro
+            DetalheMembro detProprio = servico.consultarDetalheMembro(ag, mAtivo, regAtivo.getUtilizador());
+            Membro saiuAtivo = servico.sairDoAgregado(detProprio.getAgregado(), detProprio.getUtilizador());
+            verificarSemCredenciais(saiuAtivo, regAtivo.getUtilizador().getPalavraPasse());
+            assertEquals(EstadoParticipacao.DESIGNACAO_SAIU, saiuAtivo.getEstadoParticipacao().getDesignacao());
+            assertEquals(dataSaidaEsperada, saiuAtivo.getDataSaida());
+            assertFalse(saiuAtivo.isAtivo());
+
+            // Consistência pós-saída
+            assertEquals(1, servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).size());
+            List<Agregado> agregadosBruno = servico.listarAgregadosDoUtilizador(regAtivo.getUtilizador());
+            assertEquals(1, agregadosBruno.size());
+            assertTrue(servico.isAgregadoIndividual(agregadosBruno.get(0)));
+            assertTrue(servico.consultarAgregadoIndividual(regAtivo.getUtilizador()).isPresent());
+            assertTrue(regAtivo.getUtilizador().isAtivo());
+
+            assertThrows(IllegalStateException.class, () -> servico.consultarAgregado(ag, regAtivo.getUtilizador()));
+            assertThrows(IllegalStateException.class, () -> servico.listarMembrosAtivos(ag, regAtivo.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, mAtivo, regAtivo.getUtilizador()));
+            assertThrows(IllegalStateException.class, () -> servico.sairDoAgregado(ag, regAtivo.getUtilizador()));
+
+            // Gestor vê histórico com tipoTrabalhador, rendimentoMensal e dataSaida preservados
+            DetalheMembro histBruno = servico.consultarDetalheMembro(ag, mAtivo, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_SAIU, histBruno.getEstadoParticipacao().getDesignacao());
+            assertEquals(dataSaidaEsperada, histBruno.getDataSaida());
+            assertEquals(TipoTrabalhador.DESIGNACAO_CONTA_OUTREM, histBruno.getTipoTrabalhador().getDesignacao());
+            assertEquals(new BigDecimal("1600.00"), histBruno.getRendimentoMensal());
+
+            // 2) Adulto Pendente também pode sair voluntariamente
+            Membro saiuPendente = servico.sairDoAgregado(ag, regPendente.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_SAIU, saiuPendente.getEstadoParticipacao().getDesignacao());
+            assertEquals(dataSaidaEsperada, saiuPendente.getDataSaida());
+            assertEquals(2, servico.listarMembrosPorEstado(ag, estadoSaiu, regGestor.getUtilizador()).size());
+            assertEquals(3, servico.listarMembros(ag, regGestor.getUtilizador(), true).size());
+            assertNotNull(mPendente.getDataEntrada());
+        }
+
+        @Test
+        @DisplayName("UC51: bloqueia saída do gestor (RN-11), de Criança (RN-18), agregado individual, spoofing, ck_membro_datas e catálogo ausente/mutado")
+        void uc51ValidacoesNegativasSegurancaECatalogo() {
+            EstadoParticipacao saiuMutavel = new EstadoParticipacao(
+                    3L, EstadoParticipacao.DESIGNACAO_SAIU, "Membro saiu");
+            EstadoParticipacao removidoMutavel = new EstadoParticipacao(
+                    4L, EstadoParticipacao.DESIGNACAO_REMOVIDO, "Membro removido");
+            AgregadoService servico = new AgregadoService(
+                    authService, papelGestor, estadoAtivo, saiuMutavel, removidoMutavel, relogio);
+
+            ResultadoRegisto regGestor = authService.registarConta("Ana", "ana@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regAdulto = authService.registarConta("Bruno", "bruno@exemplo.pt", "SenhaForte2!");
+            ResultadoRegisto regExterno = authService.registarConta("Fábio", "fabio@exemplo.pt", "SenhaForte3!");
+            regAdulto.getUtilizador().setId(22L);
+            Utilizador criancaAtiva = criarCrianca(23L, "Inês", "ines@exemplo.pt");
+            Utilizador criancaPendente = criarCrianca(24L, "Leo", "leo@exemplo.pt");
+            Utilizador admin = criarAdministrador(99L, "Admin", "admin@exemplo.pt");
+
+            ResultadoCriacaoAgregado criacao = servico.criarAgregado(regGestor.getUtilizador(), "Casa 2");
+            Agregado ag = servico.atribuirIdAgregado(criacao.getAgregado(), 83L);
+            Membro mAdulto = servico.registarMembro(new Membro(701L, regAdulto.getUtilizador(), ag, papelMembro,
+                    estadoAtivo, null, tipoContaOutrem, new BigDecimal("1400.00"), DATA_BASE, null));
+            servico.registarMembro(new Membro(702L, criancaAtiva, ag, papelCrianca,
+                    estadoAtivo, null, null, null, DATA_BASE, null));
+            servico.registarMembro(new Membro(703L, criancaPendente, ag, papelCrianca,
+                    estadoPendente, null, null, null, DATA_BASE, null));
+
+            // Argumentos nulos -> IllegalArgumentException
+            assertThrows(IllegalArgumentException.class, () -> servico.sairDoAgregado(null, regAdulto.getUtilizador()));
+            assertThrows(IllegalArgumentException.class, () -> servico.sairDoAgregado(ag, null));
+
+            // Construtor antigo da D05 sem estadoSaiu -> IllegalStateException
+            AgregadoService servicoD05 = new AgregadoService(authService, papelGestor, estadoAtivo, relogio);
+            ResultadoCriacaoAgregado cD05 = servicoD05.criarAgregado(regGestor.getUtilizador(), "Casa D05");
+            servicoD05.registarMembro(new Membro(null, regAdulto.getUtilizador(), cD05.getAgregado(),
+                    papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+            assertThrows(IllegalStateException.class,
+                    () -> servicoD05.sairDoAgregado(cD05.getAgregado(), regAdulto.getUtilizador()));
+
+            // Agregado individual (RN-18), Gestor (RN-11), Criança Ativa e Pendente (RN-18), Admin, não-membro e spoof
+            assertThrows(IllegalStateException.class,
+                    () -> servico.sairDoAgregado(regGestor.getAgregado(), regGestor.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.sairDoAgregado(ag, regGestor.getUtilizador()));
+            assertThrows(IllegalStateException.class, () -> servico.sairDoAgregado(ag, criancaAtiva));
+            assertThrows(IllegalStateException.class, () -> servico.sairDoAgregado(ag, criancaPendente));
+            assertThrows(IllegalStateException.class, () -> servico.sairDoAgregado(ag, admin));
+            assertThrows(IllegalStateException.class, () -> servico.sairDoAgregado(ag, regExterno.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.sairDoAgregado(ag, fabricarSpoofComMesmoId(regAdulto.getUtilizador())));
+
+            // ck_membro_datas: relógio anterior à dataEntrada -> IllegalStateException sem alterar membro
+            Clock relogioRecuado = Clock.fixed(INSTANTE_BASE.minusSeconds(60), ZoneOffset.UTC);
+            AgregadoService servicoRecuado = criarServicoCompleto(relogioRecuado);
+            ResultadoCriacaoAgregado cRec = servicoRecuado.criarAgregado(regGestor.getUtilizador(), "Casa Relógio");
+            servicoRecuado.registarMembro(new Membro(null, regAdulto.getUtilizador(), cRec.getAgregado(),
+                    papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+            assertThrows(IllegalStateException.class,
+                    () -> servicoRecuado.sairDoAgregado(cRec.getAgregado(), regAdulto.getUtilizador()));
+            assertEquals(2, servicoRecuado.listarMembrosAtivos(cRec.getAgregado(), regGestor.getUtilizador()).size());
+
+            // Catálogo mutado ANTES -> bloqueia; mutado DEPOIS e mutação da cópia devolvida não corrompem o histórico
+            saiuMutavel.setDesignacao("Corrompido");
+            assertThrows(IllegalStateException.class, () -> servico.sairDoAgregado(ag, regAdulto.getUtilizador()));
+            saiuMutavel.setDesignacao(EstadoParticipacao.DESIGNACAO_SAIU);
+
+            Membro copiaSaida = servico.sairDoAgregado(ag, regAdulto.getUtilizador());
+            copiaSaida.setRendimentoMensal(BigDecimal.ZERO);
+            copiaSaida.getUtilizador().setNome("Adulterado");
+            saiuMutavel.setDesignacao("AlteradoDepois");
+            saiuMutavel.setDesignacao(EstadoParticipacao.DESIGNACAO_SAIU);
+
+            DetalheMembro det = servico.consultarDetalheMembro(ag, mAdulto, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_SAIU, det.getEstadoParticipacao().getDesignacao());
+            assertEquals(new BigDecimal("1400.00"), det.getRendimentoMensal());
+            assertEquals("Bruno", det.getUtilizador().getNome());
+        }
+
+        @Test
+        @DisplayName("Reentrada após saída/remoção preserva histórico anterior e encerra apenas a nova participação aberta")
+        void reentradaAposSaidaERemocaoPreservaHistorico() {
+            Clock relogioT1 = Clock.fixed(INSTANTE_BASE.plusSeconds(3600), ZoneOffset.UTC);
+            AgregadoService servico = criarServicoCompleto(relogioT1);
+
+            ResultadoRegisto regGestor = authService.registarConta("Ana", "ana@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regAdulto = authService.registarConta("Bruno", "bruno@exemplo.pt", "SenhaForte2!");
+
+            ResultadoCriacaoAgregado criacao = servico.criarAgregado(regGestor.getUtilizador(), "Casa Reentrada");
+            Agregado ag = servico.atribuirIdAgregado(criacao.getAgregado(), 84L);
+
+            // Primeira entrada -> sai voluntariamente (Saiu)
+            Membro entrada1 = servico.registarMembro(new Membro(801L, regAdulto.getUtilizador(), ag, papelMembro,
+                    estadoAtivo, null, tipoContaOutrem, new BigDecimal("1100.00"), DATA_BASE, null));
+            Membro saida1 = servico.sairDoAgregado(ag, regAdulto.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_SAIU, saida1.getEstadoParticipacao().getDesignacao());
+
+            // Segunda entrada (reentrada) -> agora ativa novamente
+            Membro entrada2 = servico.registarMembro(new Membro(802L, regAdulto.getUtilizador(), ag, papelMembro,
+                    estadoAtivo, null, tipoContaOutrem, new BigDecimal("1300.00"), DATA_BASE.plusMinutes(30), null));
+            assertEquals(2, servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).size());
+            assertEquals(3, servico.listarMembros(ag, regGestor.getUtilizador(), true).size());
+
+            // Não-gestor não pode consultar o seu registo histórico antigo, apenas o ativo atual
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, entrada1, regAdulto.getUtilizador()));
+            assertEquals(new BigDecimal("1300.00"),
+                    servico.consultarDetalheMembro(ag, entrada2, regAdulto.getUtilizador()).getRendimentoMensal());
+
+            // Gestor não pode remover o registo histórico já encerrado, mas pode remover a nova participação ativa
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, entrada1, regGestor.getUtilizador()));
+            Membro remocao2 = servico.removerMembro(ag, entrada2, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO, remocao2.getEstadoParticipacao().getDesignacao());
+
+            // Ambos os registos históricos (Saiu + Removido) preservados sem interferência mútua
+            assertEquals(1, servico.listarMembrosPorEstado(ag, estadoSaiu, regGestor.getUtilizador()).size());
+            assertEquals(1, servico.listarMembrosPorEstado(ag, estadoRemovido, regGestor.getUtilizador()).size());
+            assertEquals(3, servico.listarMembros(ag, regGestor.getUtilizador(), true).size());
+        }
+    }
 }
