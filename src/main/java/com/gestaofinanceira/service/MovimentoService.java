@@ -7,6 +7,7 @@ import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
+import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -35,6 +36,7 @@ public class MovimentoService {
 
     // Valida as regras de negócio e cria um novo movimento financeiro
     public Movimento registarMovimento(
+            Utilizador autenticado,
             Membro membro,
             Rubrica rubrica,
             BigDecimal valor,
@@ -63,9 +65,12 @@ public class MovimentoService {
             throw new IllegalArgumentException("A rubrica tem de existir e estar ativa.");
         }
 
-        // O membro tem de existir e ter participação ativa no agregado
+        // O membro tem de ter participação ativa e ser o utilizador autenticado
         if (membro == null || !membro.isAtivo()) {
             throw new IllegalArgumentException("O membro tem de ter participação ativa no agregado.");
+        }
+        if (autenticado == null || !autenticado.equals(membro.getUtilizador())) {
+            throw new IllegalArgumentException("O membro não corresponde ao utilizador autenticado.");
         }
 
         // Uma criança só pode registar despesas
