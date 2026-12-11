@@ -14,14 +14,21 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
-import com.gestaofinanceira.model.utilizador.TipoUtilizador;
-import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.seguranca.ContaAutenticada;
+import com.gestaofinanceira.seguranca.RegistoSessoes;
+import com.gestaofinanceira.seguranca.Sessao;
 
 /**
  * Servico partilhado para Ajuda e Suporte (D26 / PK9 · UC68-70).
  *
- * Aplica abstracao, encapsulamento, polimorfismo por interface
- * ({@link CanalEntregaSuporte}) e enumerado com estado ({@link EstadoEntregaSuporte}).
+ * <p><b>Identidade:</b> nenhum método aceita dados de utilizador fornecidos pelo chamador.
+ * Quem chama passa apenas uma {@link Sessao}, que o servico resolve no {@link RegistoSessoes}
+ * de confiança. As permissões são lidas da conta registada em cada operação, por isso
+ * desativar uma conta revoga o acesso de imediato.
+ *
+ * <p><b>Configuração:</b> o catálogo de categorias e o canal de envio são definidos na construção
+ * (carregamento de arranque, não operação de utilizador). Alterar o catálogo depois exige um
+ * Administrador com sessão válida.
  */
 public class AjudaESuporteService {
 
@@ -32,9 +39,7 @@ public class AjudaESuporteService {
 
     private static final String REGEX_EMAIL = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$";
 
-    /**
-     * Categoria de ajuda imutavel exposta pela camada de servico.
-     */
+    /** Categoria de ajuda imutável exposta pela camada de serviço. */
     public record CategoriaAjuda(Long id, String nome, Long categoriaPaiId, boolean ativo) {
         public CategoriaAjuda {
             if (id != null && id <= 0) {
@@ -55,10 +60,7 @@ public class AjudaESuporteService {
         }
     }
 
-    /**
-     * Projecao imutavel (read-only) de uma FAQ devolvida pela consulta.
-     * Todas as alteracoes tem de passar pelas operacoes autorizadas do servico.
-     */
+    /** Projeção imutável de uma FAQ devolvida pela consulta. Alterações só via operações autorizadas. */
     public static final class FaqItem {
         private final Long id;
         private final Long categoriaAjudaId;
@@ -144,10 +146,7 @@ public class AjudaESuporteService {
         }
     }
 
-    /**
-     * Entidade interna totalmente encapsulada: controla o seu proprio estado
-     * e regras de pesquisa/pontuacao atraves dos seus metodos.
-     */
+    /** Estado interno de uma FAQ, encapsulado; nunca sai deste serviço. */
     private static final class FaqRegistro {
         private final Long id;
         private Long categoriaAjudaId;
@@ -183,10 +182,12 @@ public class AjudaESuporteService {
 
         private void editar(CategoriaAjuda novaCategoria, String novaPergunta, String novaResposta) {
             Objects.requireNonNull(novaCategoria, "A categoria e obrigatoria.");
+            String perguntaValidada = validarPergunta(novaPergunta);
+            String respostaValidada = validarTextoObrigatorioBytes(novaResposta, "A resposta e obrigatoria.", "A resposta");
             this.categoriaAjudaId = novaCategoria.id();
             this.categoriaNome = novaCategoria.nome();
-            this.pergunta = validarPergunta(novaPergunta);
-            this.resposta = validarTextoObrigatorioBytes(novaResposta, "A resposta e obrigatoria.", "A resposta");
+            this.pergunta = perguntaValidada;
+            this.resposta = respostaValidada;
         }
 
         private void alternarAtivo() {
@@ -221,9 +222,7 @@ public class AjudaESuporteService {
         }
     }
 
-    /**
-     * Estado de entrega do pedido de suporte, com atributos e comportamento proprios.
-     */
+    /** Estado de entrega do pedido de suporte. */
     public enum EstadoEntregaSuporte {
         ENVIADO(true, "Pedido enviado ao suporte com sucesso."),
         NAO_ENVIADO_INTEGRACAO_INDISPONIVEL(false,
@@ -233,7 +232,7 @@ public class AjudaESuporteService {
         private final boolean entregue;
         private final String descricaoPadrao;
 
-        private EstadoEntregaSuporte(boolean entregue, String descricaoPadrao) {
+        EstadoEntregaSuporte(boolean entregue, String descricaoPadrao) {
             this.entregue = entregue;
             this.descricaoPadrao = descricaoPadrao;
         }
@@ -247,17 +246,13 @@ public class AjudaESuporteService {
         }
     }
 
-    /**
-     * Contrato polimorfico para entrega de pedidos de suporte (ex.: SMTP ou repositorio).
-     */
+    /** Contrato polimórfico para entrega de pedidos de suporte (ex.: SMTP ou repositório). */
     @FunctionalInterface
     public interface CanalEntregaSuporte {
         void enviar(PedidoSuporte pedido);
     }
 
-    /**
-     * Registo imutavel de um pedido de contacto de suporte.
-     */
+    /** Registo imutável de um pedido de contacto de suporte. */
     public record PedidoSuporte(
             long protocolo,
             String remetente,
@@ -296,50 +291,32 @@ public class AjudaESuporteService {
                     : detalheEstado.trim();
         }
 
-        public PedidoSuporte(
-                long protocolo,
-                String remetente,
-                String contactoEmail,
-                String assunto,
-                String mensagem,
-                LocalDateTime dataCriacao,
-                boolean antesDoLogin
-        ) {
-            this(
-                    protocolo,
-                    remetente,
-                    contactoEmail,
-                    assunto,
-                    mensagem,
-                    dataCriacao,
-                    antesDoLogin,
-                    EstadoEntregaSuporte.NAO_ENVIADO_INTEGRACAO_INDISPONIVEL,
-                    EstadoEntregaSuporte.NAO_ENVIADO_INTEGRACAO_INDISPONIVEL.getDescricaoPadrao()
-            );
-        }
-
         public boolean enviado() {
             return estadoEntrega.isEntregue();
         }
     }
 
+    private final RegistoSessoes sessoes;
+    private final CanalEntregaSuporte canalEntregaSuporte;
     private final Map<Long, CategoriaAjuda> categorias = new LinkedHashMap<>();
     private final Map<Long, FaqRegistro> faqs = new LinkedHashMap<>();
     private final List<PedidoSuporte> pedidosSuporte = new ArrayList<>();
     private final AtomicLong proximoIdFaq = new AtomicLong(1);
     private final AtomicLong proximoProtocoloSuporte = new AtomicLong(100);
-    private volatile CanalEntregaSuporte canalEntregaSuporte;
 
-    public AjudaESuporteService() {
-        this(null);
-    }
-
-    public AjudaESuporteService(CanalEntregaSuporte canalEntregaSuporte) {
+    /**
+     * @param sessoes             registo de confiança onde as sessões são resolvidas (obrigatório)
+     * @param canalEntregaSuporte canal de envio para o suporte, ou {@code null} se não configurado
+     * @param categoriasIniciais  catálogo carregado no arranque (pode ser {@code null} para vazio)
+     */
+    public AjudaESuporteService(
+            RegistoSessoes sessoes,
+            CanalEntregaSuporte canalEntregaSuporte,
+            List<CategoriaAjuda> categoriasIniciais
+    ) {
+        this.sessoes = Objects.requireNonNull(sessoes, "O registo de sessoes e obrigatorio.");
         this.canalEntregaSuporte = canalEntregaSuporte;
-    }
-
-    public void setCanalEntregaSuporte(CanalEntregaSuporte canalEntregaSuporte) {
-        this.canalEntregaSuporte = canalEntregaSuporte;
+        validarECarregarCategorias(categoriasIniciais);
     }
 
     public boolean isIntegracaoSuporteDisponivel() {
@@ -347,15 +324,19 @@ public class AjudaESuporteService {
     }
 
     /**
-     * Define o catalogo de categorias de ajuda ativas/inativas.
+     * Substitui o catálogo de categorias. Operação de administração: exige sessão de Administrador.
      *
-     * @param novasCategorias lista de categorias a carregar (pode ser null para limpar)
      * @throws IllegalArgumentException se existir categoria nula, sem id positivo ou duplicada
      */
-    public synchronized void definirCategorias(List<CategoriaAjuda> novasCategorias) {
+    public synchronized void definirCategorias(Sessao sessao, List<CategoriaAjuda> novasCategorias) {
+        exigirAdministrador(sessao, "alterar o catalogo de categorias");
+        validarECarregarCategorias(novasCategorias);
+    }
+
+    private void validarECarregarCategorias(List<CategoriaAjuda> novas) {
         Map<Long, CategoriaAjuda> validadas = new LinkedHashMap<>();
-        if (novasCategorias != null) {
-            for (CategoriaAjuda c : novasCategorias) {
+        if (novas != null) {
+            for (CategoriaAjuda c : novas) {
                 if (c == null) {
                     throw new IllegalArgumentException("A categoria de ajuda nao pode ser nula.");
                 }
@@ -372,17 +353,11 @@ public class AjudaESuporteService {
         categorias.putAll(validadas);
     }
 
-    /**
-     * Lista categorias. Ver categorias inativas exige Administrador ativo.
-     */
-    public synchronized List<CategoriaAjuda> listarCategorias(Utilizador utilizadorAtual, boolean incluirInativas) {
+    /** Ver categorias inativas exige Administrador com sessão válida. */
+    public synchronized List<CategoriaAjuda> listarCategorias(Sessao sessao, boolean incluirInativas) {
         if (incluirInativas) {
-            validarPermissaoAdministrador(utilizadorAtual, "consultar categorias inativas");
+            exigirAdministrador(sessao, "consultar categorias inativas");
         }
-        return listarCategoriasInterno(incluirInativas);
-    }
-
-    private List<CategoriaAjuda> listarCategoriasInterno(boolean incluirInativas) {
         List<CategoriaAjuda> resultado = new ArrayList<>();
         for (CategoriaAjuda c : categorias.values()) {
             if (incluirInativas || isCategoriaAtiva(c.id())) {
@@ -392,43 +367,35 @@ public class AjudaESuporteService {
         return List.copyOf(resultado);
     }
 
-    public synchronized Optional<CategoriaAjuda> procurarCategoriaPorId(Long id) {
-        if (id == null) {
-            return Optional.empty();
-        }
-        return Optional.ofNullable(categorias.get(id));
-    }
-
     /**
-     * Procura uma FAQ por id. Visitantes e utilizadores comuns só recebem FAQs ativas
-     * de categorias ativas; qualquer outra devolve vazio, sem revelar que existe.
-     * Administradores ativos recebem também as inativas.
+     * FAQ por id. Quem não é Administrador ativo só recebe FAQs ativas de categorias ativas;
+     * as restantes devolvem vazio, sem revelar que existem.
      */
-    public synchronized Optional<FaqItem> procurarFaqPorId(Utilizador utilizadorAtual, Long id) {
+    public synchronized Optional<FaqItem> procurarFaqPorId(Sessao sessao, Long id) {
         Optional<FaqRegistro> registro = procurarRegistroPorId(id);
         if (registro.isEmpty()) {
             return Optional.empty();
         }
         FaqRegistro faq = registro.get();
         boolean visivelPublicamente = faq.isAtivo() && isCategoriaAtiva(faq.getCategoriaAjudaId());
-        if (!visivelPublicamente && !isAdministradorAtivo(utilizadorAtual)) {
+        if (!visivelPublicamente && !isAdministradorAtivo(sessao)) {
             return Optional.empty();
         }
         return Optional.of(paraFaqItem(faq));
     }
 
-    /**
-     * Consulta interna, sem verificação de permissão: só é chamada depois de o
-     * overload com {@link Utilizador} já ter validado se {@code incluirInativas}
-     * é permitido. NÃO tornar público — foi exatamente este método, exposto sem
-     * controlo, que permitia a qualquer chamador ver FAQs inativas sem ser
-     * Administrador (ponto 1 da revisão: "operações apenas através de operações
-     * autorizadas").
-     */
-    private synchronized List<FaqItem> consultarFaqs(Long categoriaId, String termoPesquisa, boolean incluirInativas) {
+    /** Pesquisa de FAQs. Incluir inativas exige Administrador com sessão válida. */
+    public synchronized List<FaqItem> consultarFaqs(
+            Sessao sessao,
+            Long categoriaId,
+            String termoPesquisa,
+            boolean incluirInativas
+    ) {
+        if (incluirInativas) {
+            exigirAdministrador(sessao, "consultar perguntas frequentes inativas");
+        }
         String termo = termoPesquisa != null ? normalizarTexto(termoPesquisa) : "";
         List<FaqItem> resultado = new ArrayList<>();
-
         for (FaqRegistro faq : faqs.values()) {
             if (!incluirInativas && (!faq.isAtivo() || !isCategoriaAtiva(faq.getCategoriaAjudaId()))) {
                 continue;
@@ -444,69 +411,49 @@ public class AjudaESuporteService {
         return List.copyOf(resultado);
     }
 
-    public synchronized List<FaqItem> consultarFaqs(
-            Utilizador utilizadorAtual,
-            Long categoriaId,
-            String termoPesquisa,
-            boolean incluirInativas
-    ) {
-        if (incluirInativas) {
-            validarPermissaoAdministrador(utilizadorAtual, "consultar perguntas frequentes inativas");
-        }
-        return consultarFaqs(categoriaId, termoPesquisa, incluirInativas);
-    }
-
-    public synchronized FaqItem criarFaq(Utilizador utilizadorAtual, Long categoriaId, String pergunta, String resposta) {
-        validarPermissaoAdministrador(utilizadorAtual, "criar perguntas frequentes");
+    public synchronized FaqItem criarFaq(Sessao sessao, Long categoriaId, String pergunta, String resposta) {
+        exigirAdministrador(sessao, "criar perguntas frequentes");
         CategoriaAjuda cat = exigirCategoriaValida(categoriaId);
-        FaqRegistro registro = new FaqRegistro(
-                proximoIdFaq.getAndIncrement(),
-                cat,
-                pergunta,
-                resposta,
-                true
-        );
+        FaqRegistro registro = new FaqRegistro(proximoIdFaq.getAndIncrement(), cat, pergunta, resposta, true);
         faqs.put(registro.getId(), registro);
         return paraFaqItem(registro);
     }
 
     public synchronized void editarFaq(
-            Utilizador utilizadorAtual,
+            Sessao sessao,
             FaqItem faq,
             Long categoriaId,
             String pergunta,
             String resposta
     ) {
-        validarPermissaoAdministrador(utilizadorAtual, "editar perguntas frequentes");
-        Long faqId = faq != null ? faq.getId() : null;
-        editarFaqInterno(faqId, categoriaId, pergunta, resposta);
+        exigirAdministrador(sessao, "editar perguntas frequentes");
+        editarFaqInterno(faq != null ? faq.getId() : null, categoriaId, pergunta, resposta);
     }
 
     public synchronized FaqItem editarFaq(
-            Utilizador utilizadorAtual,
+            Sessao sessao,
             Long faqId,
             Long categoriaId,
             String pergunta,
             String resposta
     ) {
-        validarPermissaoAdministrador(utilizadorAtual, "editar perguntas frequentes");
+        exigirAdministrador(sessao, "editar perguntas frequentes");
         return editarFaqInterno(faqId, categoriaId, pergunta, resposta);
     }
 
-    public synchronized void alternarAtivoFaq(Utilizador utilizadorAtual, FaqItem faq) {
-        validarPermissaoAdministrador(utilizadorAtual, "alterar o estado de perguntas frequentes");
-        Long faqId = faq != null ? faq.getId() : null;
-        alternarAtivoInterno(faqId);
+    public synchronized void alternarAtivoFaq(Sessao sessao, FaqItem faq) {
+        exigirAdministrador(sessao, "alterar o estado de perguntas frequentes");
+        alternarAtivoInterno(faq != null ? faq.getId() : null);
     }
 
-    public synchronized FaqItem alternarAtivoFaq(Utilizador utilizadorAtual, Long faqId) {
-        validarPermissaoAdministrador(utilizadorAtual, "alterar o estado de perguntas frequentes");
+    public synchronized FaqItem alternarAtivoFaq(Sessao sessao, Long faqId) {
+        exigirAdministrador(sessao, "alterar o estado de perguntas frequentes");
         return alternarAtivoInterno(faqId);
     }
 
     /**
-     * Atendimento simples por chatbot (antes e depois do login),
-     * considerando apenas FAQs ativas de categorias ativas.
+     * Chatbot público: responde só com FAQs ativas de categorias ativas.
+     * Não usa identidade, por isso não expõe nada além disso.
      */
     public synchronized String responderChatbot(String mensagemUtilizador) {
         if (mensagemUtilizador == null || mensagemUtilizador.isBlank()) {
@@ -516,7 +463,6 @@ public class AjudaESuporteService {
 
         FaqRegistro melhorFaq = null;
         int melhorPontuacao = 0;
-
         for (FaqRegistro faq : faqs.values()) {
             if (!faq.isAtivo() || !isCategoriaAtiva(faq.getCategoriaAjudaId())) {
                 continue;
@@ -539,30 +485,30 @@ public class AjudaESuporteService {
     }
 
     /**
-     * Processa um pedido de contacto de suporte (antes ou depois do login).
-     * Se houver canal configurado, envia pela integracao; caso contrario, regista
-     * apenas em memoria nesta sessao com estado explicito de NAO enviado.
+     * Contacto de suporte. Com sessão válida, o remetente e o e-mail vêm da conta registada.
+     * Sem sessão (antes do login), é obrigatório indicar o e-mail. Uma sessão inválida ou
+     * terminada é recusada, em vez de ser tratada como visitante.
      */
     public synchronized PedidoSuporte enviarContactoSuporte(
-            Utilizador utilizadorAtual,
+            Sessao sessao,
             String contactoEmail,
             String assunto,
             String mensagem
     ) {
+        Optional<ContaAutenticada> conta = resolverSessaoOpcional(sessao);
         String assuntoLimpo = validarAssunto(assunto);
-        String mensagemLimpa = validarTextoObrigatorioBytes(
-                mensagem,
-                "A mensagem de suporte e obrigatoria.",
-                "A mensagem"
-        );
+        String mensagemLimpa = validarTextoObrigatorioBytes(mensagem, "A mensagem de suporte e obrigatoria.", "A mensagem");
 
-        boolean antesDoLogin = utilizadorAtual == null;
-        String remetente = resolverRemetente(utilizadorAtual);
-        String emailFinal = resolverEmailContacto(utilizadorAtual, contactoEmail);
-        long protocolo = proximoProtocoloSuporte.getAndIncrement();
+        boolean antesDoLogin = conta.isEmpty();
+        String remetente = conta.map(c -> c.nome() != null && !c.nome().isBlank() ? c.nome().trim() : "Utilizador")
+                .orElse("Visitante (antes do login)");
+        String emailBase = (contactoEmail != null && !contactoEmail.isBlank())
+                ? contactoEmail
+                : conta.map(ContaAutenticada::email).orElse(null);
+        String emailFinal = validarEmailContacto(emailBase);
 
         PedidoSuporte pedido = processarEntregaSuporte(
-                protocolo,
+                proximoProtocoloSuporte.getAndIncrement(),
                 remetente,
                 emailFinal,
                 assuntoLimpo,
@@ -574,21 +520,48 @@ public class AjudaESuporteService {
         return pedido;
     }
 
-    /**
-     * Lista os pedidos de contacto de suporte (contêm dados pessoais).
-     * Só Administradores ativos podem consultar.
-     */
-    public synchronized List<PedidoSuporte> listarPedidosSuporte(Utilizador utilizadorAtual) {
-        validarPermissaoAdministrador(utilizadorAtual, "consultar os pedidos de suporte");
+    /** Pedidos de suporte contêm dados pessoais: só Administrador com sessão válida. */
+    public synchronized List<PedidoSuporte> listarPedidosSuporte(Sessao sessao) {
+        exigirAdministrador(sessao, "consultar os pedidos de suporte");
         return List.copyOf(pedidosSuporte);
     }
 
-    public boolean isAdministradorAtivo(Utilizador utilizador) {
-        return utilizador != null
-                && utilizador.isAtivo()
-                && !utilizador.isBloqueado()
-                && ehTipoAdministradorAtivo(utilizador);
+    /** true se a sessão pertence a uma conta registada, ativa, não bloqueada e de tipo Administrador. */
+    public synchronized boolean isAdministradorAtivo(Sessao sessao) {
+        return sessoes.resolver(sessao).map(ContaAutenticada::podeAdministrar).orElse(false);
     }
+
+    // ------------------------------------------------------------------ identidade e autorização
+
+    /** Resolve a sessão para a vista da conta; recusa sessão nula, inválida ou terminada. */
+    private ContaAutenticada exigirSessaoValida(Sessao sessao, String acao) {
+        return sessoes.resolver(sessao).orElseThrow(() -> new SecurityException(
+                "Sessao invalida ou terminada: e necessario iniciar sessao para " + acao + "."));
+    }
+
+    /** Exige sessão válida de Administrador, com o estado atual da conta no registo. */
+    private void exigirAdministrador(Sessao sessao, String acao) {
+        ContaAutenticada conta = exigirSessaoValida(sessao, acao);
+        if (!conta.ativa()) {
+            throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
+        }
+        if (conta.bloqueada()) {
+            throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
+        }
+        if (!conta.administrador()) {
+            throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
+        }
+    }
+
+    /** Sessão nula = visitante (Optional vazio). Sessão presente mas inválida = erro. */
+    private Optional<ContaAutenticada> resolverSessaoOpcional(Sessao sessao) {
+        if (sessao == null) {
+            return Optional.empty();
+        }
+        return Optional.of(exigirSessaoValida(sessao, "enviar contacto de suporte"));
+    }
+
+    // ------------------------------------------------------------------ internos
 
     private FaqItem editarFaqInterno(Long faqId, Long categoriaId, String pergunta, String resposta) {
         if (faqId == null) {
@@ -596,8 +569,7 @@ public class AjudaESuporteService {
         }
         FaqRegistro registro = procurarRegistroPorId(faqId)
                 .orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
-        CategoriaAjuda cat = exigirCategoriaValida(categoriaId);
-        registro.editar(cat, pergunta, resposta);
+        registro.editar(exigirCategoriaValida(categoriaId), pergunta, resposta);
         return paraFaqItem(registro);
     }
 
@@ -618,6 +590,13 @@ public class AjudaESuporteService {
         return Optional.ofNullable(faqs.get(id));
     }
 
+    private Optional<CategoriaAjuda> procurarCategoriaPorId(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(categorias.get(id));
+    }
+
     private FaqItem paraFaqItem(FaqRegistro registro) {
         String nomeCategoriaAtual = procurarCategoriaPorId(registro.getCategoriaAjudaId())
                 .map(CategoriaAjuda::nome)
@@ -633,7 +612,6 @@ public class AjudaESuporteService {
         if (atual == null) {
             return false;
         }
-
         Set<Long> visitadas = new HashSet<>();
         while (atual != null) {
             if (!atual.ativo() || !visitadas.add(atual.id())) {
@@ -659,51 +637,6 @@ public class AjudaESuporteService {
         return cat;
     }
 
-    private boolean ehTipoAdministradorAtivo(Utilizador utilizador) {
-        TipoUtilizador tipo = utilizador.getTipoUtilizador();
-        return tipo != null
-                && tipo.isAtivo()
-                && TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
-    }
-
-    private void validarPermissaoAdministrador(Utilizador utilizadorAtual, String acao) {
-        Objects.requireNonNull(acao, "A acao e obrigatoria.");
-        if (utilizadorAtual == null) {
-            throw new SecurityException("Acesso negado: e necessario iniciar sessao como Administrador para " + acao + ".");
-        }
-        if (!utilizadorAtual.isAtivo()) {
-            throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
-        }
-        if (utilizadorAtual.isBloqueado()) {
-            throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
-        }
-        if (!ehTipoAdministradorAtivo(utilizadorAtual)) {
-            throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
-        }
-    }
-
-    private String resolverRemetente(Utilizador utilizadorAtual) {
-        if (utilizadorAtual == null) {
-            return "Visitante (antes do login)";
-        }
-        return (utilizadorAtual.getNome() != null && !utilizadorAtual.getNome().isBlank())
-                ? utilizadorAtual.getNome().trim()
-                : "Utilizador";
-    }
-
-    private String resolverEmailContacto(Utilizador utilizadorAtual, String contactoEmail) {
-        if (utilizadorAtual == null) {
-            if (contactoEmail == null || contactoEmail.isBlank()) {
-                throw new IllegalArgumentException("Indica um e-mail de contacto quando envias suporte antes do login.");
-            }
-            return validarEmailContacto(contactoEmail);
-        }
-        String emailBase = (contactoEmail != null && !contactoEmail.isBlank())
-                ? contactoEmail
-                : utilizadorAtual.getEmail();
-        return validarEmailContacto(emailBase);
-    }
-
     private PedidoSuporte processarEntregaSuporte(
             long protocolo,
             String remetente,
@@ -715,31 +648,15 @@ public class AjudaESuporteService {
     ) {
         CanalEntregaSuporte canal = this.canalEntregaSuporte;
         if (canal == null) {
-            return new PedidoSuporte(
-                    protocolo,
-                    remetente,
-                    emailFinal,
-                    assuntoLimpo,
-                    mensagemLimpa,
-                    agora,
+            return new PedidoSuporte(protocolo, remetente, emailFinal, assuntoLimpo, mensagemLimpa, agora,
                     antesDoLogin,
                     EstadoEntregaSuporte.NAO_ENVIADO_INTEGRACAO_INDISPONIVEL,
                     "O pedido #" + protocolo + " NAO foi enviado ao suporte porque a integracao de envio/persistencia "
-                            + "ainda nao esta configurada. Os dados ficam guardados apenas em memoria durante esta sessao."
-            );
+                            + "ainda nao esta configurada. Os dados ficam guardados apenas em memoria durante esta sessao.");
         }
-
-        PedidoSuporte pedidoParaEnvio = new PedidoSuporte(
-                protocolo,
-                remetente,
-                emailFinal,
-                assuntoLimpo,
-                mensagemLimpa,
-                agora,
-                antesDoLogin,
-                EstadoEntregaSuporte.ENVIADO,
-                "Pedido de suporte #" + protocolo + " enviado ao suporte com sucesso."
-        );
+        PedidoSuporte pedidoParaEnvio = new PedidoSuporte(protocolo, remetente, emailFinal, assuntoLimpo, mensagemLimpa,
+                agora, antesDoLogin, EstadoEntregaSuporte.ENVIADO,
+                "Pedido de suporte #" + protocolo + " enviado ao suporte com sucesso.");
         try {
             canal.enviar(pedidoParaEnvio);
             return pedidoParaEnvio;
@@ -747,19 +664,13 @@ public class AjudaESuporteService {
             String motivo = (e.getMessage() != null && !e.getMessage().isBlank())
                     ? e.getMessage().trim()
                     : "erro inesperado na integracao de suporte";
-            return new PedidoSuporte(
-                    protocolo,
-                    remetente,
-                    emailFinal,
-                    assuntoLimpo,
-                    mensagemLimpa,
-                    agora,
-                    antesDoLogin,
-                    EstadoEntregaSuporte.FALHA_ENVIO,
-                    "Nao foi possivel enviar o pedido #" + protocolo + " ao suporte: " + motivo
-            );
+            return new PedidoSuporte(protocolo, remetente, emailFinal, assuntoLimpo, mensagemLimpa, agora,
+                    antesDoLogin, EstadoEntregaSuporte.FALHA_ENVIO,
+                    "Nao foi possivel enviar o pedido #" + protocolo + " ao suporte: " + motivo);
         }
     }
+
+    // ------------------------------------------------------------------ validações de campos
 
     private static String validarPergunta(String pergunta) {
         if (pergunta == null || pergunta.isBlank()) {
@@ -778,8 +689,7 @@ public class AjudaESuporteService {
         }
         String limpo = texto.trim();
         if (limpo.getBytes(StandardCharsets.UTF_8).length > MAX_RESPOSTA_BYTES) {
-            throw new IllegalArgumentException(
-                    nomeCampo + " nao pode ter mais de " + MAX_RESPOSTA_BYTES + " bytes em UTF-8.");
+            throw new IllegalArgumentException(nomeCampo + " nao pode ter mais de " + MAX_RESPOSTA_BYTES + " bytes em UTF-8.");
         }
         return limpo;
     }
@@ -810,8 +720,7 @@ public class AjudaESuporteService {
         if (texto == null) {
             return "";
         }
-        String semAcentos = Normalizer.normalize(texto, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "");
+        String semAcentos = Normalizer.normalize(texto, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
         return semAcentos.trim().toLowerCase(Locale.ROOT);
     }
 }

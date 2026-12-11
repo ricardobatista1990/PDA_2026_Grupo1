@@ -5,7 +5,7 @@ import java.util.Objects;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.CategoriaAjuda;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.FaqItem;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.PedidoSuporte;
-import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.seguranca.Sessao;
 
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -79,7 +79,7 @@ public class AjudaESuporte {
     private final ObservableList<FaqItem> dadosFaqs = FXCollections.observableArrayList();
 
     private AjudaESuporteService servico;
-    private Utilizador utilizadorAtual;
+    private Sessao sessaoAtual;
     private FaqItem faqSelecionada;
 
     /**
@@ -113,10 +113,11 @@ public class AjudaESuporte {
     }
 
     /**
-     * Pode ser null quando o ecra e aberto antes do login.
+     * Sessao obtida no login (ou null antes do login). O controller nunca constroi identidades:
+     * recebe apenas a credencial emitida pelo {@code RegistoSessoes}.
      */
-    public void setUtilizadorAtual(Utilizador utilizadorAtual) {
-        this.utilizadorAtual = utilizadorAtual;
+    public void setSessao(Sessao sessao) {
+        this.sessaoAtual = sessao;
         sincronizarEstadoSePronto();
     }
 
@@ -124,7 +125,7 @@ public class AjudaESuporte {
         if (servico == null) {
             return;
         }
-        boolean podeVerInativas = servico.isAdministradorAtivo(utilizadorAtual);
+        boolean podeVerInativas = servico.isAdministradorAtivo(sessaoAtual);
         if (chkMostrarInativas != null) {
             if (!podeVerInativas) {
                 chkMostrarInativas.setSelected(false);
@@ -133,7 +134,7 @@ public class AjudaESuporte {
         }
         if (cbCategoria != null) {
             CategoriaAjuda selecionadaAnterior = cbCategoria.getValue();
-            cbCategoria.setItems(FXCollections.observableArrayList(servico.listarCategorias(utilizadorAtual, podeVerInativas)));
+            cbCategoria.setItems(FXCollections.observableArrayList(servico.listarCategorias(sessaoAtual, podeVerInativas)));
             if (selecionadaAnterior != null) {
                 selecionarCategoriaPorId(selecionadaAnterior.id());
             }
@@ -199,7 +200,7 @@ public class AjudaESuporte {
             return;
         }
         chkMostrarInativas.selectedProperty().addListener((obs, antigo, novo) -> {
-            if (servico != null && !servico.isAdministradorAtivo(utilizadorAtual) && Boolean.TRUE.equals(novo)) {
+            if (servico != null && !servico.isAdministradorAtivo(sessaoAtual) && Boolean.TRUE.equals(novo)) {
                 chkMostrarInativas.setSelected(false);
                 return;
             }
@@ -251,7 +252,7 @@ public class AjudaESuporte {
             String assunto = txtAssuntoSuporte != null ? txtAssuntoSuporte.getText() : null;
             String mensagem = txtMensagemSuporte != null ? txtMensagemSuporte.getText() : null;
 
-            PedidoSuporte pedido = servico.enviarContactoSuporte(utilizadorAtual, email, assunto, mensagem);
+            PedidoSuporte pedido = servico.enviarContactoSuporte(sessaoAtual, email, assunto, mensagem);
 
             switch (pedido.estadoEntrega()) {
                 case ENVIADO -> {
@@ -279,7 +280,7 @@ public class AjudaESuporte {
             String pergunta = txtPergunta != null ? txtPergunta.getText() : null;
             String resposta = txtResposta != null ? txtResposta.getText() : null;
 
-            servico.criarFaq(utilizadorAtual, categoriaId, pergunta, resposta);
+            servico.criarFaq(sessaoAtual, categoriaId, pergunta, resposta);
 
             limparFormulario();
             carregarFaqs();
@@ -299,7 +300,7 @@ public class AjudaESuporte {
             String pergunta = txtPergunta != null ? txtPergunta.getText() : null;
             String resposta = txtResposta != null ? txtResposta.getText() : null;
 
-            servico.editarFaq(utilizadorAtual, selecionada, categoriaId, pergunta, resposta);
+            servico.editarFaq(sessaoAtual, selecionada, categoriaId, pergunta, resposta);
 
             carregarFaqs();
             atualizarSelecaoAposOperacao(faqId);
@@ -316,7 +317,7 @@ public class AjudaESuporte {
             FaqItem selecionada = obterFaqSelecionadaObrigatoria("Seleciona uma pergunta na tabela.");
             Long faqId = selecionada.getId();
             boolean estavaAtiva = selecionada.isAtivo();
-            servico.alternarAtivoFaq(utilizadorAtual, selecionada);
+            servico.alternarAtivoFaq(sessaoAtual, selecionada);
 
             carregarFaqs();
             atualizarSelecaoAposOperacao(faqId);
@@ -330,12 +331,12 @@ public class AjudaESuporte {
         if (servico == null) {
             return;
         }
-        boolean podeVerInativas = servico.isAdministradorAtivo(utilizadorAtual);
+        boolean podeVerInativas = servico.isAdministradorAtivo(sessaoAtual);
         boolean mostrarInativas = podeVerInativas && chkMostrarInativas != null && chkMostrarInativas.isSelected();
         Long categoriaId = obterCategoriaIdSelecionada();
         String termo = txtPesquisa != null ? txtPesquisa.getText() : null;
 
-        dadosFaqs.setAll(servico.consultarFaqs(utilizadorAtual, categoriaId, termo, mostrarInativas));
+        dadosFaqs.setAll(servico.consultarFaqs(sessaoAtual, categoriaId, termo, mostrarInativas));
     }
 
     private Long obterCategoriaIdSelecionada() {
