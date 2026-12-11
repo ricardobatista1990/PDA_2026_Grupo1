@@ -1,5 +1,6 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
 import com.gestaofinanceira.model.membro.Membro;
@@ -10,9 +11,25 @@ import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 // Serviço responsável pelo registo e validação de movimentos financeiros
 public class MovimentoService {
+
+    // -- Atributos --
+
+    // Fechos mensais conhecidos (enquanto não há repository, são indicados ao criar o serviço)
+    private final List<FechoMensal> fechos;
+
+    // -- Construtores --
+
+    // Cria o serviço com a fonte de fechos mensais
+    public MovimentoService(List<FechoMensal> fechos) {
+        if (fechos == null) {
+            throw new IllegalArgumentException("Indica os fechos mensais.");
+        }
+        this.fechos = fechos;
+    }
 
     // -- Métodos --
 
@@ -24,8 +41,7 @@ public class MovimentoService {
             LocalDate dataDocumento,
             String descricao,
             String nomeComercial,
-            boolean necessario,
-            FechoMensal fechoMensal) {
+            boolean necessario) {
 
         // O valor tem de ser positivo
         if (valor == null || valor.compareTo(BigDecimal.ZERO) <= 0) {
@@ -59,8 +75,9 @@ public class MovimentoService {
             throw new IllegalArgumentException("Uma criança só pode registar rubricas do tipo Despesa.");
         }
 
-        // Não se pode registar num mês fechado
-        if (fechoMensal != null && fechoMensal.isBloqueado()) {
+        // Não se pode registar num mês fechado do agregado
+        FechoMensal fecho = procurarFecho(membro.getAgregado(), dataDocumento);
+        if (fecho != null && fecho.isBloqueado()) {
             throw new IllegalArgumentException("Não é possível registar movimentos num mês fechado.");
         }
 
@@ -68,5 +85,15 @@ public class MovimentoService {
         return new Movimento(null, membro.getUtilizador(), membro.getAgregado(), rubrica,
                 null, null, null, valor, dataDocumento, LocalDateTime.now(),
                 descricao, nomeComercial, necessario, true, true);
+    }
+
+    // Procura o fecho do agregado no ano e mês da data (null se esse mês nunca foi fechado)
+    private FechoMensal procurarFecho(Agregado agregado, LocalDate data) {
+        for (FechoMensal fecho : fechos) {
+            if (agregado.equals(fecho.getAgregado()) && fecho.getAno() == data.getYear() && fecho.getMes() == data.getMonthValue()) {
+                return fecho;
+            }
+        }
+        return null;
     }
 }
