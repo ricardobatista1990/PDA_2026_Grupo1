@@ -8,6 +8,7 @@ import com.gestaofinanceira.model.movimentos.DespesaRecorrente;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
+import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -36,6 +37,7 @@ public class MovimentoService {
 
     // Valida as regras de negócio e cria um novo movimento financeiro
     public Movimento registarMovimento(
+            Utilizador autenticado,
             Membro membro,
             Rubrica rubrica,
             BigDecimal valor,
@@ -44,7 +46,7 @@ public class MovimentoService {
             String nomeComercial,
             boolean necessario) {
 
-        validarMembro(membro);
+        validarMembro(autenticado, membro);
         validarDados(membro, rubrica, valor, dataDocumento, descricao);
 
         // Cria o movimento com a data de registo atual, ativo e visível
@@ -55,6 +57,7 @@ public class MovimentoService {
 
     // Valida as regras de negócio e altera os dados de um movimento existente
     public Movimento alterarMovimento(
+            Utilizador autenticado,
             Movimento movimento,
             Membro membro,
             Rubrica rubrica,
@@ -64,7 +67,7 @@ public class MovimentoService {
             String nomeComercial,
             boolean necessario) {
 
-        validarAlteravel(movimento, membro);
+        validarAlteravel(autenticado, movimento, membro);
         validarDados(membro, rubrica, valor, dataDocumento, descricao);
 
         // Num movimento recorrente, a data tem de ficar dentro do período da série
@@ -83,15 +86,18 @@ public class MovimentoService {
     }
 
     // Elimina logicamente um movimento: fica inativo, mas não é apagado
-    public void eliminarMovimento(Movimento movimento, Membro membro) {
-        validarAlteravel(movimento, membro);
+    public void eliminarMovimento(Utilizador autenticado, Movimento movimento, Membro membro) {
+        validarAlteravel(autenticado, movimento, membro);
         movimento.setAtivo(false);
     }
 
-    // Valida que o membro existe e tem participação ativa no agregado
-    private void validarMembro(Membro membro) {
+    // Valida que o membro tem participação ativa e é o utilizador autenticado
+    private void validarMembro(Utilizador autenticado, Membro membro) {
         if (membro == null || !membro.isAtivo()) {
             throw new IllegalArgumentException("O membro tem de ter participação ativa no agregado.");
+        }
+        if (autenticado == null || !autenticado.equals(membro.getUtilizador())) {
+            throw new IllegalArgumentException("O membro não corresponde ao utilizador autenticado.");
         }
     }
 
@@ -148,8 +154,8 @@ public class MovimentoService {
     }
 
     // Valida que o movimento existe, está ativo, não está bloqueado e pertence ao agregado do membro
-    private void validarAlteravel(Movimento movimento, Membro membro) {
-        validarMembro(membro);
+    private void validarAlteravel(Utilizador autenticado, Movimento movimento, Membro membro) {
+        validarMembro(autenticado, membro);
 
         if (movimento == null || !movimento.isAtivo()) {
             throw new IllegalArgumentException("O movimento tem de existir e estar ativo.");
