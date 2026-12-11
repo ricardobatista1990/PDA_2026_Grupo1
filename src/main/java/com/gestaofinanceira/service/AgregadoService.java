@@ -523,35 +523,48 @@ public final class AgregadoService {
 
     /**
      * Obtém o único gestor adulto ativo de um agregado ativo.
+     * Apenas membros com participação ativa no agregado ({@code Gestor}, {@code Membro} ou {@code Crianca})
+     * têm permissão de consulta; não-membros (incluindo {@code Administrador}), contas inativas/bloqueadas
+     * e membros históricos ({@code Pendente}, {@code Saiu} ou {@code Removido}) são rejeitados.
+     * A cópia devolvida omite credenciais ({@code palavraPasse == null}).
      *
-     * @param agregado agregado a consultar
-     * @return participação ativa do gestor
-     * @throws IllegalArgumentException se o agregado for nulo
-     * @throws IllegalStateException    se o agregado não existir/estiver inativo ou se não existir exatamente um gestor adulto ativo
+     * @param agregado    agregado a consultar
+     * @param solicitante utilizador ativo que solicita a consulta
+     * @return cópia profunda defensiva da participação ativa do gestor (sem palavra-passe)
+     * @throws IllegalArgumentException se o agregado ou o solicitante (ou o seu tipo) forem nulos
+     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não estiver ativo/autorizado
+     *                                  ou se não existir exatamente um gestor adulto ativo
      */
-    public Membro obterGestorAtivo(Agregado agregado) {
+    public Membro obterGestorAtivo(Agregado agregado, Utilizador solicitante) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
+        Utilizador solicitanteCanonico = validarUtilizadorAtivoComCanonico(solicitante);
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
+        exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteCanonico);
         return copiarMembro(validarEObterGestorAtivo(agregadoRegistado));
     }
 
     /**
-     * Procura um agregado ativo registado pelo seu identificador persistente ({@code INT UNSIGNED}).
-     * Respeita a eliminação lógica, devolvendo vazio caso o agregado esteja inativo ou não exista.
+     * Procura um agregado ativo registado pelo seu identificador persistente ({@code INT UNSIGNED}),
+     * validando a autorização do utilizador solicitante.
+     * Respeita a eliminação lógica e o controlo de acesso: devolve vazio caso o agregado não exista,
+     * esteja inativo ou o solicitante não possua participação ativa no agregado (evitando enumeração de IDs).
      *
-     * @param id identificador positivo do agregado
-     * @return {@link Optional} com o agregado ativo encontrado ou vazio
-     * @throws IllegalArgumentException se {@code id} for nulo ou fora do intervalo válido
-     * @throws IllegalStateException    se o agregado encontrado apresentar invariante de gestor corrompida
+     * @param id          identificador positivo do agregado
+     * @param solicitante utilizador ativo que solicita a consulta
+     * @return {@link Optional} com cópia defensiva do agregado ativo encontrado ou vazio se inacessível/inexistente
+     * @throws IllegalArgumentException se {@code id} for nulo/fora do intervalo válido ou se {@code solicitante} (ou o seu tipo) for nulo
+     * @throws IllegalStateException    se o solicitante estiver inativo/bloqueado, se o catálogo estiver inválido
+     *                                  ou se o agregado autorizado apresentar invariante de gestor corrompida
      */
-    public Optional<Agregado> procurarPorId(Long id) {
+    public Optional<Agregado> procurarPorId(Long id, Utilizador solicitante) {
         validarCatalogo(papelGestor, estadoAtivo, true);
         sincronizarRegistosAuth();
         ValidacaoId.validarObrigatorio(id, "O identificador do agregado é obrigatório.");
+        Utilizador solicitanteCanonico = validarUtilizadorAtivoComCanonico(solicitante);
         for (Agregado agregado : agregados) {
             if (id.equals(agregado.getId())) {
-                if (!agregado.isAtivo()) {
+                if (!agregado.isAtivo() || !temParticipacaoAtiva(agregado, solicitanteCanonico)) {
                     return Optional.empty();
                 }
                 validarEObterGestorAtivo(agregado);
@@ -799,26 +812,6 @@ public final class AgregadoService {
             return null;
         }
         TipoUtilizador tipoCopia = copiarTipoUtilizador(original.getTipoUtilizador());
-        if (tipoCopia != null
-                && original.getNome() != null
-                && original.getEmail() != null
-                && original.getPalavraPasse() != null
-                && original.getDataRegisto() != null) {
-            return new Utilizador(
-                    original.getId(),
-                    tipoCopia,
-                    original.getNome(),
-                    original.getEmail(),
-                    original.getNif(),
-                    original.getPalavraPasse(),
-                    original.getDataRegisto(),
-                    original.getUltimoLogin(),
-                    original.getTentativasFalhadas(),
-                    original.isBloqueado(),
-                    original.getDataBloqueio(),
-                    original.isAtivo()
-            );
-        }
         Utilizador copia = new Utilizador();
         if (original.getId() != null) {
             copia.setId(original.getId());
@@ -833,9 +826,7 @@ public final class AgregadoService {
             copia.setEmail(original.getEmail());
         }
         copia.setNif(original.getNif());
-        if (original.getPalavraPasse() != null) {
-            copia.setPalavraPasse(original.getPalavraPasse());
-        }
+        // Nunca copiar palavraPasse (hash PBKDF2) para cópias devolvidas pela API pública.
         if (original.getDataRegisto() != null) {
             copia.setDataRegisto(original.getDataRegisto());
         }
