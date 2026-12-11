@@ -377,11 +377,7 @@ public final class AgregadoService {
         if (membro.getPapelAgregado() == null) {
             throw new IllegalArgumentException("O papel no agregado é obrigatório.");
         }
-        if (membro.getEstadoParticipacao() == null
-                || membro.getEstadoParticipacao().getDesignacao() == null
-                || membro.getEstadoParticipacao().getDesignacao().isBlank()) {
-            throw new IllegalArgumentException("O estado da participação é obrigatório.");
-        }
+        validarDesignacaoEstadoParticipacao(membro.getEstadoParticipacao());
         if (membro.getDataEntrada() == null) {
             throw new IllegalArgumentException("A data de entrada do membro é obrigatória.");
         }
@@ -459,13 +455,13 @@ public final class AgregadoService {
             }
         }
 
-        if (membro.isAtivo()) {
+        if (isParticipacaoAberta(membro)) {
             validarUtilizadorAtivo(utilizadorEfetivo);
             if (isPapelGestor(membro.getPapelAgregado())) {
                 throw new IllegalStateException("O agregado já possui um gestor ativo.");
             }
-            if (temParticipacaoAtiva(agregadoRegistado, utilizadorEfetivo)) {
-                throw new IllegalStateException("O utilizador já possui uma participação ativa neste agregado.");
+            if (procurarParticipacaoAberta(agregadoRegistado, utilizadorEfetivo) != null) {
+                throw new IllegalStateException("O utilizador já possui uma participação aberta neste agregado.");
             }
         }
 
@@ -563,12 +559,12 @@ public final class AgregadoService {
 
         List<Membro> membrosCopia = new ArrayList<>(membrosAtivos.size());
         for (Membro membro : membrosAtivos) {
-            membrosCopia.add(copiarMembro(membro));
+            membrosCopia.add(copiarMembroParaSolicitante(membro, solicitanteEfetivo, gestorAtivo));
         }
         return DetalheAgregado.deCopiasProntas(
                 this,
                 copiarAgregado(agregadoRegistado),
-                copiarMembro(gestorAtivo),
+                copiarMembroParaSolicitante(gestorAtivo, solicitanteEfetivo, gestorAtivo),
                 membrosCopia,
                 individual
         );
@@ -577,7 +573,9 @@ public final class AgregadoService {
     /**
      * Lista os membros com participação ativa ({@code Ativa} e sem data de saída) de um agregado ativo (UC46).
      * Apenas membros com participação ativa no agregado e identidade confiável registada neste serviço
-     * têm permissão de consulta.
+     * têm permissão de consulta. Para solicitantes não-gestores ({@code Membro} ou {@code Crianca}),
+     * os campos privados de terceiros ({@code tipoTrabalhador}, {@code rendimentoMensal} e {@code convite})
+     * são omitidos.
      *
      * @param agregado    agregado a consultar
      * @param solicitante utilizador com identidade confiável que solicita a consulta
@@ -592,12 +590,12 @@ public final class AgregadoService {
         Utilizador solicitanteEfetivo = validarSolicitanteConfiavel(solicitante);
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
         exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteEfetivo);
-        validarEObterGestorAtivo(agregadoRegistado);
+        Membro gestorAtivo = validarEObterGestorAtivo(agregadoRegistado);
 
         List<Membro> membrosAtivos = obterMembrosAtivosInterno(agregadoRegistado);
         List<Membro> copias = new ArrayList<>(membrosAtivos.size());
         for (Membro membro : membrosAtivos) {
-            copias.add(copiarMembro(membro));
+            copias.add(copiarMembroParaSolicitante(membro, solicitanteEfetivo, gestorAtivo));
         }
         return Collections.unmodifiableList(copias);
     }
@@ -687,7 +685,7 @@ public final class AgregadoService {
             if (membro.getAgregado() != null
                     && mesmoAgregado(membro.getAgregado(), agregadoRegistado)
                     && correspondeAoEstado(membro, designacaoEstado)) {
-                copias.add(copiarMembro(membro));
+                copias.add(copiarMembroParaSolicitante(membro, solicitanteEfetivo, gestorAtivo));
             }
         }
         return Collections.unmodifiableList(copias);
@@ -730,9 +728,10 @@ public final class AgregadoService {
         exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteEfetivo);
         Membro gestorAtivo = validarEObterGestorAtivo(agregadoRegistado);
 
-        MembroGerido membroCanonico = procurarMembroRegistado(membroAlvo);
+        MembroGerido membroCanonico = procurarMembroConfiavel(membroAlvo);
         if (membroCanonico == null) {
-            throw new IllegalStateException("O membro indicado não está registado neste serviço.");
+            throw new IllegalStateException(
+                    "O membro indicado não corresponde a uma participação confiável registada neste serviço.");
         }
         if (membroCanonico.getAgregado() == null
                 || !mesmoAgregado(membroCanonico.getAgregado(), agregadoRegistado)) {
@@ -1024,11 +1023,26 @@ public final class AgregadoService {
             }
         }
 
-        EstadoConvite estadoCanceladoCopia = copiarEstadoConvite(estadoCancelado);
+        // Passagem 1: atualizar validade de todos os convites pendentes antes de cancelar qualquer um,
+        // garantindo que falhas no catálogo 'Expirado' do ConviteService abortam antes de qualquer cancelamento.
+        List<Convite> aindaPendentes = new ArrayList<>();
         for (Convite convite : pendentesParaCancelar) {
             EstadoConvite estadoAtual = conviteService.consultarEstado(convite);
             if (EstadoConvite.PENDENTE.equals(estadoAtual.getDesignacao())) {
-                conviteService.cancelar(convite, estadoCanceladoCopia);
+                aindaPendentes.add(convite);
+            }
+        }
+
+        // Passagem 2: cancelar cada convite ainda pendente com cópia independente de estadoCancelado,
+        // tolerando apenas a expiração ocorrida exatamente na fronteira dos 21 dias entre as duas passagens.
+        for (Convite convite : aindaPendentes) {
+            try {
+                conviteService.cancelar(convite, copiarEstadoConvite(estadoCancelado));
+            } catch (IllegalStateException e) {
+                if (convite.getEstado() == null
+                        || !EstadoConvite.EXPIRADO.equals(convite.getEstado().getDesignacao())) {
+                    throw e;
+                }
             }
         }
 
@@ -1057,7 +1071,8 @@ public final class AgregadoService {
         Utilizador solicitanteCanonico = validarSolicitanteConfiavel(solicitante);
         Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
         exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteCanonico);
-        return copiarMembro(validarEObterGestorAtivo(agregadoRegistado));
+        Membro gestorAtivo = validarEObterGestorAtivo(agregadoRegistado);
+        return copiarMembroParaSolicitante(gestorAtivo, solicitanteCanonico, gestorAtivo);
     }
 
     /**
@@ -1298,6 +1313,27 @@ public final class AgregadoService {
         return copia;
     }
 
+    private Membro copiarMembroParaSolicitante(Membro original, Utilizador solicitanteEfetivo, Membro gestorAtivo) {
+        if (original == null) {
+            return null;
+        }
+        boolean acessoCompleto = (gestorAtivo != null && gestorAtivo.getUtilizador() == solicitanteEfetivo)
+                || original.getUtilizador() == solicitanteEfetivo;
+        return acessoCompleto ? copiarMembro(original) : copiarMembroSemDadosPrivados(original);
+    }
+
+    private Membro copiarMembroSemDadosPrivados(Membro original) {
+        if (original == null) {
+            return null;
+        }
+        Membro canonico = copiasMembroParaCanonico.getOrDefault(original, original);
+        Utilizador utilizadorCopia = copiarUtilizador(original.getUtilizador());
+        Agregado agregadoCopia = copiarAgregado(original.getAgregado());
+        Membro copia = construirCopiaMembro(original, utilizadorCopia, agregadoCopia, false);
+        copiasMembroParaCanonico.put(copia, canonico);
+        return copia;
+    }
+
     private Membro copiarMembro(Membro original) {
         if (original == null) {
             return null;
@@ -1305,7 +1341,7 @@ public final class AgregadoService {
         Membro canonico = copiasMembroParaCanonico.getOrDefault(original, original);
         Utilizador utilizadorCopia = copiarUtilizador(original.getUtilizador());
         Agregado agregadoCopia = copiarAgregado(original.getAgregado());
-        Membro copia = construirCopiaMembro(original, utilizadorCopia, agregadoCopia);
+        Membro copia = construirCopiaMembro(original, utilizadorCopia, agregadoCopia, true);
         copiasMembroParaCanonico.put(copia, canonico);
         if (copia.getConvite() != null) {
             convitesExternosRegistados.add(copia.getConvite());
@@ -1504,16 +1540,21 @@ public final class AgregadoService {
         return construirCopiaMembro(
                 original,
                 copiarUtilizadorDestacado(original.getUtilizador()),
-                copiarAgregadoDestacado(original.getAgregado())
+                copiarAgregadoDestacado(original.getAgregado()),
+                true
         );
     }
 
-    private static Membro construirCopiaMembro(Membro original, Utilizador utilizadorCopia, Agregado agregadoCopia) {
+    private static Membro construirCopiaMembro(Membro original, Utilizador utilizadorCopia,
+                                               Agregado agregadoCopia, boolean incluirDadosPrivados) {
         PapelAgregado papelCopia = copiarPapelAgregado(original.getPapelAgregado());
         EstadoParticipacao estadoCopia = copiarEstadoParticipacao(original.getEstadoParticipacao());
         TipoUtilizador tipoUtilizador = (utilizadorCopia != null) ? utilizadorCopia.getTipoUtilizador() : null;
-        Convite conviteCopia = copiarConvite(original.getConvite(), tipoUtilizador);
-        TipoTrabalhador tipoTrabalhadorCopia = copiarTipoTrabalhador(original.getTipoTrabalhador());
+        Convite conviteCopia = incluirDadosPrivados ? copiarConvite(original.getConvite(), tipoUtilizador) : null;
+        TipoTrabalhador tipoTrabalhadorCopia = incluirDadosPrivados
+                ? copiarTipoTrabalhador(original.getTipoTrabalhador())
+                : null;
+        BigDecimal rendimentoCopia = incluirDadosPrivados ? original.getRendimentoMensal() : null;
 
         if (utilizadorCopia != null
                 && agregadoCopia != null
@@ -1528,7 +1569,7 @@ public final class AgregadoService {
                     estadoCopia,
                     conviteCopia,
                     tipoTrabalhadorCopia,
-                    original.getRendimentoMensal(),
+                    rendimentoCopia,
                     original.getDataEntrada(),
                     original.getDataSaida()
             );
@@ -1553,7 +1594,7 @@ public final class AgregadoService {
             copia.setConvite(conviteCopia);
         }
         copia.setTipoTrabalhador(tipoTrabalhadorCopia);
-        copia.setRendimentoMensal(original.getRendimentoMensal());
+        copia.setRendimentoMensal(rendimentoCopia);
         if (original.getDataEntrada() != null) {
             copia.setDataEntrada(original.getDataEntrada());
         }
