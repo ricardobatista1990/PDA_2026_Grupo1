@@ -6,15 +6,28 @@ import java.math.RoundingMode;
 // Serviço que calcula o progresso dos objetivos de poupança
 public class ObjetivoPoupancaService {
 
-    // ========== ATRIBUTOS ==========
+    // -- Atributos --
 
     // Valor usado para converter o rácio em percentagem e limitar o máximo
     private static final BigDecimal CEM = new BigDecimal("100");
 
-    // ========== MÉTODOS ==========
+    // -- Métodos --
 
     // Calcula o progresso do objetivo em percentagem (de 0 a 100)
     public BigDecimal calcularProgresso(BigDecimal totalRendimentos, BigDecimal totalDespesas, BigDecimal valorAlvo) {
+
+        // Os totais têm de existir e não podem ser negativos
+        if (totalRendimentos == null || totalRendimentos.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("O total de rendimentos tem de existir e não pode ser negativo.");
+        }
+        if (totalDespesas == null || totalDespesas.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("O total de despesas tem de existir e não pode ser negativo.");
+        }
+
+        // O valor alvo tem de existir e ser maior que zero
+        if (valorAlvo == null || valorAlvo.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("O valor alvo tem de ser maior que zero.");
+        }
 
         // Dinheiro poupado = o que se ganhou menos o que se gastou
         BigDecimal poupado = totalRendimentos.subtract(totalDespesas);
