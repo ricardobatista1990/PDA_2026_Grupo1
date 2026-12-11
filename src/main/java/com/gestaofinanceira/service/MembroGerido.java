@@ -22,7 +22,8 @@ import java.time.LocalDateTime;
  *   <li>todos os mutadores estruturais ({@code setUtilizador}, {@code setAgregado}, {@code setPapelAgregado},
  *       {@code setEstadoParticipacao}, {@code setConvite}, {@code setDataEntrada}, {@code setDataSaida} e
  *       {@code registarSaida}) ficam bloqueados com {@link IllegalStateException}, tanto antes como depois
- *       de atribuir o identificador;</li>
+ *       de atribuir o identificador (o encerramento controlado é feito apenas pelos serviços deste pacote
+ *       através de {@link #registarSaidaInterno(EstadoParticipacao, LocalDateTime)});</li>
  *   <li>{@link #setTipoTrabalhador(TipoTrabalhador)} e {@link #setRendimentoMensal(BigDecimal)} permanecem
  *       disponíveis, e {@code equals}, {@code hashCode} e {@code toString} mantêm simetria total com {@link Membro}.</li>
  * </ul>
@@ -128,6 +129,15 @@ final class MembroGerido extends Membro {
             throw new IllegalStateException(
                     "Não é permitido encerrar diretamente uma participação gerida fora do serviço.");
         }
+        super.registarSaida(estadoFinal, dataSaida);
+    }
+
+    /**
+     * Encerra a participação de forma controlada exclusivamente a partir dos serviços
+     * do pacote {@code com.gestaofinanceira.service}, preservando todas as validações
+     * de {@link Membro#registarSaida(EstadoParticipacao, LocalDateTime)}.
+     */
+    void registarSaidaInterno(EstadoParticipacao estadoFinal, LocalDateTime dataSaida) {
         super.registarSaida(estadoFinal, dataSaida);
     }
 }

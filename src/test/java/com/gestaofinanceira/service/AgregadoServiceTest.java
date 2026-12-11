@@ -22,6 +22,7 @@ import com.gestaofinanceira.model.membro.TipoTrabalhador;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AgregadoService.DetalheAgregado;
+import com.gestaofinanceira.service.AgregadoService.DetalheMembro;
 import com.gestaofinanceira.service.AgregadoService.ResultadoCriacaoAgregado;
 import com.gestaofinanceira.service.AuthService.ResultadoRegisto;
 import java.lang.reflect.Field;
@@ -1107,6 +1108,424 @@ class AgregadoServiceTest {
             assertThrows(UnsupportedOperationException.class,
                     () -> agregadoService.listarMembrosAtivos(ag, crianca).clear());
             assertNotEquals(detalhe.getGestorAtivo().getUtilizador().getEmail(), crianca.getEmail());
+        }
+    }
+
+    // =========================================================================
+    // 4. D07 · Etapa 1: Construtores completos, MembroGerido, copiarConvite,
+    //    UC48 (listar membros) e UC49 (detalhar membro)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("D07 · Etapa 1: base, catálogo, copiarConvite (Criança) e listagem/detalhe de membros (UC48–49)")
+    class Etapa1GerirMembrosTests {
+
+        private AgregadoService criarServicoCompleto() {
+            return new AgregadoService(authService, papelGestor, estadoAtivo, estadoSaiu, estadoRemovido, relogio);
+        }
+
+        private Utilizador fabricarSpoofComMesmoId(Utilizador original) {
+            return new Utilizador(
+                    original.getId(),
+                    original.getTipoUtilizador(),
+                    original.getNome(),
+                    original.getEmail(),
+                    original.getNif(),
+                    "pbkdf2_sha256$100000$ZmFrZXNhbHQ=$ZmFrZWhhc2g=",
+                    DATA_BASE,
+                    null,
+                    0,
+                    false,
+                    null,
+                    true
+            );
+        }
+
+        @Test
+        @DisplayName("Construtores completos D07 validam estadoSaiu/estadoRemovido e detetam mutação externa de catálogo")
+        void construtoresCompletosEMutacaoCatalogo() {
+            // Validação no construtor -> IllegalArgumentException
+            assertThrows(IllegalArgumentException.class, () -> new AgregadoService(
+                    authService, papelGestor, estadoAtivo, null, estadoRemovido, relogio));
+            assertThrows(IllegalArgumentException.class, () -> new AgregadoService(
+                    authService, papelGestor, estadoAtivo, estadoSaiu, null, relogio));
+            assertThrows(IllegalArgumentException.class, () -> new AgregadoService(
+                    authService, papelGestor, estadoAtivo, estadoRemovido, estadoRemovido, relogio));
+            assertThrows(IllegalArgumentException.class, () -> new AgregadoService(
+                    authService, papelGestor, estadoAtivo, estadoSaiu, estadoSaiu, relogio));
+            assertThrows(IllegalArgumentException.class, () -> new AgregadoService(
+                    authService, papelGestor, estadoAtivo, estadoSaiu, estadoRemovido, null));
+
+            // Construtor sem Clock funciona normalmente
+            AgregadoService servicoSemClock = new AgregadoService(
+                    authService, papelGestor, estadoAtivo, estadoSaiu, estadoRemovido);
+            ResultadoRegisto reg = authService.registarConta("Marta", "marta@exemplo.pt", "SenhaForte1!");
+            assertEquals(1, servicoSemClock.listarAgregadosDoUtilizador(reg.getUtilizador()).size());
+
+            // Mutação posterior de estadoSaiu -> IllegalStateException nas operações
+            EstadoParticipacao saiuMutavel = new EstadoParticipacao(
+                    3L, EstadoParticipacao.DESIGNACAO_SAIU, "Membro saiu");
+            EstadoParticipacao removidoMutavel = new EstadoParticipacao(
+                    4L, EstadoParticipacao.DESIGNACAO_REMOVIDO, "Membro removido");
+            AgregadoService servico = new AgregadoService(
+                    authService, papelGestor, estadoAtivo, saiuMutavel, removidoMutavel, relogio);
+            ResultadoCriacaoAgregado criacao = servico.criarAgregado(reg.getUtilizador(), "Casa Marta");
+
+            saiuMutavel.setDesignacao("Corrompido");
+            assertThrows(IllegalStateException.class,
+                    () -> servico.listarMembros(criacao.getAgregado(), reg.getUtilizador(), true));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(
+                            criacao.getAgregado(), criacao.getMembroGestor(), reg.getUtilizador()));
+
+            // Restaurar saiu e corromper removido -> também detetado
+            saiuMutavel.setDesignacao(EstadoParticipacao.DESIGNACAO_SAIU);
+            removidoMutavel.setDesignacao("Invalido");
+            assertThrows(IllegalStateException.class,
+                    () -> servico.listarMembrosPorEstado(criacao.getAgregado(), estadoAtivo, reg.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.criarAgregado(reg.getUtilizador(), "Outra Casa"));
+        }
+
+        @Test
+        @DisplayName("MembroGerido.registarSaidaInterno é package-private, encerra corretamente e mantém mutadores públicos bloqueados")
+        void membroGeridoRegistarSaidaInternoEVisibilidade() throws Exception {
+            Method metodo = MembroGerido.class.getDeclaredMethod(
+                    "registarSaidaInterno", EstadoParticipacao.class, LocalDateTime.class);
+            int mods = metodo.getModifiers();
+            assertFalse(Modifier.isPublic(mods), "registarSaidaInterno não pode ser public.");
+            assertFalse(Modifier.isProtected(mods), "registarSaidaInterno não pode ser protected.");
+            assertFalse(Modifier.isPrivate(mods), "registarSaidaInterno deve ser package-private.");
+
+            ResultadoRegisto reg = authService.registarConta("Diogo", "diogo@exemplo.pt", "SenhaForte1!");
+            MembroGerido gerido = assertInstanceOf(MembroGerido.class, reg.getMembro());
+
+            // Método público continua bloqueado
+            assertThrows(IllegalStateException.class,
+                    () -> gerido.registarSaida(estadoSaiu, DATA_BASE.plusHours(1)));
+
+            // Validações preservadas via super.registarSaida
+            assertThrows(IllegalArgumentException.class,
+                    () -> gerido.registarSaidaInterno(estadoPendente, DATA_BASE.plusHours(1)));
+            assertThrows(IllegalArgumentException.class,
+                    () -> gerido.registarSaidaInterno(estadoSaiu, DATA_BASE.minusMinutes(1)));
+
+            // Encerramento válido com dataSaida >= dataEntrada
+            LocalDateTime saida = DATA_BASE.plusHours(2);
+            gerido.registarSaidaInterno(estadoRemovido, saida);
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO, gerido.getEstadoParticipacao().getDesignacao());
+            assertEquals(saida, gerido.getDataSaida());
+            assertFalse(gerido.isAtivo());
+
+            // Não permite encerrar duas vezes
+            assertThrows(IllegalStateException.class,
+                    () -> gerido.registarSaidaInterno(estadoSaiu, DATA_BASE.plusHours(3)));
+        }
+
+        @Test
+        @DisplayName("copiarConvite preserva TipoUtilizador Crianca e mantém uq_membro_convite incluindo DetalheMembro.getConvite()")
+        void copiarConvitePreservaCriancaEUnicidadeConvite() {
+            AgregadoService servico = criarServicoCompleto();
+            ResultadoRegisto regPai = authService.registarConta("Pai", "pai@exemplo.pt", "SenhaForte1!");
+            ResultadoCriacaoAgregado criacao = servico.criarAgregado(regPai.getUtilizador(), "Casa Família");
+            Agregado ag = servico.atribuirIdAgregado(criacao.getAgregado(), 50L);
+
+            Utilizador crianca1 = criarCrianca(501L, "Tomás", "tomas@exemplo.pt");
+            Utilizador crianca2 = criarCrianca(502L, "Bia", "bia@exemplo.pt");
+            Convite conviteCrianca = new Convite(
+                    700L,
+                    50L,
+                    tipoCrianca,
+                    estadoConviteAceite,
+                    "tomas@exemplo.pt",
+                    DATA_BASE,
+                    DATA_BASE.plusMinutes(5)
+            );
+
+            Membro membroCrianca = servico.registarMembro(new Membro(
+                    601L,
+                    crianca1,
+                    ag,
+                    papelCrianca,
+                    estadoAtivo,
+                    conviteCrianca,
+                    null,
+                    null,
+                    DATA_BASE,
+                    null
+            ));
+
+            assertNotNull(membroCrianca.getConvite());
+            assertNotSame(conviteCrianca, membroCrianca.getConvite());
+            assertEquals(tipoCrianca.getId(), membroCrianca.getConvite().getTipoUtilizadorId());
+            assertEquals("tomas@exemplo.pt", membroCrianca.getConvite().getEmail());
+            assertEquals(EstadoConvite.ACEITE, membroCrianca.getConvite().getEstado().getDesignacao());
+
+            // Também preservado em DetalheMembro e com unicidade uq_membro_convite mantida
+            DetalheMembro detalhe = servico.consultarDetalheMembro(ag, membroCrianca, regPai.getUtilizador());
+            Convite conviteDoDetalhe = detalhe.getConvite();
+            assertNotNull(conviteDoDetalhe);
+            assertNotSame(membroCrianca.getConvite(), conviteDoDetalhe);
+            assertEquals(tipoCrianca.getId(), conviteDoDetalhe.getTipoUtilizadorId());
+
+            // Convite sem ID (rastreio por referência): também não pode ser reutilizado a partir de DetalheMembro
+            Convite conviteCriancaSemId = new Convite(50L, tipoCrianca, estadoConvitePendente, "bia@exemplo.pt", DATA_BASE);
+            Membro membroCrianca2 = servico.registarMembro(new Membro(
+                    null,
+                    crianca2,
+                    ag,
+                    papelCrianca,
+                    estadoPendente,
+                    conviteCriancaSemId,
+                    null,
+                    null,
+                    DATA_BASE,
+                    null
+            ));
+            DetalheMembro detalhe2 = servico.consultarDetalheMembro(ag, membroCrianca2, regPai.getUtilizador());
+            Convite copiaConviteSemId = detalhe2.getConvite();
+            assertNotNull(copiaConviteSemId);
+            assertEquals(tipoCrianca.getId(), copiaConviteSemId.getTipoUtilizadorId());
+
+            Utilizador crianca3 = criarCrianca(503L, "Rui", "rui@exemplo.pt");
+            assertThrows(IllegalStateException.class, () -> servico.registarMembro(new Membro(
+                    null, crianca3, ag, papelCrianca, estadoPendente, conviteCriancaSemId, null, null, DATA_BASE, null)));
+            assertThrows(IllegalStateException.class, () -> servico.registarMembro(new Membro(
+                    null, crianca3, ag, papelCrianca, estadoPendente, copiaConviteSemId, null, null, DATA_BASE, null)));
+        }
+
+        @Test
+        @DisplayName("UC48: listarMembros e listarMembrosPorEstado respeitam visibilidade (Gestor vs Membro/Criança) e estados SQL")
+        void uc48ListarMembrosEPorEstadoComPermissoes() {
+            AgregadoService servico = criarServicoCompleto();
+            ResultadoRegisto regGestor = authService.registarConta("Ana", "ana@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regAtivo = authService.registarConta("Bruno", "bruno@exemplo.pt", "SenhaForte2!");
+            ResultadoRegisto regPendente = authService.registarConta("Carla", "carla@exemplo.pt", "SenhaForte3!");
+            ResultadoRegisto regSaiu = authService.registarConta("David", "david@exemplo.pt", "SenhaForte4!");
+            ResultadoRegisto regRemovido = authService.registarConta("Eva", "eva@exemplo.pt", "SenhaForte5!");
+            ResultadoRegisto regExterno = authService.registarConta("Fábio", "fabio@exemplo.pt", "SenhaForte6!");
+
+            regGestor.getUtilizador().setId(1L);
+            regAtivo.getUtilizador().setId(2L);
+            Utilizador crianca = criarCrianca(3L, "Inês", "ines@exemplo.pt");
+            Utilizador admin = criarAdministrador(99L, "Admin", "admin@exemplo.pt");
+
+            ResultadoCriacaoAgregado criacao = servico.criarAgregado(regGestor.getUtilizador(), "Casa Completa");
+            Agregado ag = servico.atribuirIdAgregado(criacao.getAgregado(), 60L);
+
+            servico.registarMembro(new Membro(101L, regAtivo.getUtilizador(), ag, papelMembro, estadoAtivo,
+                    null, tipoContaOutrem, new BigDecimal("1750.50"), DATA_BASE, null));
+            servico.registarMembro(new Membro(102L, crianca, ag, papelCrianca, estadoAtivo,
+                    null, null, null, DATA_BASE, null));
+            servico.registarMembro(new Membro(103L, regPendente.getUtilizador(), ag, papelMembro, estadoPendente,
+                    null, null, null, DATA_BASE, null));
+            servico.registarMembro(new Membro(104L, regSaiu.getUtilizador(), ag, papelMembro, estadoSaiu,
+                    null, null, null, DATA_BASE, DATA_BASE.plusDays(1)));
+            servico.registarMembro(new Membro(105L, regRemovido.getUtilizador(), ag, papelMembro, estadoRemovido,
+                    null, null, null, DATA_BASE, DATA_BASE.plusDays(2)));
+
+            // Gestor: listarMembros sem histórico = Ativa (3) + Pendente (1) = 4
+            List<Membro> abertos = servico.listarMembros(ag, regGestor.getUtilizador(), false);
+            assertEquals(4, abertos.size());
+            assertThrows(UnsupportedOperationException.class, abertos::clear);
+            for (Membro m : abertos) {
+                verificarSemCredenciais(m, regGestor.getUtilizador().getPalavraPasse());
+            }
+
+            // Gestor: listarMembros com histórico = todos (6)
+            List<Membro> todos = servico.listarMembros(ag, regGestor.getUtilizador(), true);
+            assertEquals(6, todos.size());
+            assertThrows(UnsupportedOperationException.class, todos::clear);
+
+            // Gestor: listarMembrosPorEstado para cada estado SQL
+            assertEquals(3, servico.listarMembrosPorEstado(ag, estadoAtivo, regGestor.getUtilizador()).size());
+            assertEquals(1, servico.listarMembrosPorEstado(ag, estadoPendente, regGestor.getUtilizador()).size());
+            assertEquals(1, servico.listarMembrosPorEstado(ag, estadoSaiu, regGestor.getUtilizador()).size());
+            assertEquals(1, servico.listarMembrosPorEstado(ag, estadoRemovido, regGestor.getUtilizador()).size());
+
+            // Membro adulto e Criança ativos: podem listar Ativa, mas NÃO Pendente nem histórico
+            assertEquals(3, servico.listarMembrosAtivos(ag, regAtivo.getUtilizador()).size());
+            assertEquals(3, servico.listarMembrosAtivos(ag, crianca).size());
+            assertEquals(3, servico.listarMembrosPorEstado(ag, estadoAtivo, regAtivo.getUtilizador()).size());
+            assertEquals(3, servico.listarMembrosPorEstado(ag, estadoAtivo, crianca).size());
+
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, regAtivo.getUtilizador(), false));
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, regAtivo.getUtilizador(), true));
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, crianca, false));
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, crianca, true));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.listarMembrosPorEstado(ag, estadoPendente, regAtivo.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.listarMembrosPorEstado(ag, estadoSaiu, regAtivo.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.listarMembrosPorEstado(ag, estadoRemovido, crianca));
+
+            // Estado inválido / não existente no SQL (ex.: antigo "Recusado") -> IllegalArgumentException
+            EstadoParticipacao estadoDesconhecido = new EstadoParticipacao(99L, "Recusado", "Estado antigo");
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.listarMembrosPorEstado(ag, estadoDesconhecido, regGestor.getUtilizador()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.listarMembrosPorEstado(ag, null, regGestor.getUtilizador()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.listarMembros(null, regGestor.getUtilizador(), false));
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.listarMembros(ag, null, false));
+
+            // Não-membros, pendentes, ex-membros, Administrador e spoof por ID -> IllegalStateException
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, regExterno.getUtilizador(), false));
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, regPendente.getUtilizador(), false));
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, regSaiu.getUtilizador(), false));
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, regRemovido.getUtilizador(), false));
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, admin, false));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.listarMembrosPorEstado(ag, estadoAtivo, regPendente.getUtilizador()));
+
+            Utilizador spoofGestor = fabricarSpoofComMesmoId(regGestor.getUtilizador());
+            assertThrows(IllegalStateException.class, () -> servico.listarMembros(ag, spoofGestor, false));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.listarMembrosPorEstado(ag, estadoAtivo, spoofGestor));
+        }
+
+        @Test
+        @DisplayName("UC49: consultarDetalheMembro expõe tipoTrabalhador/rendimentoMensal opcionais, aplica privacidade e isola cópias 2-hop")
+        void uc49ConsultarDetalheMembroPrivacidadeECopiasProfundas() {
+            AgregadoService servico = criarServicoCompleto();
+            ResultadoRegisto regGestor = authService.registarConta("Ana", "ana@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regAdulto = authService.registarConta("Bruno", "bruno@exemplo.pt", "SenhaForte2!");
+            ResultadoRegisto regPendente = authService.registarConta("Carla", "carla@exemplo.pt", "SenhaForte3!");
+            ResultadoRegisto regEx = authService.registarConta("David", "david@exemplo.pt", "SenhaForte4!");
+
+            regGestor.getUtilizador().setId(10L);
+            regAdulto.getUtilizador().setId(11L);
+            Utilizador crianca = criarCrianca(12L, "Inês", "ines@exemplo.pt");
+
+            ResultadoCriacaoAgregado criacao = servico.criarAgregado(regGestor.getUtilizador(), "Casa Principal");
+            Agregado ag = servico.atribuirIdAgregado(criacao.getAgregado(), 70L);
+            ResultadoCriacaoAgregado outroAg = servico.criarAgregado(regGestor.getUtilizador(), "Outra Casa");
+
+            Membro mAdulto = servico.registarMembro(new Membro(201L, regAdulto.getUtilizador(), ag, papelMembro,
+                    estadoAtivo, null, tipoContaOutrem, new BigDecimal("2100.75"), DATA_BASE, null));
+            Membro mCrianca = servico.registarMembro(new Membro(202L, crianca, ag, papelCrianca,
+                    estadoAtivo, null, null, null, DATA_BASE, null));
+            Membro mPendente = servico.registarMembro(new Membro(203L, regPendente.getUtilizador(), ag, papelMembro,
+                    estadoPendente, null, null, null, DATA_BASE, null));
+            Membro mHistorico = servico.registarMembro(new Membro(204L, regEx.getUtilizador(), ag, papelMembro,
+                    estadoRemovido, null, tipoContaOutrem, new BigDecimal("950.00"), DATA_BASE, DATA_BASE.plusDays(3)));
+
+            // Gestor consulta adulto com tipoTrabalhador e rendimentoMensal preenchidos
+            DetalheMembro detAdulto = servico.consultarDetalheMembro(ag, mAdulto, regGestor.getUtilizador());
+            verificarSemCredenciais(detAdulto.getMembro(), regAdulto.getUtilizador().getPalavraPasse());
+            assertNull(detAdulto.getUtilizador().getPalavraPasse());
+            assertEquals(PapelAgregado.MEMBRO, detAdulto.getPapelAgregado().getDesignacao());
+            assertEquals(EstadoParticipacao.DESIGNACAO_ATIVA, detAdulto.getEstadoParticipacao().getDesignacao());
+            assertEquals(TipoTrabalhador.DESIGNACAO_CONTA_OUTREM, detAdulto.getTipoTrabalhador().getDesignacao());
+            assertEquals(new BigDecimal("2100.75"), detAdulto.getRendimentoMensal());
+            assertEquals(DATA_BASE, detAdulto.getDataEntrada());
+            assertNull(detAdulto.getDataSaida());
+            assertTrue(detAdulto.isAtivo());
+            assertFalse(detAdulto.isGestor());
+            assertFalse(detAdulto.isAgregadoIndividual());
+            assertFalse(detAdulto.toString().contains("pbkdf2_sha256"));
+
+            // Gestor consulta criança com tipoTrabalhador e rendimentoMensal nulos (opcionais)
+            DetalheMembro detCrianca = servico.consultarDetalheMembro(ag, mCrianca, regGestor.getUtilizador());
+            assertNull(detCrianca.getTipoTrabalhador());
+            assertNull(detCrianca.getRendimentoMensal());
+            assertEquals(PapelAgregado.CRIANCA, detCrianca.getPapelAgregado().getDesignacao());
+            assertTrue(detCrianca.isAtivo());
+
+            // Gestor consulta Pendente e histórico Removido
+            DetalheMembro detPendente = servico.consultarDetalheMembro(ag, mPendente, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_PENDENTE, detPendente.getEstadoParticipacao().getDesignacao());
+            assertFalse(detPendente.isAtivo());
+
+            DetalheMembro detHist = servico.consultarDetalheMembro(ag, mHistorico, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO, detHist.getEstadoParticipacao().getDesignacao());
+            assertEquals(DATA_BASE.plusDays(3), detHist.getDataSaida());
+            assertFalse(detHist.isAtivo());
+
+            // Gestor consulta o seu próprio detalhe no agregado individual
+            DetalheMembro detInd = servico.consultarDetalheMembro(
+                    regGestor.getAgregado(), regGestor.getMembro(), regGestor.getUtilizador());
+            assertTrue(detInd.isGestor());
+            assertTrue(detInd.isAgregadoIndividual());
+
+            // Membro adulto e Criança ativos podem consultar apenas o seu próprio detalhe ativo
+            DetalheMembro proprioAdulto = servico.consultarDetalheMembro(ag, mAdulto, regAdulto.getUtilizador());
+            assertEquals(new BigDecimal("2100.75"), proprioAdulto.getRendimentoMensal());
+            DetalheMembro propriaCrianca = servico.consultarDetalheMembro(ag, mCrianca, crianca);
+            assertEquals("Inês", propriaCrianca.getUtilizador().getNome());
+
+            // Não-gestores NÃO podem consultar detalhe de terceiros (rendimento/perfil/histórico)
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, criacao.getMembroGestor(), regAdulto.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, mCrianca, regAdulto.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, mPendente, regAdulto.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, mHistorico, regAdulto.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, mAdulto, crianca));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, mHistorico, crianca));
+
+            // Membro pertencente a outro agregado ou não registado -> IllegalStateException
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, outroAg.getMembroGestor(), regGestor.getUtilizador()));
+            Membro naoRegistado = new Membro(999L, regAdulto.getUtilizador(), ag, papelMembro, estadoAtivo,
+                    null, null, null, DATA_BASE, null);
+            assertThrows(IllegalStateException.class,
+                    () -> servico.consultarDetalheMembro(ag, naoRegistado, regGestor.getUtilizador()));
+
+            // Spoofing de solicitante por ID -> IllegalStateException
+            Utilizador spoofAdulto = fabricarSpoofComMesmoId(regAdulto.getUtilizador());
+            Utilizador spoofGestor = fabricarSpoofComMesmoId(regGestor.getUtilizador());
+            assertThrows(IllegalStateException.class, () -> servico.consultarDetalheMembro(ag, mAdulto, spoofAdulto));
+            assertThrows(IllegalStateException.class, () -> servico.consultarDetalheMembro(ag, mAdulto, spoofGestor));
+
+            // Isolamento de cópias profundas em DetalheMembro (2-hop)
+            Membro copiaM1 = detAdulto.getMembro();
+            Utilizador copiaU1 = detAdulto.getUtilizador();
+            Agregado copiaA1 = detAdulto.getAgregado();
+            TipoTrabalhador copiaTT1 = detAdulto.getTipoTrabalhador();
+            EstadoParticipacao copiaEP1 = detAdulto.getEstadoParticipacao();
+
+            copiaM1.setRendimentoMensal(BigDecimal.ZERO);
+            copiaU1.setNome("Adulterado");
+            copiaA1.setNome("Adulterado");
+            copiaTT1.setDesignacao("Adulterado");
+            copiaEP1.setDesignacao("Adulterado");
+
+            // Segunda leitura do mesmo DetalheMembro e nova consulta no serviço mantêm estado intacto
+            assertEquals(new BigDecimal("2100.75"), detAdulto.getMembro().getRendimentoMensal());
+            assertEquals("Bruno", detAdulto.getUtilizador().getNome());
+            assertEquals("Casa Principal", detAdulto.getAgregado().getNome());
+            assertEquals(TipoTrabalhador.DESIGNACAO_CONTA_OUTREM, detAdulto.getTipoTrabalhador().getDesignacao());
+            assertEquals(EstadoParticipacao.DESIGNACAO_ATIVA, detAdulto.getEstadoParticipacao().getDesignacao());
+
+            // Cópias 2-hop continuam rastreadas no IdentityHashMap e são aceites como identidade confiável
+            DetalheMembro segundaHop = servico.consultarDetalheMembro(
+                    proprioAdulto.getAgregado(), proprioAdulto.getMembro(), proprioAdulto.getUtilizador());
+            assertEquals("Bruno", segundaHop.getUtilizador().getNome());
+
+            // Construtor público de DetalheMembro valida nulo, sanitiza credenciais e preserva equals/hashCode com ID
+            assertThrows(IllegalArgumentException.class, () -> new DetalheMembro(null, false, false));
+            DetalheMembro dtoPublico = new DetalheMembro(regGestor.getMembro(), true, true);
+            verificarSemCredenciais(dtoPublico.getMembro(), regGestor.getUtilizador().getPalavraPasse());
+            assertNull(dtoPublico.getUtilizador().getPalavraPasse());
+            DetalheMembro dtoComId1 = new DetalheMembro(mAdulto, false, false);
+            DetalheMembro dtoComId2 = new DetalheMembro(mAdulto, false, false);
+            assertEquals(dtoComId1, dtoComId2);
+            assertEquals(dtoComId1.hashCode(), dtoComId2.hashCode());
+
+            // Argumentos nulos -> IllegalArgumentException
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.consultarDetalheMembro(null, mAdulto, regGestor.getUtilizador()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.consultarDetalheMembro(ag, null, regGestor.getUtilizador()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> servico.consultarDetalheMembro(ag, mAdulto, null));
         }
     }
 }
