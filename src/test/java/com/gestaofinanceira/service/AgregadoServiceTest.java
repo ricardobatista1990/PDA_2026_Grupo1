@@ -603,7 +603,7 @@ class AgregadoServiceTest {
         }
 
         @Test
-        @DisplayName("Origens confiáveis (canónico AuthService, Criança registada e cópias emitidas por este serviço com e sem ID) são aceites e respeitam desativação/bloqueio")
+        @DisplayName("Apenas instâncias canónicas vivas são aceites (inclusive com cópias de Agregado); cópias de Utilizador emitidas são sempre rejeitadas")
         void origensConfiaveisAceitesERespeitamDesativacaoEBloqueio() {
             ResultadoRegisto regGestor = authService.registarConta("Eva", "eva@exemplo.pt", "SenhaForte1!");
             ResultadoRegisto regMembro = authService.registarConta("Filipe", "filipe@exemplo.pt", "SenhaForte2!");
@@ -614,6 +614,8 @@ class AgregadoServiceTest {
 
             ResultadoCriacaoAgregado criacao = agregadoService.criarAgregado(gestor, "Casa Eva");
             Agregado ag = agregadoService.atribuirIdAgregado(criacao.getAgregado(), 80L);
+            ResultadoCriacaoAgregado criacaoSecundaria = agregadoService.criarAgregado(gestor, "Casa Secundária Eva");
+            Agregado agSecundario = agregadoService.atribuirIdAgregado(criacaoSecundaria.getAgregado(), 81L);
 
             Membro membroAdultoCopiaSemId = agregadoService.registarMembro(new Membro(
                     null, membro, ag, papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
@@ -628,26 +630,21 @@ class AgregadoServiceTest {
             Utilizador copiaMembroSemId = membroAdultoCopiaSemId.getUtilizador();
             Utilizador copiaCriancaSemId = criancaCopiaSemId.getUtilizador();
             Utilizador copiaCriancaComId = criancaCopiaComId.getUtilizador();
+            Utilizador copiaGestorAtribuirId = agregadoService
+                    .atribuirIdMembro(criacao.getMembroGestor(), 810L).getUtilizador();
 
-            // 1) Todas as origens confiáveis (canónicas e cópias emitidas por este serviço, com id == null) funcionam
-            for (Utilizador confiavel : List.of(gestor, copiaGestorSemId, membro, copiaMembroSemId,
-                    criancaSemId, copiaCriancaSemId, criancaComId, copiaCriancaComId)) {
-                assertEquals(4, agregadoService.consultarAgregado(ag, confiavel).getMembrosAtivos().size());
-                assertEquals(4, agregadoService.listarMembrosAtivos(ag, confiavel).size());
-                assertEquals("Eva", agregadoService.obterGestorAtivo(ag, confiavel).getUtilizador().getNome());
-                assertTrue(agregadoService.procurarPorId(80L, confiavel).isPresent());
-                assertFalse(agregadoService.listarAgregadosDoUtilizador(confiavel).isEmpty());
-                assertNotNull(agregadoService.listarAgregadosGeridosPor(confiavel));
+            // 1) Todas as instâncias canónicas vivas funcionam (inclusive com cópias de Agregado)
+            for (Utilizador canonico : List.of(gestor, membro, criancaSemId, criancaComId)) {
+                assertEquals(4, agregadoService.consultarAgregado(ag, canonico).getMembrosAtivos().size());
+                assertEquals(4, agregadoService.listarMembrosAtivos(ag, canonico).size());
+                assertEquals("Eva", agregadoService.obterGestorAtivo(ag, canonico).getUtilizador().getNome());
+                assertTrue(agregadoService.procurarPorId(80L, canonico).isPresent());
+                assertFalse(agregadoService.listarAgregadosDoUtilizador(canonico).isEmpty());
+                assertNotNull(agregadoService.listarAgregadosGeridosPor(canonico));
             }
             assertTrue(agregadoService.consultarAgregadoIndividual(gestor).isPresent());
-            assertTrue(agregadoService.consultarAgregadoIndividual(copiaGestorSemId).isPresent());
-            assertTrue(agregadoService.consultarAgregadoIndividual(copiaMembroSemId).isPresent());
+            assertTrue(agregadoService.consultarAgregadoIndividual(membro).isPresent());
             assertTrue(agregadoService.consultarAgregadoIndividual(criancaSemId).isEmpty());
-            assertTrue(agregadoService.consultarAgregadoIndividual(copiaCriancaSemId).isEmpty());
-
-            // Cópia destacada do gestor (id == null) emitida por este serviço pode criar novo agregado
-            ResultadoCriacaoAgregado criadoComCopiaSemId = agregadoService.criarAgregado(copiaGestorSemId, "Casa Copiada Sem ID");
-            assertEquals("Casa Copiada Sem ID", criadoComCopiaSemId.getAgregado().getNome());
 
             // 2) Atribuir IDs aos canónicos e obter novas cópias com id != null
             gestor.setId(800L);
@@ -661,15 +658,34 @@ class AgregadoServiceTest {
                     .orElseThrow();
             assertEquals(802L, copiaMembroComId.getId());
 
-            assertEquals(4, agregadoService.consultarAgregado(ag, copiaGestorComId).getMembrosAtivos().size());
-            assertEquals(4, agregadoService.consultarAgregado(ag, copiaMembroComId).getMembrosAtivos().size());
-            assertTrue(agregadoService.procurarPorId(80L, copiaGestorComId).isPresent());
-            assertTrue(agregadoService.procurarPorId(80L, copiaMembroComId).isPresent());
-            assertTrue(agregadoService.consultarAgregadoIndividual(copiaGestorComId).isPresent());
-            assertEquals("Casa Copiada Com ID",
-                    agregadoService.criarAgregado(copiaGestorComId, "Casa Copiada Com ID").getAgregado().getNome());
+            // Canónicos continuam a funcionar com IDs atribuídos e cópia de Agregado
+            assertEquals(4, agregadoService.consultarAgregado(ag, gestor).getMembrosAtivos().size());
+            assertEquals(4, agregadoService.consultarAgregado(ag, membro).getMembrosAtivos().size());
+            assertTrue(agregadoService.procurarPorId(80L, gestor).isPresent());
+            assertTrue(agregadoService.procurarPorId(80L, membro).isPresent());
+            assertTrue(agregadoService.consultarAgregadoIndividual(gestor).isPresent());
+            assertEquals("Casa Canónica",
+                    agregadoService.criarAgregado(gestor, "Casa Canónica").getAgregado().getNome());
 
-            // 3) Desativar e bloquear conta canónica adulta -> canónico e cópias (com e sem ID) são rejeitados
+            // Cópia emitida de Utilizador (com ou sem ID, adulto ou criança) é SEMPRE rejeitada
+            for (Utilizador copiaEmitida : List.of(copiaGestorSemId, copiaGestorAtribuirId, copiaGestorComId,
+                    copiaMembroSemId, copiaMembroComId, copiaCriancaSemId, copiaCriancaComId)) {
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, copiaEmitida));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarMembrosAtivos(ag, copiaEmitida));
+                assertThrows(IllegalStateException.class, () -> agregadoService.obterGestorAtivo(ag, copiaEmitida));
+                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(80L, copiaEmitida));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosDoUtilizador(copiaEmitida));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosGeridosPor(copiaEmitida));
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregadoIndividual(copiaEmitida));
+                assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(copiaEmitida, "Indevido"));
+                PapelAgregado papelCompat = TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(
+                        copiaEmitida.getTipoUtilizador().getDesignacao()) ? papelCrianca : papelMembro;
+                assertThrows(IllegalStateException.class, () -> agregadoService.registarMembro(
+                        new Membro(null, copiaEmitida, agSecundario, papelCompat, estadoAtivo,
+                                null, null, null, DATA_BASE, null)));
+            }
+
+            // 3) Desativar e bloquear conta canónica adulta -> canónico (e cópias) são rejeitados
             gestor.desativar();
             for (Utilizador refGestor : List.of(gestor, copiaGestorSemId, copiaGestorComId)) {
                 assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refGestor));
@@ -690,7 +706,7 @@ class AgregadoServiceTest {
                 assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(refGestor, "Bloqueado"));
             }
 
-            // Reativar gestor para testar ciclo de desativação/bloqueio da criança canónica e sua cópia
+            // Reativar gestor para testar ciclo de desativação/bloqueio da criança canónica
             gestor.desbloquear();
             criancaSemId.desativar();
             for (Utilizador refCrianca : List.of(criancaSemId, copiaCriancaSemId)) {
@@ -709,6 +725,121 @@ class AgregadoServiceTest {
                 assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refCrianca));
                 assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(80L, refCrianca));
             }
+        }
+
+        @Test
+        @DisplayName("Ataque por escalonamento de privilégios: membro ativo extrai getUtilizador() do gestor e de membros via leitura e é bloqueado em todas as operações")
+        void membroNaoConsegueEscalarPrivilegiosComCopiaDeUtilizadorExtraidaDeLeitura() {
+            ResultadoRegisto regAna = authService.registarConta("Ana Gestora", "ana.ataque@exemplo.pt", "SenhaForte1!");
+            ResultadoRegisto regBruno = authService.registarConta("Bruno Membro", "bruno.ataque@exemplo.pt", "SenhaForte2!");
+            ResultadoRegisto regCarla = authService.registarConta("Carla Membro", "carla.ataque@exemplo.pt", "SenhaForte3!");
+            Utilizador ana = regAna.getUtilizador();
+            Utilizador bruno = regBruno.getUtilizador();
+            Utilizador carla = regCarla.getUtilizador();
+            Utilizador criancaSemId = criarCrianca(null, "Inês Criança", "ines.ataque@exemplo.pt");
+
+            ResultadoCriacaoAgregado criacaoCasa = agregadoService.criarAgregado(ana, "Casa");
+            Agregado casa = agregadoService.atribuirIdAgregado(criacaoCasa.getAgregado(), 90L);
+            ResultadoCriacaoAgregado criacaoSecundaria = agregadoService.criarAgregado(ana, "Casa Privada Ana");
+            Agregado casaPrivada = agregadoService.atribuirIdAgregado(criacaoSecundaria.getAgregado(), 91L);
+
+            agregadoService.registarMembro(new Membro(
+                    null, bruno, casa, papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+            agregadoService.registarMembro(new Membro(
+                    null, carla, casa, papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+            agregadoService.registarMembro(new Membro(
+                    null, criancaSemId, casa, papelCrianca, estadoAtivo, null, null, null, DATA_BASE, null));
+
+            int totalAgregadosAnaAntes = agregadoService.listarAgregadosDoUtilizador(ana).size();
+            int totalGeridosAnaAntes = agregadoService.listarAgregadosGeridosPor(ana).size();
+
+            // Bruno (membro ativo) obtém cópias de leitura através dos 3 métodos de consulta do agregado
+            Membro gestorLido = agregadoService.obterGestorAtivo(casa, bruno);
+            DetalheAgregado detalheLido = agregadoService.consultarAgregado(casa, bruno);
+            List<Membro> membrosLidos = agregadoService.listarMembrosAtivos(casa, bruno);
+
+            Utilizador copiaAnaObterGestor = gestorLido.getUtilizador();
+            Utilizador copiaAnaDetalheGestor = detalheLido.getGestorAtivo().getUtilizador();
+            Utilizador copiaAnaDetalheMembros = detalheLido.getMembrosAtivos().stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "ana.ataque@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            Utilizador copiaAnaListarMembros = membrosLidos.stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "ana.ataque@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+
+            Utilizador copiaBrunoDetalhe = detalheLido.getMembrosAtivos().stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "bruno.ataque@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            Utilizador copiaBrunoListar = membrosLidos.stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "bruno.ataque@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+
+            Utilizador copiaCarlaDetalhe = detalheLido.getMembrosAtivos().stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "carla.ataque@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            Utilizador copiaCriancaDetalhe = detalheLido.getMembrosAtivos().stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "ines.ataque@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            Utilizador copiaCriancaListar = membrosLidos.stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "ines.ataque@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+
+            List<Utilizador> copiasExtraidas = List.of(
+                    copiaAnaObterGestor,
+                    copiaAnaDetalheGestor,
+                    copiaAnaDetalheMembros,
+                    copiaAnaListarMembros,
+                    copiaBrunoDetalhe,
+                    copiaBrunoListar,
+                    copiaCarlaDetalhe,
+                    copiaCriancaDetalhe,
+                    copiaCriancaListar
+            );
+
+            for (Utilizador copia : copiasExtraidas) {
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.criarAgregado(copia, "Agregado em Nome de Outro"));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.consultarAgregadoIndividual(copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarAgregadosDoUtilizador(copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarAgregadosGeridosPor(copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.consultarAgregado(casa, copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.listarMembrosAtivos(casa, copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.obterGestorAtivo(casa, copia));
+                assertThrows(IllegalStateException.class,
+                        () -> agregadoService.procurarPorId(90L, copia));
+
+                PapelAgregado papel = TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(
+                        copia.getTipoUtilizador().getDesignacao()) ? papelCrianca : papelMembro;
+                assertThrows(IllegalStateException.class, () -> agregadoService.registarMembro(
+                        new Membro(null, copia, casaPrivada, papel, estadoAtivo,
+                                null, null, null, DATA_BASE, null)));
+            }
+
+            // Os agregados e membros do gestor permanecem completamente inalterados
+            assertEquals(totalAgregadosAnaAntes, agregadoService.listarAgregadosDoUtilizador(ana).size());
+            assertEquals(totalGeridosAnaAntes, agregadoService.listarAgregadosGeridosPor(ana).size());
+            assertEquals(1, agregadoService.listarMembrosAtivos(casaPrivada, ana).size());
+            assertEquals(4, agregadoService.consultarAgregado(casa, ana).getMembrosAtivos().size());
         }
     }
 
@@ -1029,7 +1160,7 @@ class AgregadoServiceTest {
         }
 
         @Test
-        @DisplayName("Canonização de cópias destacadas de contas posteriormente desativadas ou bloqueadas")
+        @DisplayName("Cópias destacadas de contas são sempre rejeitadas; instância canónica respeita desativação/bloqueio mesmo com cópia de Agregado")
         void canonizacaoCopiasDestacadasDeContasInativasOuBloqueadas() {
             ResultadoRegisto reg = authService.registarConta("Luís", "luis@exemplo.pt", "SenhaForte1!");
             ResultadoCriacaoAgregado criacao = agregadoService.criarAgregado(reg.getUtilizador(), "Casa Luís");
@@ -1041,12 +1172,9 @@ class AgregadoServiceTest {
             assertTrue(copiaDesatualizada.isAtivo());
             assertFalse(copiaDesatualizada.isBloqueado());
 
-            // Ainda ativo -> a cópia funciona nas operações
-            assertTrue(agregadoService.procurarPorId(30L, copiaDesatualizada).isPresent());
-            assertEquals("Luís", agregadoService.obterGestorAtivo(ag, copiaDesatualizada).getUtilizador().getNome());
-
-            // Desativar conta canónica -> a cópia antiga continua a ser bloqueada via resolução canónica
-            reg.getUtilizador().desativar();
+            // Mesmo ativo -> cópia emitida de Utilizador é rejeitada, enquanto canónico funciona com cópia de Agregado
+            assertTrue(agregadoService.procurarPorId(30L, reg.getUtilizador()).isPresent());
+            assertEquals("Luís", agregadoService.obterGestorAtivo(ag, reg.getUtilizador()).getUtilizador().getNome());
             assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(copiaDesatualizada, "Nova"));
             assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, copiaDesatualizada));
             assertThrows(IllegalStateException.class, () -> agregadoService.listarMembrosAtivos(ag, copiaDesatualizada));
@@ -1056,9 +1184,24 @@ class AgregadoServiceTest {
             assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosGeridosPor(copiaDesatualizada));
             assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregadoIndividual(copiaDesatualizada));
 
+            // Desativar conta canónica -> canónico e cópia são bloqueados
+            reg.getUtilizador().desativar();
+            for (Utilizador alvo : List.of(reg.getUtilizador(), copiaDesatualizada)) {
+                assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(alvo, "Nova"));
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarMembrosAtivos(ag, alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.obterGestorAtivo(ag, alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(30L, alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosDoUtilizador(alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosGeridosPor(alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregadoIndividual(alvo));
+            }
+
             // Reativar e bloquear -> também rejeitado
             reg.getUtilizador().ativar();
             reg.getUtilizador().bloquear(DATA_BASE);
+            assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(30L, reg.getUtilizador()));
+            assertThrows(IllegalStateException.class, () -> agregadoService.obterGestorAtivo(ag, reg.getUtilizador()));
             assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(30L, copiaDesatualizada));
             assertThrows(IllegalStateException.class, () -> agregadoService.obterGestorAtivo(ag, copiaDesatualizada));
         }

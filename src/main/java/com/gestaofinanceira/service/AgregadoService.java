@@ -35,9 +35,9 @@ import java.util.Set;
  *       instância com {@link AuthService} sem criar cópias divergentes;</li>
  *   <li>a validação explícita de que o gestor que cria um agregado tem conta registada no {@link AuthService}
  *       associado e possui o respetivo agregado individual ativo (RN-18);</li>
- *   <li>a exigência de identidade confiável (instância canónica registada em {@link AuthService} ou em membros
- *       geridos, ou cópia destacada emitida por esta instância de serviço), rejeitando objetos {@link Utilizador}
- *       externos ou fabricados que apenas copiem o identificador;</li>
+ *   <li>a exigência de identidade confiável (exclusivamente a instância canónica viva registada em {@link AuthService}
+ *       ou em membros geridos no caso de {@code Crianca}), rejeitando cópias de leitura emitidas por este serviço
+ *       bem como objetos {@link Utilizador} externos ou fabricados que apenas copiem o identificador;</li>
  *   <li>a sincronização automática e incremental com {@link AuthService}, sem estado {@code static} global,
  *       sem alterar a tabela {@code agregado} e sem criar vias paralelas que dupliquem o agregado individual;</li>
  *   <li>o respeito pela eliminação lógica ({@code ativo}) e filtragem apenas de participações ativas.</li>
@@ -56,7 +56,7 @@ public final class AgregadoService {
     private final Set<Membro> membrosExternosRegistados;
     private final Set<Convite> convitesExternosRegistados;
     private final IdentityHashMap<Agregado, Agregado> copiasAgregadoParaCanonico;
-    private final IdentityHashMap<Utilizador, Utilizador> copiasUtilizadorParaCanonico;
+    private final Set<Utilizador> copiasUtilizadorEmitidas;
     private final IdentityHashMap<Membro, Membro> copiasMembroParaCanonico;
     private int indiceSincronizadoAuth;
 
@@ -102,7 +102,7 @@ public final class AgregadoService {
         this.membrosExternosRegistados = Collections.newSetFromMap(new IdentityHashMap<>());
         this.convitesExternosRegistados = Collections.newSetFromMap(new IdentityHashMap<>());
         this.copiasAgregadoParaCanonico = new IdentityHashMap<>();
-        this.copiasUtilizadorParaCanonico = new IdentityHashMap<>();
+        this.copiasUtilizadorEmitidas = Collections.newSetFromMap(new IdentityHashMap<>());
         this.copiasMembroParaCanonico = new IdentityHashMap<>();
         this.indiceSincronizadoAuth = 0;
 
@@ -120,14 +120,15 @@ public final class AgregadoService {
      * (alinhado com a tabela {@code agregado} no SQL), desde que a sua conta esteja efetivamente
      * registada no {@link AuthService} associado e possua o respetivo agregado individual ativo (RN-18).
      *
-     * @param gestor utilizador adulto com identidade confiável (instância canónica do {@link AuthService}
-     *               ou cópia emitida por este serviço), ativo, não bloqueado e com agregado individual ativo
+     * @param gestor utilizador adulto com identidade confiável (exclusivamente a instância canónica viva do
+     *               {@link AuthService}), ativo, não bloqueado e com agregado individual ativo
      * @param nome   nome do agregado (obrigatório, 1 a 100 caracteres)
      * @return resultado contendo o agregado e o membro gestor criados atomicamente
      * @throws IllegalArgumentException se o gestor for nulo, não for {@code Adulto} ou o nome for inválido
-     * @throws IllegalStateException    se o gestor não tiver origem confiável registada no {@link AuthService},
-     *                                  reutilizar o {@code id} de uma identidade já registada, não tiver agregado
-     *                                  individual ativo, estiver inativo/bloqueado ou o catálogo estiver inválido
+     * @throws IllegalStateException    se o gestor for uma cópia de leitura emitida pelo serviço, não tiver origem
+     *                                  confiável registada no {@link AuthService}, reutilizar o {@code id} de uma
+     *                                  identidade já registada, não tiver agregado individual ativo, estiver
+     *                                  inativo/bloqueado ou o catálogo estiver inválido
      */
     public ResultadoCriacaoAgregado criarAgregado(Utilizador gestor, String nome) {
         validarCatalogo(papelGestor, estadoAtivo, true);
@@ -135,22 +136,17 @@ public final class AgregadoService {
         if (gestor == null) {
             throw new IllegalArgumentException("O utilizador gestor é obrigatório.");
         }
-        Utilizador gestorParaValidar;
-        if (copiasUtilizadorParaCanonico.containsKey(gestor)) {
-            gestorParaValidar = procurarUtilizadorConfiavel(gestor);
-            if (gestorParaValidar == null) {
-                throw new IllegalStateException(
-                        "O gestor indicado não corresponde a uma identidade confiável registada neste serviço.");
-            }
-        } else {
-            Utilizador confiavel = procurarUtilizadorConfiavel(gestor);
-            if (confiavel == null && existeColisaoIdComUtilizadorCanonico(gestor.getId())) {
-                throw new IllegalStateException(
-                        "O utilizador indicado reutiliza o identificador " + gestor.getId()
-                                + " de uma identidade já registada neste serviço.");
-            }
-            gestorParaValidar = (confiavel != null) ? confiavel : gestor;
+        if (copiasUtilizadorEmitidas.contains(gestor)) {
+            throw new IllegalStateException(
+                    "O gestor indicado é uma cópia de leitura e não pode ser usado como identidade confiável neste serviço.");
         }
+        Utilizador confiavel = procurarUtilizadorConfiavel(gestor);
+        if (confiavel == null && existeColisaoIdComUtilizadorCanonico(gestor.getId())) {
+            throw new IllegalStateException(
+                    "O utilizador indicado reutiliza o identificador " + gestor.getId()
+                            + " de uma identidade já registada neste serviço.");
+        }
+        Utilizador gestorParaValidar = (confiavel != null) ? confiavel : gestor;
         validarGestorAdulto(gestorParaValidar);
         Utilizador gestorRegistado = exigirContaRegistadaComAgregadoIndividualAtivo(gestorParaValidar);
 
@@ -250,7 +246,7 @@ public final class AgregadoService {
      * os registos de conta provenientes do {@link AuthService} associado.
      * Respeita a eliminação lógica: devolve vazio caso o agregado individual esteja inativo ou não exista.
      *
-     * @param utilizador utilizador com identidade confiável (instância canónica registada ou cópia emitida por este serviço),
+     * @param utilizador utilizador com identidade confiável (exclusivamente a instância canónica viva registada),
      *                   ativo e não bloqueado
      * @return {@link Optional} com o agregado individual ativo, ou vazio se não existir ou estiver inativo
      * @throws IllegalArgumentException se o utilizador for nulo ou se o tipo da conta canónica for nulo/inválido
@@ -304,9 +300,9 @@ public final class AgregadoService {
      * encapsulada numa nova instância interna gerida e desacoplada (com cópia defensiva dos respetivos
      * objetos mutáveis), devolvendo uma cópia profunda destacada para não expor referências internas mutáveis.
      *
-     * @param membro participação a registar (para {@code Adulto}, exige identidade confiável ligada ao {@link AuthService};
-     *               para {@code Crianca}, aceita instância canónica já registada, cópia emitida por este serviço ou nova
-     *               criança sem colisão de identificador)
+     * @param membro participação a registar (para {@code Adulto}, exige a instância canónica viva ligada ao {@link AuthService};
+     *               para {@code Crianca}, aceita instância canónica já registada ou nova criança sem colisão de identificador,
+     *               rejeitando cópias de leitura emitidas por este serviço)
      * @return cópia profunda defensiva da participação registada
      * @throws IllegalArgumentException se o membro, utilizador, agregado, papel, estado ou data de entrada forem nulos ou incompatíveis
      * @throws IllegalStateException    se o agregado não existir/estiver inativo, for individual, já tiver gestor ativo,
@@ -353,12 +349,11 @@ public final class AgregadoService {
         // Garante que o agregado não se encontra previamente corrompido
         validarEObterGestorAtivo(agregadoRegistado);
 
-        boolean utilizadorECopia = copiasUtilizadorParaCanonico.containsKey(utilizador);
-        Utilizador utilizadorConfiavel = procurarUtilizadorConfiavel(utilizador);
-        if (utilizadorECopia && utilizadorConfiavel == null) {
+        if (copiasUtilizadorEmitidas.contains(utilizador)) {
             throw new IllegalStateException(
-                    "O utilizador indicado não corresponde a uma identidade confiável registada neste serviço.");
+                    "O utilizador indicado é uma cópia de leitura e não pode ser registado como identidade confiável.");
         }
+        Utilizador utilizadorConfiavel = procurarUtilizadorConfiavel(utilizador);
 
         Utilizador utilizadorEfetivo;
         if (utilizadorConfiavel != null) {
@@ -439,7 +434,7 @@ public final class AgregadoService {
      * Lista todos os agregados ativos nos quais o utilizador possui participação ativa (UC45).
      * Exclui agregados desativados ({@code ativo == false}) e participações {@code Pendente}, {@code Saiu} ou {@code Removido}.
      *
-     * @param utilizador utilizador com identidade confiável (instância canónica registada ou cópia emitida por este serviço),
+     * @param utilizador utilizador com identidade confiável (exclusivamente a instância canónica viva registada),
      *                   ativo e não bloqueado
      * @return lista imutável de agregados ativos do utilizador
      * @throws IllegalArgumentException se o utilizador for nulo ou se o tipo da conta canónica for nulo/inválido
@@ -466,7 +461,7 @@ public final class AgregadoService {
     /**
      * Lista todos os agregados ativos em que o utilizador indicado é o gestor ativo (UC45).
      *
-     * @param gestor utilizador com identidade confiável (instância canónica registada ou cópia emitida por este serviço),
+     * @param gestor utilizador com identidade confiável (exclusivamente a instância canónica viva registada),
      *               ativo e não bloqueado
      * @return lista imutável de agregados ativos geridos pelo utilizador
      * @throws IllegalArgumentException se o utilizador for nulo ou se o tipo da conta canónica for nulo/inválido
@@ -693,17 +688,11 @@ public final class AgregadoService {
     }
 
     private Utilizador procurarUtilizadorRegistadoEmAuthConfiavel(Utilizador alvo) {
-        if (alvo == null) {
-            return null;
-        }
-        Utilizador candidato = copiasUtilizadorParaCanonico.containsKey(alvo)
-                ? copiasUtilizadorParaCanonico.get(alvo)
-                : alvo;
-        if (candidato == null) {
+        if (alvo == null || copiasUtilizadorEmitidas.contains(alvo)) {
             return null;
         }
         for (Utilizador registado : authService.listarUtilizadores()) {
-            if (registado == candidato) {
+            if (registado == alvo) {
                 return registado;
             }
         }
@@ -711,7 +700,7 @@ public final class AgregadoService {
     }
 
     private Utilizador procurarUtilizadorEmMembrosConfiavel(Utilizador candidato) {
-        if (candidato == null) {
+        if (candidato == null || copiasUtilizadorEmitidas.contains(candidato)) {
             return null;
         }
         for (MembroGerido membro : membros) {
@@ -723,21 +712,14 @@ public final class AgregadoService {
     }
 
     private Utilizador procurarUtilizadorConfiavel(Utilizador alvo) {
-        if (alvo == null) {
+        if (alvo == null || copiasUtilizadorEmitidas.contains(alvo)) {
             return null;
         }
-        Utilizador candidato = copiasUtilizadorParaCanonico.containsKey(alvo)
-                ? copiasUtilizadorParaCanonico.get(alvo)
-                : alvo;
-        if (candidato == null) {
-            return null;
+        Utilizador registado = procurarUtilizadorRegistadoEmAuthConfiavel(alvo);
+        if (registado != null) {
+            return registado;
         }
-        for (Utilizador registado : authService.listarUtilizadores()) {
-            if (registado == candidato) {
-                return registado;
-            }
-        }
-        return procurarUtilizadorEmMembrosConfiavel(candidato);
+        return procurarUtilizadorEmMembrosConfiavel(alvo);
     }
 
     private boolean existeColisaoIdComUtilizadorCanonico(Long id) {
@@ -811,9 +793,8 @@ public final class AgregadoService {
         if (original == null) {
             return null;
         }
-        Utilizador canonico = copiasUtilizadorParaCanonico.getOrDefault(original, original);
         Utilizador copia = copiarUtilizadorDestacado(original);
-        copiasUtilizadorParaCanonico.put(copia, canonico);
+        copiasUtilizadorEmitidas.add(copia);
         return copia;
     }
 
