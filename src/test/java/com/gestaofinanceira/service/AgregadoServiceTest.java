@@ -1559,7 +1559,7 @@ class AgregadoServiceTest {
         }
 
         @Test
-        @DisplayName("UC50: gestor remove adulto Ativa, Pendente e Criança, preservando histórico (RN-12) e contas/agregado individual (RN-18)")
+        @DisplayName("UC50: gestor remove adulto (mantém conta/agregado individual) e criança (eliminação lógica da conta), preservando histórico (RN-12, RN-18)")
         void uc50RemoverMembrosAtivaPendenteECriancaComConsistenciaPosRemocao() {
             Clock relogioSaida = Clock.fixed(INSTANTE_BASE.plusSeconds(3600), ZoneOffset.UTC);
             LocalDateTime dataSaidaEsperada = DATA_BASE.plusHours(1);
@@ -1598,6 +1598,7 @@ class AgregadoServiceTest {
             assertTrue(servico.isAgregadoIndividual(agregadosBruno.get(0)));
             assertTrue(servico.consultarAgregadoIndividual(regAdulto.getUtilizador()).isPresent());
             assertTrue(regAdulto.getUtilizador().isAtivo());
+            assertTrue(removidoAdulto.getUtilizador().isAtivo());
 
             // Ex-membro perde acesso ao agregado partilhado
             assertThrows(IllegalStateException.class,
@@ -1613,36 +1614,61 @@ class AgregadoServiceTest {
             assertEquals(dataSaidaEsperada, detHist.getDataSaida());
             assertEquals(TipoTrabalhador.DESIGNACAO_CONTA_OUTREM, detHist.getTipoTrabalhador().getDesignacao());
             assertEquals(new BigDecimal("1850.25"), detHist.getRendimentoMensal());
+            assertTrue(detHist.getUtilizador().isAtivo());
 
             // Segunda remoção do mesmo membro -> IllegalStateException
             assertThrows(IllegalStateException.class,
                     () -> servico.removerMembro(ag, mAdulto, regGestor.getUtilizador()));
 
-            // 2) Remover adulto Pendente
+            // 2) Remover adulto Pendente (conta e agregado individual permanecem ativos)
             Membro removidoPendente = servico.removerMembro(ag, mPendente, regGestor.getUtilizador());
             assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO,
                     removidoPendente.getEstadoParticipacao().getDesignacao());
             assertEquals(dataSaidaEsperada, removidoPendente.getDataSaida());
+            assertTrue(regPendente.getUtilizador().isAtivo());
+            assertTrue(removidoPendente.getUtilizador().isAtivo());
+            assertTrue(servico.consultarAgregadoIndividual(regPendente.getUtilizador()).isPresent());
 
-            // 3) Remover Criança Ativa (usando cópia 2-hop via DetalheMembro e id == null) e Criança Pendente
+            // 3) Remover Criança Ativa (usando cópia 2-hop via DetalheMembro e id == null) e Criança Pendente:
+            //    eliminação lógica da conta da criança (RN-12), mantendo histórico consultável pelo gestor
             Membro copia2HopCrianca = servico.consultarDetalheMembro(ag, mCriancaAtiva, regGestor.getUtilizador())
                     .getMembro();
             Membro removidaCrianca = servico.removerMembro(ag, copia2HopCrianca, regGestor.getUtilizador());
             assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO,
                     removidaCrianca.getEstadoParticipacao().getDesignacao());
             assertEquals(dataSaidaEsperada, removidaCrianca.getDataSaida());
-            // Conta Utilizador da criança permanece inalterada em AgregadoService
-            assertTrue(criancaAtiva.isAtivo());
+            assertFalse(criancaAtiva.isAtivo());
+            assertFalse(removidaCrianca.getUtilizador().isAtivo());
+            DetalheMembro detHistCriancaAtiva = servico.consultarDetalheMembro(
+                    ag, mCriancaAtiva, regGestor.getUtilizador());
+            assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO,
+                    detHistCriancaAtiva.getEstadoParticipacao().getDesignacao());
+            assertEquals(dataSaidaEsperada, detHistCriancaAtiva.getDataSaida());
+            assertFalse(detHistCriancaAtiva.getUtilizador().isAtivo());
             assertThrows(IllegalStateException.class, () -> servico.consultarAgregado(ag, criancaAtiva));
+            assertThrows(IllegalStateException.class, () -> servico.registarMembro(new Membro(null, criancaAtiva, ag,
+                    papelCrianca, estadoAtivo, null, null, null, DATA_BASE, null)));
 
             Membro removidaCriancaPend = servico.removerMembro(ag, mCriancaPendente, regGestor.getUtilizador());
             assertEquals(EstadoParticipacao.DESIGNACAO_REMOVIDO,
                     removidaCriancaPend.getEstadoParticipacao().getDesignacao());
-            assertTrue(criancaPendente.isAtivo());
+            assertEquals(dataSaidaEsperada, removidaCriancaPend.getDataSaida());
+            assertFalse(criancaPendente.isAtivo());
+            assertFalse(removidaCriancaPend.getUtilizador().isAtivo());
+            assertThrows(IllegalStateException.class, () -> servico.consultarAgregado(ag, criancaPendente));
+            assertThrows(IllegalStateException.class, () -> servico.registarMembro(new Membro(null, criancaPendente, ag,
+                    papelCrianca, estadoAtivo, null, null, null, DATA_BASE, null)));
 
             // Histórico completo mantido no serviço (1 Gestor ativo + 4 Removidos = 5)
             assertEquals(1, servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).size());
-            assertEquals(4, servico.listarMembrosPorEstado(ag, estadoRemovido, regGestor.getUtilizador()).size());
+            List<Membro> removidosHistorico = servico.listarMembrosPorEstado(
+                    ag, estadoRemovido, regGestor.getUtilizador());
+            assertEquals(4, removidosHistorico.size());
+            for (Membro mHist : removidosHistorico) {
+                boolean isCriancaHist = TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(
+                        mHist.getUtilizador().getTipoUtilizador().getDesignacao());
+                assertEquals(!isCriancaHist, mHist.getUtilizador().isAtivo());
+            }
             assertEquals(5, servico.listarMembros(ag, regGestor.getUtilizador(), true).size());
         }
 

@@ -770,8 +770,11 @@ public final class AgregadoService {
      *   <li>o membro-alvo deve corresponder a uma participação confiável e aberta ({@code Ativa} ou
      *       {@code Pendente}, sem {@code dataSaida}) pertencente exatamente ao agregado indicado;</li>
      *   <li>a data de saída respeita {@code data_saida >= data_entrada} ({@code ck_membro_datas});</li>
-     *   <li>preserva o registo histórico em memória (RN-12) e mantém intactas a conta {@link Utilizador}
-     *       e o agregado individual do adulto removido (RN-18), sem desativar contas de utilizador.</li>
+     *   <li>preserva o registo histórico em memória (RN-12);</li>
+     *   <li>se o membro removido for uma {@code Crianca}, aplica eliminação lógica à respetiva conta
+     *       {@link Utilizador} ({@code ativo = false}, RN-12);</li>
+     *   <li>se o membro removido for um {@code Adulto}, mantém intactas a sua conta {@link Utilizador}
+     *       ({@code ativo = true}) e o respetivo agregado individual (RN-18).</li>
      * </ul>
      *
      * @param agregado    agregado partilhado ativo
@@ -828,6 +831,14 @@ public final class AgregadoService {
         }
 
         membroCanonico.registarSaidaInterno(copiarEstadoParticipacao(estadoRemocao), agora);
+        Utilizador utilizadorAlvo = membroCanonico.getUtilizador();
+        if (utilizadorAlvo != null
+                && utilizadorAlvo.getTipoUtilizador() != null
+                && TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(
+                        utilizadorAlvo.getTipoUtilizador().getDesignacao())
+                && utilizadorAlvo.isAtivo()) {
+            utilizadorAlvo.desativar();
+        }
         return copiarMembro(membroCanonico);
     }
 
