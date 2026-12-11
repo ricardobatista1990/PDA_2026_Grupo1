@@ -111,6 +111,10 @@ public final class AuthService {
 
     /**
      * Construtor completo com relógio e política de bloqueio configuráveis.
+     * <p>
+     * O serviço mantém um catálogo interno isolado por cópia defensiva: alterações posteriores às
+     * instâncias recebidas não afetam o serviço nem as contas registadas. As alterações autorizadas
+     * ao catálogo chegam exclusivamente por {@code atualizarCatalogoTipoAdulto}.
      *
      * @param tipoAdulto            tipo de utilizador {@code Adulto} (ativo) do catálogo
      * @param papelGestor           papel {@code Gestor} do catálogo
@@ -134,9 +138,9 @@ public final class AuthService {
             throw new IllegalArgumentException("A duração do bloqueio é obrigatória e deve ser positiva.");
         }
 
-        this.tipoAdulto = tipoAdulto;
-        this.papelGestor = papelGestor;
-        this.estadoAtivo = estadoAtivo;
+        this.tipoAdulto = copiarTipoUtilizador(tipoAdulto);
+        this.papelGestor = copiarPapel(papelGestor);
+        this.estadoAtivo = copiarEstado(estadoAtivo);
         this.relogio = relogio;
         this.maxTentativasFalhadas = maxTentativasFalhadas;
         this.duracaoBloqueio = duracaoBloqueio;
@@ -233,8 +237,8 @@ public final class AuthService {
                 null,
                 utilizador,
                 agregado,
-                papelGestor,
-                estadoAtivo,
+                copiarPapel(papelGestor),
+                copiarEstado(estadoAtivo),
                 null,
                 null,
                 null,
@@ -520,6 +524,56 @@ public final class AuthService {
      */
     public Duration getDuracaoBloqueio() {
         return duracaoBloqueio;
+    }
+
+    /**
+     * Atualiza o catálogo interno do tipo {@code Adulto}. É o único caminho autorizado para que
+     * alterações ao catálogo cheguem ao serviço, que mantém um catálogo isolado por cópia defensiva.
+     * Só aceita a designação {@code Adulto}; se o tipo ficar inativo, a sessão ativa é invalidada.
+     *
+     * @param tipoAtualizado estado atualizado do tipo {@code Adulto}
+     * @throws IllegalArgumentException se for nulo, tiver outra designação ou outro identificador
+     */
+    void atualizarCatalogoTipoAdulto(TipoUtilizador tipoAtualizado) {
+        if (tipoAtualizado == null
+                || !TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipoAtualizado.getDesignacao())) {
+            throw new IllegalArgumentException("Só é permitido atualizar o catálogo do tipo 'Adulto'.");
+        }
+        if (this.tipoAdulto.getId() != null && tipoAtualizado.getId() != null
+                && !this.tipoAdulto.getId().equals(tipoAtualizado.getId())) {
+            throw new IllegalArgumentException("O identificador do tipo de utilizador não corresponde.");
+        }
+        if (this.tipoAdulto.getId() == null && tipoAtualizado.getId() != null) {
+            this.tipoAdulto.setId(tipoAtualizado.getId());
+        }
+        if (tipoAtualizado.getDescricao() != null) {
+            this.tipoAdulto.setDescricao(tipoAtualizado.getDescricao());
+        }
+        this.tipoAdulto.setAtivo(tipoAtualizado.isAtivo());
+        if (!this.tipoAdulto.isAtivo()) {
+            limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
+        }
+    }
+
+    private static TipoUtilizador copiarTipoUtilizador(TipoUtilizador origem) {
+        TipoUtilizador copia = new TipoUtilizador();
+        if (origem.getId() != null) {
+            copia.setId(origem.getId());
+        }
+        copia.setDesignacao(origem.getDesignacao());
+        if (origem.getDescricao() != null) {
+            copia.setDescricao(origem.getDescricao());
+        }
+        copia.setAtivo(origem.isAtivo());
+        return copia;
+    }
+
+    private static PapelAgregado copiarPapel(PapelAgregado origem) {
+        return new PapelAgregado(origem.getId(), origem.getDesignacao(), origem.getDescricao());
+    }
+
+    private static EstadoParticipacao copiarEstado(EstadoParticipacao origem) {
+        return new EstadoParticipacao(origem.getId(), origem.getDesignacao(), origem.getDescricao());
     }
 
     private EstadoBloqueio avaliarBloqueio(UtilizadorRegistado utilizador, LocalDateTime agora) {
@@ -890,7 +944,7 @@ public final class AuthService {
         @Override
         public TipoUtilizador getTipoUtilizador() {
             TipoUtilizador tipoAtual = super.getTipoUtilizador();
-            if (!registado || alteracaoInternaEstado) {
+            if (!registado) {
                 return tipoAtual;
             }
             return TipoUtilizadorProtegido.de(tipoAtual);
