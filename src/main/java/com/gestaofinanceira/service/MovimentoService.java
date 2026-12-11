@@ -76,6 +76,13 @@ public class MovimentoService {
             throw new IllegalArgumentException("A data do documento tem de estar dentro do período da despesa recorrente.");
         }
 
+        // Valida todos os campos novos numa cópia: se o modelo os rejeitar, o original não é alterado
+        new Movimento(movimento.getId(), movimento.getUtilizador(), movimento.getAgregado(), rubrica,
+                movimento.getFornecedor(), serie, movimento.getFechoMensal(), valor, dataDocumento,
+                movimento.getDataRegisto(), descricao, nomeComercial, necessario,
+                movimento.isVisivel(), movimento.isAtivo());
+
+        // Só depois de tudo validado é que o original é alterado
         movimento.setRubrica(rubrica);
         movimento.setValor(valor);
         movimento.setDataDocumento(dataDocumento);
