@@ -1,0 +1,726 @@
+package com.gestaofinanceira.controller.ajudaesuporte;
+
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+
+import com.gestaofinanceira.seguranca.ContaAutenticada;
+import com.gestaofinanceira.seguranca.RegistoSessoes;
+import com.gestaofinanceira.seguranca.Sessao;
+
+/**
+ * Servico partilhado para Ajuda e Suporte (D26 / PK9 · UC68-70).
+ *
+ * <p><b>Identidade:</b> nenhum método aceita dados de utilizador fornecidos pelo chamador.
+ * Quem chama passa apenas uma {@link Sessao}, que o servico resolve no {@link RegistoSessoes}
+ * de confiança. As permissões são lidas da conta registada em cada operação, por isso
+ * desativar uma conta revoga o acesso de imediato.
+ *
+ * <p><b>Configuração:</b> o catálogo de categorias e o canal de envio são definidos na construção
+ * (carregamento de arranque, não operação de utilizador). Alterar o catálogo depois exige um
+ * Administrador com sessão válida.
+ */
+public class AjudaESuporteService {
+
+    public static final int MAX_PERGUNTA = 500;
+    public static final int MAX_RESPOSTA_BYTES = 65535;
+    public static final int MAX_ASSUNTO = 255;
+    public static final int MAX_EMAIL = 255;
+
+    private static final String REGEX_EMAIL = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$";
+
+    /** Categoria de ajuda imutável exposta pela camada de serviço. */
+    public record CategoriaAjuda(Long id, String nome, Long categoriaPaiId, boolean ativo) {
+        public CategoriaAjuda {
+            if (id != null && id <= 0) {
+                throw new IllegalArgumentException("O identificador da categoria tem de ser positivo.");
+            }
+            if (nome == null || nome.isBlank()) {
+                throw new IllegalArgumentException("O nome da categoria de ajuda e obrigatorio.");
+            }
+            nome = nome.trim();
+            if (categoriaPaiId != null && categoriaPaiId.equals(id)) {
+                throw new IllegalArgumentException("Uma categoria nao pode ser pai de si propria.");
+            }
+        }
+
+        @Override
+        public String toString() {
+            return nome;
+        }
+    }
+
+    /** Projeção imutável de uma FAQ devolvida pela consulta. Alterações só via operações autorizadas. */
+    public static final class FaqItem {
+        private final Long id;
+        private final Long categoriaAjudaId;
+        private final String categoriaNome;
+        private final String pergunta;
+        private final String resposta;
+        private final boolean ativo;
+
+        public FaqItem(Long id, Long categoriaAjudaId, String categoriaNome,
+                       String pergunta, String resposta, boolean ativo) {
+            if (id != null && id <= 0) {
+                throw new IllegalArgumentException("O identificador da FAQ tem de ser positivo.");
+            }
+            if (categoriaAjudaId == null || categoriaAjudaId <= 0) {
+                throw new IllegalArgumentException("A categoria da FAQ e obrigatoria.");
+            }
+            if (pergunta == null || pergunta.isBlank()) {
+                throw new IllegalArgumentException("A pergunta e obrigatoria.");
+            }
+            if (resposta == null || resposta.isBlank()) {
+                throw new IllegalArgumentException("A resposta e obrigatoria.");
+            }
+            this.id = id;
+            this.categoriaAjudaId = categoriaAjudaId;
+            this.categoriaNome = categoriaNome != null ? categoriaNome.trim() : "";
+            this.pergunta = pergunta.trim();
+            this.resposta = resposta.trim();
+            this.ativo = ativo;
+        }
+
+        public Long getId() {
+            return id;
+        }
+
+        public Long getCategoriaAjudaId() {
+            return categoriaAjudaId;
+        }
+
+        public String getCategoriaNome() {
+            return categoriaNome;
+        }
+
+        public String getPergunta() {
+            return pergunta;
+        }
+
+        public String getResposta() {
+            return resposta;
+        }
+
+        public boolean isAtivo() {
+            return ativo;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof FaqItem outro)) {
+                return false;
+            }
+            return ativo == outro.ativo
+                    && Objects.equals(id, outro.id)
+                    && Objects.equals(categoriaAjudaId, outro.categoriaAjudaId)
+                    && Objects.equals(categoriaNome, outro.categoriaNome)
+                    && Objects.equals(pergunta, outro.pergunta)
+                    && Objects.equals(resposta, outro.resposta);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(id, categoriaAjudaId, categoriaNome, pergunta, resposta, ativo);
+        }
+
+        @Override
+        public String toString() {
+            return "FaqItem{id=" + id
+                    + ", categoriaAjudaId=" + categoriaAjudaId
+                    + ", categoriaNome='" + categoriaNome + '\''
+                    + ", pergunta='" + pergunta + '\''
+                    + ", ativo=" + ativo + '}';
+        }
+    }
+
+    /** Estado interno de uma FAQ, encapsulado; nunca sai deste serviço. */
+    private static final class FaqRegistro {
+        private final Long id;
+        private Long categoriaAjudaId;
+        private String categoriaNome;
+        private String pergunta;
+        private String resposta;
+        private boolean ativo;
+
+        private FaqRegistro(Long id, CategoriaAjuda categoria, String pergunta, String resposta, boolean ativo) {
+            if (id == null || id <= 0) {
+                throw new IllegalArgumentException("O identificador da FAQ tem de ser positivo.");
+            }
+            Objects.requireNonNull(categoria, "A categoria e obrigatoria.");
+            this.id = id;
+            this.categoriaAjudaId = categoria.id();
+            this.categoriaNome = categoria.nome();
+            this.pergunta = validarPergunta(pergunta);
+            this.resposta = validarTextoObrigatorioBytes(resposta, "A resposta e obrigatoria.", "A resposta");
+            this.ativo = ativo;
+        }
+
+        private Long getId() {
+            return id;
+        }
+
+        private Long getCategoriaAjudaId() {
+            return categoriaAjudaId;
+        }
+
+        private boolean isAtivo() {
+            return ativo;
+        }
+
+        private void editar(CategoriaAjuda novaCategoria, String novaPergunta, String novaResposta) {
+            Objects.requireNonNull(novaCategoria, "A categoria e obrigatoria.");
+            String perguntaValidada = validarPergunta(novaPergunta);
+            String respostaValidada = validarTextoObrigatorioBytes(novaResposta, "A resposta e obrigatoria.", "A resposta");
+            this.categoriaAjudaId = novaCategoria.id();
+            this.categoriaNome = novaCategoria.nome();
+            this.pergunta = perguntaValidada;
+            this.resposta = respostaValidada;
+        }
+
+        private void alternarAtivo() {
+            this.ativo = !this.ativo;
+        }
+
+        private boolean correspondeTermo(String termoNormalizado) {
+            if (termoNormalizado.isEmpty()) {
+                return true;
+            }
+            return normalizarTexto(pergunta).contains(termoNormalizado)
+                    || normalizarTexto(resposta).contains(termoNormalizado);
+        }
+
+        private int pontuarParaChatbot(String[] palavrasNormalizadas) {
+            String perguntaNorm = normalizarTexto(pergunta);
+            String combinada = perguntaNorm + " " + normalizarTexto(resposta);
+            int pontos = 0;
+            for (String palavra : palavrasNormalizadas) {
+                if (palavra.length() >= 3 && combinada.contains(palavra)) {
+                    pontos += perguntaNorm.contains(palavra) ? 2 : 1;
+                }
+            }
+            return pontos;
+        }
+
+        private FaqItem paraSnapshot(String nomeCategoriaAtual) {
+            String nomeFinal = (nomeCategoriaAtual != null && !nomeCategoriaAtual.isBlank())
+                    ? nomeCategoriaAtual
+                    : categoriaNome;
+            return new FaqItem(id, categoriaAjudaId, nomeFinal, pergunta, resposta, ativo);
+        }
+    }
+
+    /** Estado de entrega do pedido de suporte. */
+    public enum EstadoEntregaSuporte {
+        ENVIADO(true, "Pedido enviado ao suporte com sucesso."),
+        NAO_ENVIADO_INTEGRACAO_INDISPONIVEL(false,
+                "Registo apenas em memoria nesta sessao; integracao de envio ao suporte nao configurada."),
+        FALHA_ENVIO(false, "Nao foi possivel enviar o pedido ao suporte.");
+
+        private final boolean entregue;
+        private final String descricaoPadrao;
+
+        EstadoEntregaSuporte(boolean entregue, String descricaoPadrao) {
+            this.entregue = entregue;
+            this.descricaoPadrao = descricaoPadrao;
+        }
+
+        public boolean isEntregue() {
+            return entregue;
+        }
+
+        public String getDescricaoPadrao() {
+            return descricaoPadrao;
+        }
+    }
+
+    /** Contrato polimórfico para entrega de pedidos de suporte (ex.: SMTP ou repositório). */
+    @FunctionalInterface
+    public interface CanalEntregaSuporte {
+        void enviar(PedidoSuporte pedido);
+    }
+
+    /** Registo imutável de um pedido de contacto de suporte. */
+    public record PedidoSuporte(
+            long protocolo,
+            String remetente,
+            String contactoEmail,
+            String assunto,
+            String mensagem,
+            LocalDateTime dataCriacao,
+            boolean antesDoLogin,
+            EstadoEntregaSuporte estadoEntrega,
+            String detalheEstado
+    ) {
+        public PedidoSuporte {
+            if (protocolo <= 0) {
+                throw new IllegalArgumentException("O protocolo tem de ser positivo.");
+            }
+            if (remetente == null || remetente.isBlank()) {
+                throw new IllegalArgumentException("O remetente e obrigatorio.");
+            }
+            if (contactoEmail == null || contactoEmail.isBlank()) {
+                throw new IllegalArgumentException("O e-mail de contacto e obrigatorio.");
+            }
+            if (assunto == null || assunto.isBlank()) {
+                throw new IllegalArgumentException("O assunto e obrigatorio.");
+            }
+            if (mensagem == null || mensagem.isBlank()) {
+                throw new IllegalArgumentException("A mensagem e obrigatoria.");
+            }
+            Objects.requireNonNull(dataCriacao, "A data de criacao e obrigatoria.");
+            Objects.requireNonNull(estadoEntrega, "O estado de entrega e obrigatorio.");
+            remetente = remetente.trim();
+            contactoEmail = contactoEmail.trim();
+            assunto = assunto.trim();
+            mensagem = mensagem.trim();
+            detalheEstado = (detalheEstado == null || detalheEstado.isBlank())
+                    ? estadoEntrega.getDescricaoPadrao()
+                    : detalheEstado.trim();
+        }
+
+        public boolean enviado() {
+            return estadoEntrega.isEntregue();
+        }
+    }
+
+    private final RegistoSessoes sessoes;
+    private final CanalEntregaSuporte canalEntregaSuporte;
+    private final Map<Long, CategoriaAjuda> categorias = new LinkedHashMap<>();
+    private final Map<Long, FaqRegistro> faqs = new LinkedHashMap<>();
+    private final List<PedidoSuporte> pedidosSuporte = new ArrayList<>();
+    private final AtomicLong proximoIdFaq = new AtomicLong(1);
+    private final AtomicLong proximoProtocoloSuporte = new AtomicLong(100);
+
+    /**
+     * @param sessoes             registo de confiança onde as sessões são resolvidas (obrigatório)
+     * @param canalEntregaSuporte canal de envio para o suporte, ou {@code null} se não configurado
+     * @param categoriasIniciais  catálogo carregado no arranque (pode ser {@code null} para vazio)
+     */
+    public AjudaESuporteService(
+            RegistoSessoes sessoes,
+            CanalEntregaSuporte canalEntregaSuporte,
+            List<CategoriaAjuda> categoriasIniciais
+    ) {
+        this.sessoes = Objects.requireNonNull(sessoes, "O registo de sessoes e obrigatorio.");
+        this.canalEntregaSuporte = canalEntregaSuporte;
+        validarECarregarCategorias(categoriasIniciais);
+    }
+
+    public boolean isIntegracaoSuporteDisponivel() {
+        return canalEntregaSuporte != null;
+    }
+
+    /**
+     * Substitui o catálogo de categorias. Operação de administração: exige sessão de Administrador.
+     *
+     * @throws IllegalArgumentException se existir categoria nula, sem id positivo ou duplicada
+     */
+    public synchronized void definirCategorias(Sessao sessao, List<CategoriaAjuda> novasCategorias) {
+        exigirAdministrador(sessao, "alterar o catalogo de categorias");
+        validarECarregarCategorias(novasCategorias);
+    }
+
+    private void validarECarregarCategorias(List<CategoriaAjuda> novas) {
+        Map<Long, CategoriaAjuda> validadas = new LinkedHashMap<>();
+        if (novas != null) {
+            for (CategoriaAjuda c : novas) {
+                if (c == null) {
+                    throw new IllegalArgumentException("A categoria de ajuda nao pode ser nula.");
+                }
+                if (c.id() == null || c.id() <= 0) {
+                    throw new IllegalArgumentException("Cada categoria de ajuda tem de ter um identificador positivo.");
+                }
+                if (validadas.containsKey(c.id())) {
+                    throw new IllegalArgumentException("Existem categorias de ajuda duplicadas com o id " + c.id() + ".");
+                }
+                validadas.put(c.id(), c);
+            }
+        }
+        categorias.clear();
+        categorias.putAll(validadas);
+    }
+
+    /** Ver categorias inativas exige Administrador com sessão válida. */
+    public synchronized List<CategoriaAjuda> listarCategorias(Sessao sessao, boolean incluirInativas) {
+        if (incluirInativas) {
+            exigirAdministrador(sessao, "consultar categorias inativas");
+        }
+        List<CategoriaAjuda> resultado = new ArrayList<>();
+        for (CategoriaAjuda c : categorias.values()) {
+            if (incluirInativas || isCategoriaAtiva(c.id())) {
+                resultado.add(c);
+            }
+        }
+        return List.copyOf(resultado);
+    }
+
+    /**
+     * FAQ por id. Quem não é Administrador ativo só recebe FAQs ativas de categorias ativas;
+     * as restantes devolvem vazio, sem revelar que existem.
+     */
+    public synchronized Optional<FaqItem> procurarFaqPorId(Sessao sessao, Long id) {
+        Optional<FaqRegistro> registro = procurarRegistroPorId(id);
+        if (registro.isEmpty()) {
+            return Optional.empty();
+        }
+        FaqRegistro faq = registro.get();
+        boolean visivelPublicamente = faq.isAtivo() && isCategoriaAtiva(faq.getCategoriaAjudaId());
+        if (!visivelPublicamente && !isAdministradorAtivo(sessao)) {
+            return Optional.empty();
+        }
+        return Optional.of(paraFaqItem(faq));
+    }
+
+    /** Pesquisa de FAQs. Incluir inativas exige Administrador com sessão válida. */
+    public synchronized List<FaqItem> consultarFaqs(
+            Sessao sessao,
+            Long categoriaId,
+            String termoPesquisa,
+            boolean incluirInativas
+    ) {
+        if (incluirInativas) {
+            exigirAdministrador(sessao, "consultar perguntas frequentes inativas");
+        }
+        String termo = termoPesquisa != null ? normalizarTexto(termoPesquisa) : "";
+        List<FaqItem> resultado = new ArrayList<>();
+        for (FaqRegistro faq : faqs.values()) {
+            if (!incluirInativas && (!faq.isAtivo() || !isCategoriaAtiva(faq.getCategoriaAjudaId()))) {
+                continue;
+            }
+            if (categoriaId != null && !categoriaId.equals(faq.getCategoriaAjudaId())) {
+                continue;
+            }
+            if (!faq.correspondeTermo(termo)) {
+                continue;
+            }
+            resultado.add(paraFaqItem(faq));
+        }
+        return List.copyOf(resultado);
+    }
+
+    public synchronized FaqItem criarFaq(Sessao sessao, Long categoriaId, String pergunta, String resposta) {
+        exigirAdministrador(sessao, "criar perguntas frequentes");
+        CategoriaAjuda cat = exigirCategoriaValida(categoriaId);
+        FaqRegistro registro = new FaqRegistro(proximoIdFaq.getAndIncrement(), cat, pergunta, resposta, true);
+        faqs.put(registro.getId(), registro);
+        return paraFaqItem(registro);
+    }
+
+    public synchronized void editarFaq(
+            Sessao sessao,
+            FaqItem faq,
+            Long categoriaId,
+            String pergunta,
+            String resposta
+    ) {
+        exigirAdministrador(sessao, "editar perguntas frequentes");
+        editarFaqInterno(faq != null ? faq.getId() : null, categoriaId, pergunta, resposta);
+    }
+
+    public synchronized FaqItem editarFaq(
+            Sessao sessao,
+            Long faqId,
+            Long categoriaId,
+            String pergunta,
+            String resposta
+    ) {
+        exigirAdministrador(sessao, "editar perguntas frequentes");
+        return editarFaqInterno(faqId, categoriaId, pergunta, resposta);
+    }
+
+    public synchronized void alternarAtivoFaq(Sessao sessao, FaqItem faq) {
+        exigirAdministrador(sessao, "alterar o estado de perguntas frequentes");
+        alternarAtivoInterno(faq != null ? faq.getId() : null);
+    }
+
+    public synchronized FaqItem alternarAtivoFaq(Sessao sessao, Long faqId) {
+        exigirAdministrador(sessao, "alterar o estado de perguntas frequentes");
+        return alternarAtivoInterno(faqId);
+    }
+
+    /**
+     * Chatbot público: responde só com FAQs ativas de categorias ativas.
+     * Não usa identidade, por isso não expõe nada além disso.
+     */
+    public synchronized String responderChatbot(String mensagemUtilizador) {
+        if (mensagemUtilizador == null || mensagemUtilizador.isBlank()) {
+            return "Escreve uma duvida ou palavra-chave para eu procurar nas perguntas frequentes.";
+        }
+        String[] palavras = normalizarTexto(mensagemUtilizador).split("[^\\p{L}\\p{N}]+");
+
+        FaqRegistro melhorFaq = null;
+        int melhorPontuacao = 0;
+        for (FaqRegistro faq : faqs.values()) {
+            if (!faq.isAtivo() || !isCategoriaAtiva(faq.getCategoriaAjudaId())) {
+                continue;
+            }
+            int pontos = faq.pontuarParaChatbot(palavras);
+            if (pontos > melhorPontuacao) {
+                melhorPontuacao = pontos;
+                melhorFaq = faq;
+            }
+        }
+
+        if (melhorFaq != null && melhorPontuacao > 0) {
+            FaqItem item = paraFaqItem(melhorFaq);
+            return "Encontrei isto em [" + item.getCategoriaNome() + "]:\n"
+                    + "P: " + item.getPergunta() + "\n"
+                    + "R: " + item.getResposta();
+        }
+        return "Nao encontrei uma resposta direta nas FAQs para '" + mensagemUtilizador.trim()
+                + "'. Podes tentar outras palavras ou usar o formulario de Contacto de Suporte.";
+    }
+
+    /**
+     * Contacto de suporte. Com sessão válida, o remetente e o e-mail vêm da conta registada.
+     * Sem sessão (antes do login), é obrigatório indicar o e-mail. Uma sessão inválida ou
+     * terminada é recusada, em vez de ser tratada como visitante.
+     */
+    public synchronized PedidoSuporte enviarContactoSuporte(
+            Sessao sessao,
+            String contactoEmail,
+            String assunto,
+            String mensagem
+    ) {
+        Optional<ContaAutenticada> conta = resolverSessaoOpcional(sessao);
+        String assuntoLimpo = validarAssunto(assunto);
+        String mensagemLimpa = validarTextoObrigatorioBytes(mensagem, "A mensagem de suporte e obrigatoria.", "A mensagem");
+
+        boolean antesDoLogin = conta.isEmpty();
+        String remetente = conta.map(c -> c.nome() != null && !c.nome().isBlank() ? c.nome().trim() : "Utilizador")
+                .orElse("Visitante (antes do login)");
+        String emailBase = (contactoEmail != null && !contactoEmail.isBlank())
+                ? contactoEmail
+                : conta.map(ContaAutenticada::email).orElse(null);
+        String emailFinal = validarEmailContacto(emailBase);
+
+        PedidoSuporte pedido = processarEntregaSuporte(
+                proximoProtocoloSuporte.getAndIncrement(),
+                remetente,
+                emailFinal,
+                assuntoLimpo,
+                mensagemLimpa,
+                LocalDateTime.now(),
+                antesDoLogin
+        );
+        pedidosSuporte.add(pedido);
+        return pedido;
+    }
+
+    /** Pedidos de suporte contêm dados pessoais: só Administrador com sessão válida. */
+    public synchronized List<PedidoSuporte> listarPedidosSuporte(Sessao sessao) {
+        exigirAdministrador(sessao, "consultar os pedidos de suporte");
+        return List.copyOf(pedidosSuporte);
+    }
+
+    /** true se a sessão pertence a uma conta registada, ativa, não bloqueada e de tipo Administrador. */
+    public synchronized boolean isAdministradorAtivo(Sessao sessao) {
+        return sessoes.resolver(sessao).map(ContaAutenticada::podeAdministrar).orElse(false);
+    }
+
+    // ------------------------------------------------------------------ identidade e autorização
+
+    /** Resolve a sessão para a vista da conta; recusa sessão nula, inválida ou terminada. */
+    private ContaAutenticada exigirSessaoValida(Sessao sessao, String acao) {
+        return sessoes.resolver(sessao).orElseThrow(() -> new SecurityException(
+                "Sessao invalida ou terminada: e necessario iniciar sessao para " + acao + "."));
+    }
+
+    /** Exige sessão válida de Administrador, com o estado atual da conta no registo. */
+    private void exigirAdministrador(Sessao sessao, String acao) {
+        ContaAutenticada conta = exigirSessaoValida(sessao, acao);
+        if (!conta.ativa()) {
+            throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
+        }
+        if (conta.bloqueada()) {
+            throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
+        }
+        if (!conta.administrador()) {
+            throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
+        }
+    }
+
+    /** Sessão nula = visitante (Optional vazio). Sessão presente mas inválida = erro. */
+    private Optional<ContaAutenticada> resolverSessaoOpcional(Sessao sessao) {
+        if (sessao == null) {
+            return Optional.empty();
+        }
+        return Optional.of(exigirSessaoValida(sessao, "enviar contacto de suporte"));
+    }
+
+    // ------------------------------------------------------------------ internos
+
+    private FaqItem editarFaqInterno(Long faqId, Long categoriaId, String pergunta, String resposta) {
+        if (faqId == null) {
+            throw new IllegalArgumentException("Seleciona uma pergunta na tabela para editar.");
+        }
+        FaqRegistro registro = procurarRegistroPorId(faqId)
+                .orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
+        registro.editar(exigirCategoriaValida(categoriaId), pergunta, resposta);
+        return paraFaqItem(registro);
+    }
+
+    private FaqItem alternarAtivoInterno(Long faqId) {
+        if (faqId == null) {
+            throw new IllegalArgumentException("Seleciona uma pergunta na tabela.");
+        }
+        FaqRegistro registro = procurarRegistroPorId(faqId)
+                .orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
+        registro.alternarAtivo();
+        return paraFaqItem(registro);
+    }
+
+    private Optional<FaqRegistro> procurarRegistroPorId(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(faqs.get(id));
+    }
+
+    private Optional<CategoriaAjuda> procurarCategoriaPorId(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(categorias.get(id));
+    }
+
+    private FaqItem paraFaqItem(FaqRegistro registro) {
+        String nomeCategoriaAtual = procurarCategoriaPorId(registro.getCategoriaAjudaId())
+                .map(CategoriaAjuda::nome)
+                .orElse(null);
+        return registro.paraSnapshot(nomeCategoriaAtual);
+    }
+
+    private boolean isCategoriaAtiva(Long categoriaId) {
+        if (categoriaId == null) {
+            return false;
+        }
+        CategoriaAjuda atual = categorias.get(categoriaId);
+        if (atual == null) {
+            return false;
+        }
+        Set<Long> visitadas = new HashSet<>();
+        while (atual != null) {
+            if (!atual.ativo() || !visitadas.add(atual.id())) {
+                return false;
+            }
+            Long paiId = atual.categoriaPaiId();
+            if (paiId == null) {
+                break;
+            }
+            atual = categorias.get(paiId);
+        }
+        return true;
+    }
+
+    private CategoriaAjuda exigirCategoriaValida(Long categoriaId) {
+        if (categoriaId == null) {
+            throw new IllegalArgumentException("Seleciona uma categoria de ajuda valida.");
+        }
+        CategoriaAjuda cat = categorias.get(categoriaId);
+        if (cat == null || !isCategoriaAtiva(cat.id())) {
+            throw new IllegalArgumentException("A categoria de ajuda selecionada e invalida ou esta inativa.");
+        }
+        return cat;
+    }
+
+    private PedidoSuporte processarEntregaSuporte(
+            long protocolo,
+            String remetente,
+            String emailFinal,
+            String assuntoLimpo,
+            String mensagemLimpa,
+            LocalDateTime agora,
+            boolean antesDoLogin
+    ) {
+        CanalEntregaSuporte canal = this.canalEntregaSuporte;
+        if (canal == null) {
+            return new PedidoSuporte(protocolo, remetente, emailFinal, assuntoLimpo, mensagemLimpa, agora,
+                    antesDoLogin,
+                    EstadoEntregaSuporte.NAO_ENVIADO_INTEGRACAO_INDISPONIVEL,
+                    "O pedido #" + protocolo + " NAO foi enviado ao suporte porque a integracao de envio/persistencia "
+                            + "ainda nao esta configurada. Os dados ficam guardados apenas em memoria durante esta sessao.");
+        }
+        PedidoSuporte pedidoParaEnvio = new PedidoSuporte(protocolo, remetente, emailFinal, assuntoLimpo, mensagemLimpa,
+                agora, antesDoLogin, EstadoEntregaSuporte.ENVIADO,
+                "Pedido de suporte #" + protocolo + " enviado ao suporte com sucesso.");
+        try {
+            canal.enviar(pedidoParaEnvio);
+            return pedidoParaEnvio;
+        } catch (RuntimeException e) {
+            String motivo = (e.getMessage() != null && !e.getMessage().isBlank())
+                    ? e.getMessage().trim()
+                    : "erro inesperado na integracao de suporte";
+            return new PedidoSuporte(protocolo, remetente, emailFinal, assuntoLimpo, mensagemLimpa, agora,
+                    antesDoLogin, EstadoEntregaSuporte.FALHA_ENVIO,
+                    "Nao foi possivel enviar o pedido #" + protocolo + " ao suporte: " + motivo);
+        }
+    }
+
+    // ------------------------------------------------------------------ validações de campos
+
+    private static String validarPergunta(String pergunta) {
+        if (pergunta == null || pergunta.isBlank()) {
+            throw new IllegalArgumentException("A pergunta e obrigatoria.");
+        }
+        String limpa = pergunta.trim();
+        if (limpa.length() > MAX_PERGUNTA) {
+            throw new IllegalArgumentException("A pergunta nao pode ter mais de " + MAX_PERGUNTA + " caracteres.");
+        }
+        return limpa;
+    }
+
+    private static String validarTextoObrigatorioBytes(String texto, String erroObrigatorio, String nomeCampo) {
+        if (texto == null || texto.isBlank()) {
+            throw new IllegalArgumentException(erroObrigatorio);
+        }
+        String limpo = texto.trim();
+        if (limpo.getBytes(StandardCharsets.UTF_8).length > MAX_RESPOSTA_BYTES) {
+            throw new IllegalArgumentException(nomeCampo + " nao pode ter mais de " + MAX_RESPOSTA_BYTES + " bytes em UTF-8.");
+        }
+        return limpo;
+    }
+
+    private static String validarAssunto(String assunto) {
+        if (assunto == null || assunto.isBlank()) {
+            throw new IllegalArgumentException("O assunto do contacto de suporte e obrigatorio.");
+        }
+        String limpo = assunto.trim();
+        if (limpo.length() > MAX_ASSUNTO) {
+            throw new IllegalArgumentException("O assunto nao pode ter mais de " + MAX_ASSUNTO + " caracteres.");
+        }
+        return limpo;
+    }
+
+    private static String validarEmailContacto(String email) {
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("Indica um e-mail de contacto valido.");
+        }
+        String limpo = email.trim().toLowerCase(Locale.ROOT);
+        if (limpo.length() > MAX_EMAIL || !limpo.matches(REGEX_EMAIL)) {
+            throw new IllegalArgumentException("Indica um e-mail de contacto valido.");
+        }
+        return limpo;
+    }
+
+    private static String normalizarTexto(String texto) {
+        if (texto == null) {
+            return "";
+        }
+        String semAcentos = Normalizer.normalize(texto, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        return semAcentos.trim().toLowerCase(Locale.ROOT);
+    }
+}
