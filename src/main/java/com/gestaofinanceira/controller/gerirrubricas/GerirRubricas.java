@@ -3,7 +3,7 @@ package com.gestaofinanceira.controller.gerirrubricas;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
-import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.Sessao;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -25,15 +25,19 @@ import java.util.Objects;
  * Controller JavaFX para Gerir Rubricas (D04).
  *
  * Delega as regras de negocio, autorizacao e lista de rubricas para
- * CatalogoRubricasService, que grava atraves do RubricaDao. A tabela mostra copias:
- * qualquer alteracao passa pelo servico.
+ * CatalogoRubricasService, que grava atraves do RubricaDao (nesta fase, RubricaDaoEmMemoria,
+ * sem SQL). A tabela mostra copias: qualquer alteracao passa pelo servico.
  *
  * Ponto de integracao previsto: associar ao FXML de gestao de rubricas com
  * fx:controller="com.gestaofinanceira.controller.gerirrubricas.GerirRubricas"
- * e, ao abrir a partir do menu/ecra de Administracao, injetar o utilizador
- * autenticado via setUtilizadorAtual(Utilizador) e o servico partilhado via
- * setServico(CatalogoRubricasService), criado com
- * new CatalogoRubricasService(new RubricaDaoImpl(), new TipoRubricaDaoImpl().listarTodos()).
+ * e, ao abrir a partir do menu/ecra de Administracao, injetar:
+ * <ul>
+ *   <li>a sessao do login via setSessao(Sessao): a que AuthService.iniciarSessao devolveu (PK1, PR #44);</li>
+ *   <li>o servico partilhado via setServico(CatalogoRubricasService), criado uma vez no arranque com
+ *       new CatalogoRubricasService(authService, new RubricaDaoEmMemoria(), tiposDeRubrica),
+ *       usando o mesmo authService do ecra de login.</li>
+ * </ul>
+ * O controller nunca constroi identidades: o servico confirma que a sessao e a sessao ativa.
  */
 public class GerirRubricas {
 
@@ -70,7 +74,7 @@ public class GerirRubricas {
     private final ObservableList<Rubrica> dadosVisiveis = FXCollections.observableArrayList();
 
     private CatalogoRubricasService servico;
-    private Utilizador utilizadorAtual;
+    private Sessao sessao;
     private Rubrica rubricaSelecionada;
 
     @FXML
@@ -84,8 +88,9 @@ public class GerirRubricas {
         }
     }
 
-    public void setUtilizadorAtual(Utilizador utilizadorAtual) {
-        this.utilizadorAtual = utilizadorAtual;
+    /** Sessao devolvida por AuthService.iniciarSessao (PK1, PR #44). */
+    public void setSessao(Sessao sessao) {
+        this.sessao = sessao;
     }
 
     public void setServico(CatalogoRubricasService servico) {
@@ -171,12 +176,12 @@ public class GerirRubricas {
     public void onCriarRubrica() {
         try {
             exigirServico();
-            servico.validarPermissaoAdministrador(utilizadorAtual, "criar rubricas");
+            servico.validarPermissaoAdministrador(sessao, "criar rubricas");
 
             TipoRubrica tipo = cbTipoRubrica != null ? cbTipoRubrica.getValue() : null;
             String nomeTexto = txtNome != null ? txtNome.getText() : null;
 
-            servico.criar(utilizadorAtual, nomeTexto, tipo);
+            servico.criar(sessao, nomeTexto, tipo);
 
             limparFormulario();
             atualizarTabela();
@@ -190,7 +195,7 @@ public class GerirRubricas {
     public void onEditarRubrica() {
         try {
             exigirServico();
-            servico.validarPermissaoAdministrador(utilizadorAtual, "editar rubricas");
+            servico.validarPermissaoAdministrador(sessao, "editar rubricas");
 
             if (rubricaSelecionada == null) {
                 throw new IllegalArgumentException("Seleciona uma rubrica na tabela para editar.");
@@ -199,7 +204,7 @@ public class GerirRubricas {
             TipoRubrica novoTipo = cbTipoRubrica != null ? cbTipoRubrica.getValue() : null;
             String nomeTexto = txtNome != null ? txtNome.getText() : null;
 
-            servico.editar(utilizadorAtual, rubricaSelecionada, nomeTexto, novoTipo);
+            servico.editar(sessao, rubricaSelecionada, nomeTexto, novoTipo);
 
             atualizarTabela();
             mostrarInfo("Rubrica atualizada com sucesso.");
@@ -212,14 +217,14 @@ public class GerirRubricas {
     public void onAlternarAtivo() {
         try {
             exigirServico();
-            servico.validarPermissaoAdministrador(utilizadorAtual, "alterar o estado de rubricas");
+            servico.validarPermissaoAdministrador(sessao, "alterar o estado de rubricas");
 
             if (rubricaSelecionada == null) {
                 throw new IllegalArgumentException("Seleciona uma rubrica na tabela.");
             }
 
             // Usa a copia devolvida: ao atualizar a tabela, a selecao (e rubricaSelecionada) pode ficar vazia.
-            Rubrica atualizada = servico.alternarAtivo(utilizadorAtual, rubricaSelecionada);
+            Rubrica atualizada = servico.alternarAtivo(sessao, rubricaSelecionada);
 
             atualizarTabela();
             mostrarInfo(atualizada.isAtivo() ? "Rubrica ativada." : "Rubrica desativada.");

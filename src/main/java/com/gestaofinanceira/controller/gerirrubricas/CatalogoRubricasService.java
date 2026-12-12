@@ -8,17 +8,24 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import com.gestaofinanceira.dao.rubrica.RubricaDao;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
 
 /**
  * Serviço para gerir as rubricas do catálogo (PK8, cartão D04 · Gerir rubricas).
  *
  * <ul>
+ *   <li><b>Identidade:</b> criar, editar e ativar/desativar exigem a {@link Sessao} do login acordado
+ *       (PK1, PR #44). A sessão só é aceite se for a sessão ativa do {@link AuthService} nesse momento;
+ *       a identidade e o tipo de utilizador vêm dela, nunca de um {@code Utilizador} passado pelo ecrã.
+ *       O {@code AuthService} protege o tipo da conta da sessão, que não pode ser alterado por fora.</li>
  *   <li><b>Persistência:</b> as rubricas são guardadas e lidas através do {@link RubricaDao}.
  *       Uma rubrica nova é criada com o id a {@code null}; é o {@code RubricaDao.inserir} que lhe
  *       atribui o id gerado pelo MySQL (AUTO_INCREMENT). O serviço nunca inventa identificadores.</li>
@@ -39,15 +46,31 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
  */
 public class CatalogoRubricasService {
 
+    private static final String SESSAO_INVALIDA =
+            "Sessao invalida ou terminada: inicia sessao como Administrador para ";
+
+    /** Devolve a sessão ativa do login; na aplicação é sempre {@code AuthService::obterSessaoAtiva}. */
+    private final Supplier<Optional<Sessao>> sessaoAtiva;
     private final RubricaDao rubricaDao;
     private final List<TipoRubrica> tiposCatalogo;
 
     /**
-     * @param rubricaDao    acesso às rubricas guardadas (na aplicação, {@code RubricaDaoImpl})
-     * @param tiposCatalogo tipos de rubrica do catálogo, já gravados (com id), por exemplo
-     *                      lidos com {@code TipoRubricaDao.listarTodos()}
+     * @param autenticacao  o {@code AuthService} do login (PK1), a mesma instância usada no ecrã de login
+     * @param rubricaDao    acesso às rubricas; nesta fase sem SQL, {@link RubricaDaoEmMemoria}
+     * @param tiposCatalogo tipos de rubrica do catálogo, com id (no SQL: 1 = Rendimento, 2 = Despesa)
      */
-    public CatalogoRubricasService(RubricaDao rubricaDao, List<TipoRubrica> tiposCatalogo) {
+    public CatalogoRubricasService(AuthService autenticacao, RubricaDao rubricaDao, List<TipoRubrica> tiposCatalogo) {
+        this(Objects.requireNonNull(autenticacao, "O servico de autenticacao e obrigatorio.")::obterSessaoAtiva,
+                rubricaDao, tiposCatalogo);
+    }
+
+    /**
+     * Só para testes do pacote: permite indicar a fonte da sessão ativa. Fica visível apenas dentro do
+     * pacote, por isso o ecrã e os outros serviços só conseguem usar o construtor com o {@code AuthService}.
+     */
+    CatalogoRubricasService(Supplier<Optional<Sessao>> sessaoAtiva, RubricaDao rubricaDao,
+                            List<TipoRubrica> tiposCatalogo) {
+        this.sessaoAtiva = Objects.requireNonNull(sessaoAtiva, "A fonte da sessao ativa e obrigatoria.");
         this.rubricaDao = Objects.requireNonNull(rubricaDao, "Indica o acesso as rubricas (RubricaDao).");
         Objects.requireNonNull(tiposCatalogo, "Indica o catalogo de tipos de rubrica.");
         if (tiposCatalogo.isEmpty()) {
@@ -102,8 +125,8 @@ public class CatalogoRubricasService {
      * Cria uma rubrica nova (ativa). O id fica {@code null} até o {@code RubricaDao.inserir}
      * a gravar; devolve uma cópia já com o id atribuído pela base de dados.
      */
-    public synchronized Rubrica criar(Utilizador utilizadorAtual, String nome, TipoRubrica tipo) {
-        validarPermissaoAdministrador(utilizadorAtual, "criar rubricas");
+    public synchronized Rubrica criar(Sessao sessao, String nome, TipoRubrica tipo) {
+        validarPermissaoAdministrador(sessao, "criar rubricas");
         TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(tipo);
 
         Rubrica nova = new Rubrica(nome, tipoDoCatalogo); // id null, ativa; o construtor valida o nome
@@ -120,8 +143,8 @@ public class CatalogoRubricasService {
      * Altera o nome e o tipo da rubrica guardada com o id da rubrica recebida.
      * Devolve uma cópia da rubrica já atualizada.
      */
-    public synchronized Rubrica editar(Utilizador utilizadorAtual, Rubrica rubrica, String novoNome, TipoRubrica novoTipo) {
-        validarPermissaoAdministrador(utilizadorAtual, "editar rubricas");
+    public synchronized Rubrica editar(Sessao sessao, Rubrica rubrica, String novoNome, TipoRubrica novoTipo) {
+        validarPermissaoAdministrador(sessao, "editar rubricas");
         Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela para editar.");
         TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(novoTipo);
 
@@ -136,8 +159,8 @@ public class CatalogoRubricasService {
      * Ativa ou desativa (eliminação lógica) a rubrica guardada com o id da rubrica recebida.
      * Devolve uma cópia da rubrica já com o novo estado.
      */
-    public synchronized Rubrica alternarAtivo(Utilizador utilizadorAtual, Rubrica rubrica) {
-        validarPermissaoAdministrador(utilizadorAtual, "alterar o estado de rubricas");
+    public synchronized Rubrica alternarAtivo(Sessao sessao, Rubrica rubrica) {
+        validarPermissaoAdministrador(sessao, "alterar o estado de rubricas");
         Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela.");
 
         Rubrica candidata = new Rubrica(guardada.getId(), guardada.getNome(), guardada.getTipoRubrica(),
@@ -148,12 +171,18 @@ public class CatalogoRubricasService {
     }
 
     /**
-     * Valida se o utilizador está autenticado, ativo, não bloqueado e é Administrador ativo.
+     * Valida que a sessão é a sessão ativa do login e que a conta dela está ativa, não bloqueada
+     * e é Administrador ativo. A identidade e o tipo vêm sempre da sessão ativa.
      */
-    public void validarPermissaoAdministrador(Utilizador utilizadorAtual, String acao) {
+    public void validarPermissaoAdministrador(Sessao sessao, String acao) {
         Objects.requireNonNull(acao, "A acao e obrigatoria.");
+        Sessao ativa = sessaoAtiva.get().orElse(null);
+        if (sessao == null || ativa == null || ativa != sessao || !ativa.isAtiva()) {
+            throw new SecurityException(SESSAO_INVALIDA + acao + ".");
+        }
+        Utilizador utilizadorAtual = ativa.getUtilizador();
         if (utilizadorAtual == null) {
-            throw new SecurityException("Sessao invalida: e necessario um utilizador autenticado para " + acao + ".");
+            throw new SecurityException(SESSAO_INVALIDA + acao + ".");
         }
         if (!utilizadorAtual.isAtivo()) {
             throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
