@@ -1,0 +1,1554 @@
+package com.gestaofinanceira.service;
+
+import com.gestaofinanceira.model.ValidacaoId;
+import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.convite.Convite;
+import com.gestaofinanceira.model.convite.EstadoConvite;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.membro.TipoTrabalhador;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Serviço de criação e consulta de agregados familiares e individuais (PK6 · UC42, UC45–46).
+ * <p>
+ * Opera em memória nesta fase, sem persistência JDBC/MySQL, mantendo uma ligação explícita e única
+ * ao {@link AuthService} (D01) como fonte das contas registadas e dos respetivos agregados individuais,
+ * garantindo:
+ * <ul>
+ *   <li>que apenas utilizadores adultos ativos e não bloqueados podem criar ou gerir agregados;</li>
+ *   <li>a criação atómica do {@link Agregado} e do respetivo {@link Membro} inicial com papel {@code Gestor}
+ *       e estado {@code Ativa};</li>
+ *   <li>a invariante de exatamente um gestor adulto ativo por agregado, com fonte de verdade única e
+ *       proteção efetiva de todas as participações geridas ({@link MembroGerido}), partilhando a mesma
+ *       instância com {@link AuthService} sem criar cópias divergentes;</li>
+ *   <li>a validação explícita de que o gestor que cria um agregado tem conta registada no {@link AuthService}
+ *       associado e possui o respetivo agregado individual ativo (RN-18);</li>
+ *   <li>a exigência de identidade confiável (exclusivamente a instância canónica viva registada em {@link AuthService}
+ *       ou em membros geridos no caso de {@code Crianca}), rejeitando cópias de leitura emitidas por este serviço
+ *       bem como objetos {@link Utilizador} externos ou fabricados que apenas copiem o identificador;</li>
+ *   <li>a sincronização automática e incremental com {@link AuthService}, sem estado {@code static} global,
+ *       sem alterar a tabela {@code agregado} e sem criar vias paralelas que dupliquem o agregado individual;</li>
+ *   <li>o respeito pela eliminação lógica ({@code ativo}) e filtragem apenas de participações ativas.</li>
+ * </ul>
+ */
+public final class AgregadoService {
+
+    private final AuthService authService;
+    private final PapelAgregado papelGestor;
+    private final EstadoParticipacao estadoAtivo;
+    private final Clock relogio;
+
+    private final List<Agregado> agregados;
+    private final List<MembroGerido> membros;
+    private final List<RegistoIndividual> agregadosIndividuais;
+    private final Set<Membro> membrosExternosRegistados;
+    private final Set<Convite> convitesExternosRegistados;
+    private final IdentityHashMap<Agregado, Agregado> copiasAgregadoParaCanonico;
+    private final Set<Utilizador> copiasUtilizadorEmitidas;
+    private final IdentityHashMap<Membro, Membro> copiasMembroParaCanonico;
+    private int indiceSincronizadoAuth;
+
+    /**
+     * Construtor com ligação explícita ao {@link AuthService} e relógio do sistema.
+     *
+     * @param authService serviço de autenticação (D01) que origina as contas e os respetivos agregados individuais
+     * @param papelGestor papel {@code Gestor} do catálogo
+     * @param estadoAtivo estado de participação {@code Ativa} do catálogo
+     * @throws IllegalArgumentException se o {@code authService} ou algum objeto de catálogo for nulo ou inválido
+     */
+    public AgregadoService(AuthService authService, PapelAgregado papelGestor, EstadoParticipacao estadoAtivo) {
+        this(authService, papelGestor, estadoAtivo, Clock.systemDefaultZone());
+    }
+
+    /**
+     * Construtor completo com ligação explícita ao {@link AuthService} e relógio configurável
+     * (útil para testes determinísticos).
+     *
+     * @param authService serviço de autenticação (D01) que origina as contas e os respetivos agregados individuais
+     * @param papelGestor papel {@code Gestor} do catálogo
+     * @param estadoAtivo estado de participação {@code Ativa} do catálogo
+     * @param relogio     relógio utilizado para datas de criação e entrada
+     * @throws IllegalArgumentException se algum argumento for nulo ou inválido
+     */
+    public AgregadoService(AuthService authService, PapelAgregado papelGestor,
+                           EstadoParticipacao estadoAtivo, Clock relogio) {
+        if (authService == null) {
+            throw new IllegalArgumentException("O serviço de autenticação é obrigatório.");
+        }
+        validarCatalogo(papelGestor, estadoAtivo, false);
+        if (relogio == null) {
+            throw new IllegalArgumentException("O relógio é obrigatório.");
+        }
+
+        this.authService = authService;
+        this.papelGestor = papelGestor;
+        this.estadoAtivo = estadoAtivo;
+        this.relogio = relogio;
+        this.agregados = new ArrayList<>();
+        this.membros = new ArrayList<>();
+        this.agregadosIndividuais = new ArrayList<>();
+        this.membrosExternosRegistados = Collections.newSetFromMap(new IdentityHashMap<>());
+        this.convitesExternosRegistados = Collections.newSetFromMap(new IdentityHashMap<>());
+        this.copiasAgregadoParaCanonico = new IdentityHashMap<>();
+        this.copiasUtilizadorEmitidas = Collections.newSetFromMap(new IdentityHashMap<>());
+        this.copiasMembroParaCanonico = new IdentityHashMap<>();
+        this.indiceSincronizadoAuth = 0;
+
+        sincronizarRegistosAuth();
+    }
+
+    // =========================================================================
+    // UC42 · Criar agregado
+    // =========================================================================
+
+    /**
+     * Cria um novo agregado familiar/partilhado com o utilizador adulto indicado como único gestor ativo (UC42).
+     * <p>
+     * Um utilizador adulto pode criar múltiplos agregados e são permitidos nomes repetidos
+     * (alinhado com a tabela {@code agregado} no SQL), desde que a sua conta esteja efetivamente
+     * registada no {@link AuthService} associado e possua o respetivo agregado individual ativo (RN-18).
+     *
+     * @param gestor utilizador adulto com identidade confiável (exclusivamente a instância canónica viva do
+     *               {@link AuthService}), ativo, não bloqueado e com agregado individual ativo
+     * @param nome   nome do agregado (obrigatório, 1 a 100 caracteres)
+     * @return resultado contendo o agregado e o membro gestor criados atomicamente
+     * @throws IllegalArgumentException se o gestor for nulo, não for {@code Adulto} ou o nome for inválido
+     * @throws IllegalStateException    se o gestor for uma cópia de leitura emitida pelo serviço, não tiver origem
+     *                                  confiável registada no {@link AuthService}, reutilizar o {@code id} de uma
+     *                                  identidade já registada, não tiver agregado individual ativo, estiver
+     *                                  inativo/bloqueado ou o catálogo estiver inválido
+     */
+    public ResultadoCriacaoAgregado criarAgregado(Utilizador gestor, String nome) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        if (gestor == null) {
+            throw new IllegalArgumentException("O utilizador gestor é obrigatório.");
+        }
+        if (copiasUtilizadorEmitidas.contains(gestor)) {
+            throw new IllegalStateException(
+                    "O gestor indicado é uma cópia de leitura e não pode ser usado como identidade confiável neste serviço.");
+        }
+        Utilizador confiavel = procurarUtilizadorConfiavel(gestor);
+        if (confiavel == null && existeColisaoIdComUtilizadorCanonico(gestor.getId())) {
+            throw new IllegalStateException(
+                    "O utilizador indicado reutiliza o identificador " + gestor.getId()
+                            + " de uma identidade já registada neste serviço.");
+        }
+        Utilizador gestorParaValidar = (confiavel != null) ? confiavel : gestor;
+        validarGestorAdulto(gestorParaValidar);
+        Utilizador gestorRegistado = exigirContaRegistadaComAgregadoIndividualAtivo(gestorParaValidar);
+
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        Agregado agregado = new Agregado(null, nome, agora, true);
+        MembroGerido membroGestor = criarMembroGestorGerido(gestorRegistado, agregado, agora);
+
+        agregados.add(agregado);
+        membros.add(membroGestor);
+
+        return ResultadoCriacaoAgregado.deCopiasProntas(
+                this,
+                copiarAgregado(agregado),
+                copiarMembro(membroGestor),
+                false
+        );
+    }
+
+    /**
+     * Atribui de forma controlada o identificador persistente ({@code INT UNSIGNED}) a um agregado
+     * registado neste serviço, impedindo duplicação de identificadores e reatribuição posterior.
+     *
+     * @param agregado agregado registado (referência canónica ou cópia devolvida pelo serviço)
+     * @param id       identificador positivo a atribuir
+     * @return cópia profunda atualizada do agregado com o identificador atribuído
+     * @throws IllegalArgumentException se {@code agregado} ou {@code id} forem nulos ou inválidos
+     * @throws IllegalStateException    se o agregado não estiver registado, já tiver identificador atribuído,
+     *                                  se existir outro agregado com o mesmo {@code id} ou se o catálogo estiver inválido
+     */
+    public Agregado atribuirIdAgregado(Agregado agregado, Long id) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+        ValidacaoId.validarObrigatorio(id, "O identificador do agregado é obrigatório.");
+
+        Agregado canonico = procurarAgregadoRegistado(agregado);
+        if (canonico == null) {
+            throw new IllegalStateException("O agregado indicado não está registado neste serviço.");
+        }
+        for (Agregado existente : agregados) {
+            if (existente != canonico && id.equals(existente.getId())) {
+                throw new IllegalStateException(
+                        "Já existe outro agregado registado com o identificador " + id + ".");
+            }
+        }
+        if (canonico.getId() != null) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
+        }
+        canonico.setId(id);
+        return copiarAgregado(canonico);
+    }
+
+    /**
+     * Atribui de forma controlada o identificador persistente ({@code INT UNSIGNED}) a uma participação
+     * ({@link Membro}) registada neste serviço, impedindo duplicação de identificadores e reatribuição posterior.
+     *
+     * @param membro participação registada (referência canónica ou cópia devolvida pelo serviço)
+     * @param id     identificador positivo a atribuir
+     * @return cópia profunda atualizada do membro com o identificador atribuído
+     * @throws IllegalArgumentException se {@code membro} ou {@code id} forem nulos ou inválidos
+     * @throws IllegalStateException    se o membro não estiver registado, já tiver identificador atribuído,
+     *                                  se existir outro membro com o mesmo {@code id} ou se o catálogo estiver inválido
+     */
+    public Membro atribuirIdMembro(Membro membro, Long id) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        if (membro == null) {
+            throw new IllegalArgumentException("O membro é obrigatório.");
+        }
+        ValidacaoId.validarObrigatorio(id, "O identificador do membro é obrigatório.");
+
+        MembroGerido canonico = procurarMembroRegistado(membro);
+        if (canonico == null) {
+            throw new IllegalStateException("O membro indicado não está registado neste serviço.");
+        }
+        for (MembroGerido existente : membros) {
+            if (existente != canonico && id.equals(existente.getId())) {
+                throw new IllegalStateException(
+                        "Já existe outro membro registado com o identificador " + id + ".");
+            }
+        }
+        if (canonico.getId() != null) {
+            throw new IllegalStateException("O identificador já foi atribuído e não pode ser alterado.");
+        }
+        canonico.setId(id);
+        return copiarMembro(canonico);
+    }
+
+    // =========================================================================
+    // Consulta e proteção do agregado individual (sincronizado com D01 / AuthService)
+    // =========================================================================
+
+    /**
+     * Consulta o agregado individual ativo de um utilizador, sincronizando previamente
+     * os registos de conta provenientes do {@link AuthService} associado.
+     * Respeita a eliminação lógica: devolve vazio caso o agregado individual esteja inativo ou não exista.
+     *
+     * @param utilizador utilizador com identidade confiável (exclusivamente a instância canónica viva registada),
+     *                   ativo e não bloqueado
+     * @return {@link Optional} com o agregado individual ativo, ou vazio se não existir ou estiver inativo
+     * @throws IllegalArgumentException se o utilizador for nulo ou se o tipo da conta canónica for nulo/inválido
+     * @throws IllegalStateException    se o utilizador não tiver origem confiável registada neste serviço, se a conta/tipo
+     *                                  estiverem inativos/bloqueados ou se as invariantes do agregado estiverem corrompidas
+     */
+    public Optional<Agregado> consultarAgregadoIndividual(Utilizador utilizador) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        Utilizador titularEfetivo = validarSolicitanteConfiavel(utilizador);
+        RegistoIndividual registo = procurarRegistoIndividualPorUtilizador(titularEfetivo);
+        if (registo == null || !registo.agregado.isAtivo()) {
+            return Optional.empty();
+        }
+        Membro gestorAtivo = validarEObterGestorAtivo(registo.agregado);
+        if (gestorAtivo.getUtilizador() != titularEfetivo) {
+            throw new IllegalStateException(
+                    "Invariante violada: o gestor ativo do agregado individual não corresponde ao titular.");
+        }
+        return Optional.of(copiarAgregado(registo.agregado));
+    }
+
+    /**
+     * Indica se o agregado fornecido corresponde a um agregado individual sincronizado a partir do
+     * {@link AuthService} associado (mesmo que o agregado tenha sido posteriormente desativado).
+     *
+     * @param agregado agregado a verificar
+     * @return {@code true} se estiver marcado como agregado individual; {@code false} caso contrário
+     * @throws IllegalArgumentException se o agregado for nulo
+     * @throws IllegalStateException    se o catálogo ou o estado do {@link AuthService} estiverem inválidos
+     */
+    public boolean isAgregadoIndividual(Agregado agregado) {
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        return isAgregadoIndividualInterno(agregado);
+    }
+
+    // =========================================================================
+    // Registo controlado de participações (base para D06 / D07)
+    // =========================================================================
+
+    /**
+     * Regista uma participação ({@link Membro}) num agregado já gerido pelo serviço,
+     * preservando a proteção estrita do agregado individual, a regra de exatamente um gestor ativo
+     * e a unicidade de identificador e de convite ({@code uq_membro_convite}).
+     * <p>
+     * Qualquer participação recebida (seja {@link Membro} comum ou {@link MembroGerido}) é sempre
+     * encapsulada numa nova instância interna gerida e desacoplada (com cópia defensiva dos respetivos
+     * objetos mutáveis), devolvendo uma cópia profunda destacada para não expor referências internas mutáveis.
+     *
+     * @param membro participação a registar (para {@code Adulto}, exige a instância canónica viva ligada ao {@link AuthService};
+     *               para {@code Crianca}, aceita instância canónica já registada ou nova criança sem colisão de identificador,
+     *               rejeitando cópias de leitura emitidas por este serviço)
+     * @return cópia profunda defensiva da participação registada
+     * @throws IllegalArgumentException se o membro, utilizador, agregado, papel, estado ou data de entrada forem nulos ou incompatíveis
+     * @throws IllegalStateException    se o agregado não existir/estiver inativo, for individual, já tiver gestor ativo,
+     *                                  se o utilizador não tiver origem confiável ou colidir no {@code id} com outra identidade registada,
+     *                                  se o identificador ou o convite já estiverem associados a outra participação,
+     *                                  ou se a participação/utilizador já estiverem ativos no mesmo agregado
+     */
+    public Membro registarMembro(Membro membro) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        if (membro == null) {
+            throw new IllegalArgumentException("O membro é obrigatório.");
+        }
+        Utilizador utilizador = membro.getUtilizador();
+        if (utilizador == null || utilizador.getTipoUtilizador() == null) {
+            throw new IllegalArgumentException("O utilizador e o respetivo tipo de utilizador são obrigatórios.");
+        }
+        if (membro.getAgregado() == null) {
+            throw new IllegalArgumentException("O agregado do membro é obrigatório.");
+        }
+        if (membro.getPapelAgregado() == null) {
+            throw new IllegalArgumentException("O papel no agregado é obrigatório.");
+        }
+        if (membro.getEstadoParticipacao() == null
+                || membro.getEstadoParticipacao().getDesignacao() == null
+                || membro.getEstadoParticipacao().getDesignacao().isBlank()) {
+            throw new IllegalArgumentException("O estado da participação é obrigatório.");
+        }
+        if (membro.getDataEntrada() == null) {
+            throw new IllegalArgumentException("A data de entrada do membro é obrigatória.");
+        }
+
+        Agregado agregadoRegistado = procurarAgregadoRegistado(membro.getAgregado());
+        if (agregadoRegistado == null) {
+            throw new IllegalStateException("O agregado indicado não está registado neste serviço.");
+        }
+        if (!agregadoRegistado.isAtivo()) {
+            throw new IllegalStateException("Não é possível registar membros num agregado inativo.");
+        }
+        if (isAgregadoIndividualInterno(agregadoRegistado)) {
+            throw new IllegalStateException("O agregado individual não permite a entrada de outros membros.");
+        }
+
+        // Garante que o agregado não se encontra previamente corrompido
+        validarEObterGestorAtivo(agregadoRegistado);
+
+        if (copiasUtilizadorEmitidas.contains(utilizador)) {
+            throw new IllegalStateException(
+                    "O utilizador indicado é uma cópia de leitura e não pode ser registado como identidade confiável.");
+        }
+        Utilizador utilizadorConfiavel = procurarUtilizadorConfiavel(utilizador);
+
+        Utilizador utilizadorEfetivo;
+        if (utilizadorConfiavel != null) {
+            utilizadorEfetivo = utilizadorConfiavel;
+            if (utilizadorEfetivo.getTipoUtilizador() == null) {
+                throw new IllegalStateException(
+                        "O utilizador canónico associado não possui tipo de utilizador válido.");
+            }
+            validarCompatibilidadeTipoEPapel(utilizadorEfetivo, membro.getPapelAgregado());
+        } else {
+            if (existeColisaoIdComUtilizadorCanonico(utilizador.getId())) {
+                throw new IllegalStateException(
+                        "O utilizador indicado reutiliza o identificador " + utilizador.getId()
+                                + " de uma identidade já registada neste serviço.");
+            }
+            validarCompatibilidadeTipoEPapel(utilizador, membro.getPapelAgregado());
+            if (!TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(
+                    utilizador.getTipoUtilizador().getDesignacao())) {
+                throw new IllegalStateException(
+                        "O utilizador adulto indicado não corresponde a uma conta confiável registada no AuthService associado.");
+            }
+            utilizadorEfetivo = utilizador;
+        }
+
+        if (membro.getId() != null) {
+            for (MembroGerido existente : membros) {
+                if (membro.getId().equals(existente.getId())) {
+                    throw new IllegalStateException(
+                            "Já existe uma participação registada com o identificador " + membro.getId() + ".");
+                }
+            }
+        }
+        if (membrosExternosRegistados.contains(membro) || contemMembro(membro)) {
+            throw new IllegalStateException("A participação indicada já está registada neste serviço.");
+        }
+
+        Convite convite = membro.getConvite();
+        if (convite != null) {
+            if (convitesExternosRegistados.contains(convite)) {
+                throw new IllegalStateException("O convite indicado já foi associado a outra participação.");
+            }
+            if (convite.getId() != null) {
+                for (MembroGerido existente : membros) {
+                    if (existente.getConvite() != null
+                            && convite.getId().equals(existente.getConvite().getId())) {
+                        throw new IllegalStateException(
+                                "Já existe uma participação associada ao convite com identificador "
+                                        + convite.getId() + ".");
+                    }
+                }
+            }
+        }
+
+        if (membro.isAtivo()) {
+            validarUtilizadorAtivo(utilizadorEfetivo);
+            if (isPapelGestor(membro.getPapelAgregado())) {
+                throw new IllegalStateException("O agregado já possui um gestor ativo.");
+            }
+            if (temParticipacaoAtiva(agregadoRegistado, utilizadorEfetivo)) {
+                throw new IllegalStateException("O utilizador já possui uma participação ativa neste agregado.");
+            }
+        }
+
+        MembroGerido membroGerido = criarMembroGeridoDe(membro, agregadoRegistado, utilizadorEfetivo);
+        membros.add(membroGerido);
+        membrosExternosRegistados.add(membro);
+        if (convite != null) {
+            convitesExternosRegistados.add(convite);
+        }
+        return copiarMembro(membroGerido);
+    }
+
+    // =========================================================================
+    // UC45 e UC46 · Consultar agregados, detalhes e membros
+    // =========================================================================
+
+    /**
+     * Lista todos os agregados ativos nos quais o utilizador possui participação ativa (UC45).
+     * Exclui agregados desativados ({@code ativo == false}) e participações {@code Pendente}, {@code Saiu} ou {@code Removido}.
+     *
+     * @param utilizador utilizador com identidade confiável (exclusivamente a instância canónica viva registada),
+     *                   ativo e não bloqueado
+     * @return lista imutável de agregados ativos do utilizador
+     * @throws IllegalArgumentException se o utilizador for nulo ou se o tipo da conta canónica for nulo/inválido
+     * @throws IllegalStateException    se o utilizador não tiver origem confiável registada neste serviço,
+     *                                  estiver inativo/bloqueado ou se algum agregado apresentar invariante corrompida
+     */
+    public List<Agregado> listarAgregadosDoUtilizador(Utilizador utilizador) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        Utilizador utilizadorEfetivo = validarSolicitanteConfiavel(utilizador);
+        List<Agregado> resultado = new ArrayList<>();
+        for (Agregado agregado : agregados) {
+            if (!agregado.isAtivo()) {
+                continue;
+            }
+            if (temParticipacaoAtiva(agregado, utilizadorEfetivo)) {
+                validarEObterGestorAtivo(agregado);
+                resultado.add(copiarAgregado(agregado));
+            }
+        }
+        return Collections.unmodifiableList(resultado);
+    }
+
+    /**
+     * Lista todos os agregados ativos em que o utilizador indicado é o gestor ativo (UC45).
+     *
+     * @param gestor utilizador com identidade confiável (exclusivamente a instância canónica viva registada),
+     *               ativo e não bloqueado
+     * @return lista imutável de agregados ativos geridos pelo utilizador
+     * @throws IllegalArgumentException se o utilizador for nulo ou se o tipo da conta canónica for nulo/inválido
+     * @throws IllegalStateException    se o utilizador não tiver origem confiável registada neste serviço,
+     *                                  estiver inativo/bloqueado ou se algum agregado apresentar invariante corrompida
+     */
+    public List<Agregado> listarAgregadosGeridosPor(Utilizador gestor) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        Utilizador gestorEfetivo = validarSolicitanteConfiavel(gestor);
+        List<Agregado> resultado = new ArrayList<>();
+        for (Agregado agregado : agregados) {
+            if (!agregado.isAtivo()) {
+                continue;
+            }
+            if (temParticipacaoAtivaComoGestor(agregado, gestorEfetivo)) {
+                validarEObterGestorAtivo(agregado);
+                resultado.add(copiarAgregado(agregado));
+            }
+        }
+        return Collections.unmodifiableList(resultado);
+    }
+
+    /**
+     * Consulta o detalhe de um agregado ativo, incluindo o seu gestor ativo e a lista de membros ativos (UC46).
+     * Apenas membros com participação ativa no agregado ({@code Gestor}, {@code Membro} ou {@code Crianca})
+     * e identidade confiável registada neste serviço têm permissão de consulta; não-membros (incluindo
+     * {@code Administrador}) e objetos externos/fabricados são rejeitados.
+     *
+     * @param agregado    agregado a consultar
+     * @param solicitante utilizador com identidade confiável que solicita a consulta
+     * @return detalhe imutável do agregado com gestor ativo, membros ativos e indicação se é individual
+     * @throws IllegalArgumentException se o agregado ou o solicitante forem nulos
+     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não tiver origem confiável
+     *                                  ou não estiver ativo/autorizado, ou se a invariante de gestor único estiver violada
+     */
+    public DetalheAgregado consultarAgregado(Agregado agregado, Utilizador solicitante) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        Utilizador solicitanteEfetivo = validarSolicitanteConfiavel(solicitante);
+        Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
+        exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteEfetivo);
+
+        Membro gestorAtivo = validarEObterGestorAtivo(agregadoRegistado);
+        List<Membro> membrosAtivos = obterMembrosAtivosInterno(agregadoRegistado);
+        boolean individual = isAgregadoIndividualInterno(agregadoRegistado);
+
+        List<Membro> membrosCopia = new ArrayList<>(membrosAtivos.size());
+        for (Membro membro : membrosAtivos) {
+            membrosCopia.add(copiarMembro(membro));
+        }
+        return DetalheAgregado.deCopiasProntas(
+                this,
+                copiarAgregado(agregadoRegistado),
+                copiarMembro(gestorAtivo),
+                membrosCopia,
+                individual
+        );
+    }
+
+    /**
+     * Lista os membros com participação ativa ({@code Ativa} e sem data de saída) de um agregado ativo (UC46).
+     * Apenas membros com participação ativa no agregado e identidade confiável registada neste serviço
+     * têm permissão de consulta.
+     *
+     * @param agregado    agregado a consultar
+     * @param solicitante utilizador com identidade confiável que solicita a consulta
+     * @return lista imutável de membros ativos do agregado
+     * @throws IllegalArgumentException se o agregado ou o solicitante forem nulos
+     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não tiver origem confiável
+     *                                  ou não estiver ativo/autorizado, ou se a invariante de gestor único estiver violada
+     */
+    public List<Membro> listarMembrosAtivos(Agregado agregado, Utilizador solicitante) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        Utilizador solicitanteEfetivo = validarSolicitanteConfiavel(solicitante);
+        Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
+        exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteEfetivo);
+        validarEObterGestorAtivo(agregadoRegistado);
+
+        List<Membro> membrosAtivos = obterMembrosAtivosInterno(agregadoRegistado);
+        List<Membro> copias = new ArrayList<>(membrosAtivos.size());
+        for (Membro membro : membrosAtivos) {
+            copias.add(copiarMembro(membro));
+        }
+        return Collections.unmodifiableList(copias);
+    }
+
+    /**
+     * Obtém o único gestor adulto ativo de um agregado ativo.
+     * Apenas membros com participação ativa no agregado ({@code Gestor}, {@code Membro} ou {@code Crianca})
+     * e identidade confiável registada neste serviço têm permissão de consulta; não-membros (incluindo
+     * {@code Administrador}), identidades externas/fabricadas, contas inativas/bloqueadas e membros históricos
+     * ({@code Pendente}, {@code Saiu} ou {@code Removido}) são rejeitados.
+     * A cópia devolvida omite credenciais ({@code palavraPasse == null}).
+     *
+     * @param agregado    agregado a consultar
+     * @param solicitante utilizador ativo com identidade confiável que solicita a consulta
+     * @return cópia profunda defensiva da participação ativa do gestor (sem palavra-passe)
+     * @throws IllegalArgumentException se o agregado ou o solicitante forem nulos
+     * @throws IllegalStateException    se o agregado não existir/estiver inativo, se o solicitante não tiver origem confiável
+     *                                  ou não estiver ativo/autorizado, ou se não existir exatamente um gestor adulto ativo
+     */
+    public Membro obterGestorAtivo(Agregado agregado, Utilizador solicitante) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        Utilizador solicitanteCanonico = validarSolicitanteConfiavel(solicitante);
+        Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
+        exigirMembroAtivoNoAgregado(agregadoRegistado, solicitanteCanonico);
+        return copiarMembro(validarEObterGestorAtivo(agregadoRegistado));
+    }
+
+    /**
+     * Procura um agregado ativo registado pelo seu identificador persistente ({@code INT UNSIGNED}),
+     * validando a identidade confiável e a autorização do utilizador solicitante.
+     * Respeita a eliminação lógica e o controlo de acesso: exige um solicitante confiável e ativo;
+     * para solicitantes confiáveis e ativos que não possuam participação ativa no agregado (ou quando o
+     * agregado não existe/está inativo), devolve vazio para evitar enumeração de IDs.
+     *
+     * @param id          identificador positivo do agregado
+     * @param solicitante utilizador ativo com identidade confiável que solicita a consulta
+     * @return {@link Optional} com cópia defensiva do agregado ativo encontrado ou vazio se inacessível/inexistente
+     * @throws IllegalArgumentException se {@code id} for nulo/fora do intervalo válido ou se {@code solicitante} for nulo
+     * @throws IllegalStateException    se o solicitante não tiver origem confiável registada neste serviço, estiver
+     *                                  inativo/bloqueado, se o catálogo estiver inválido ou se o agregado autorizado
+     *                                  apresentar invariante de gestor corrompida
+     */
+    public Optional<Agregado> procurarPorId(Long id, Utilizador solicitante) {
+        validarCatalogo(papelGestor, estadoAtivo, true);
+        sincronizarRegistosAuth();
+        ValidacaoId.validarObrigatorio(id, "O identificador do agregado é obrigatório.");
+        Utilizador solicitanteCanonico = validarSolicitanteConfiavel(solicitante);
+        for (Agregado agregado : agregados) {
+            if (id.equals(agregado.getId())) {
+                if (!agregado.isAtivo() || !temParticipacaoAtiva(agregado, solicitanteCanonico)) {
+                    return Optional.empty();
+                }
+                validarEObterGestorAtivo(agregado);
+                return Optional.of(copiarAgregado(agregado));
+            }
+        }
+        return Optional.empty();
+    }
+
+    // =========================================================================
+    // Auxiliares internos e validações
+    // =========================================================================
+
+    private void sincronizarRegistosAuth() {
+        List<Utilizador> utilizadoresAuth = authService.listarUtilizadores();
+        List<Agregado> agregadosAuth = authService.listarAgregados();
+        List<Membro> membrosAuth = authService.listarMembros();
+
+        int total = utilizadoresAuth.size();
+        if (total != agregadosAuth.size() || total != membrosAuth.size()) {
+            throw new IllegalStateException(
+                    "Estado incoerente no AuthService: listas de utilizadores, agregados e membros desalinhadas.");
+        }
+        if (indiceSincronizadoAuth > total) {
+            throw new IllegalStateException(
+                    "Estado incoerente no AuthService: o número de registos diminuiu após sincronização anterior.");
+        }
+
+        for (int i = indiceSincronizadoAuth; i < total; i++) {
+            Utilizador titular = utilizadoresAuth.get(i);
+            Agregado agregadoIndividual = agregadosAuth.get(i);
+            Membro membroOrigem = membrosAuth.get(i);
+
+            if (titular == null || agregadoIndividual == null || membroOrigem == null) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: registo de conta com elementos nulos.");
+            }
+            if (!(membroOrigem instanceof MembroGerido membroGestor) || !membroGestor.isGerido()) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: a participação inicial não corresponde a um MembroGerido protegido.");
+            }
+            if (membroGestor.getUtilizador() != titular
+                    || !mesmoAgregado(membroGestor.getAgregado(), agregadoIndividual)) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: a participação inicial não coincide com o titular ou agregado individual.");
+            }
+            if (!membroGestor.isAtivo() || !isPapelGestor(membroGestor.getPapelAgregado())) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: a participação inicial do agregado individual não está ativa como gestor.");
+            }
+
+            if (procurarRegistoIndividualPorUtilizador(titular) != null
+                    || procurarAgregadoRegistado(agregadoIndividual) != null
+                    || contemMembro(membroGestor)) {
+                indiceSincronizadoAuth = i + 1;
+                continue;
+            }
+
+            agregados.add(agregadoIndividual);
+            membros.add(membroGestor);
+            agregadosIndividuais.add(new RegistoIndividual(titular, agregadoIndividual, membroGestor));
+            indiceSincronizadoAuth = i + 1;
+        }
+    }
+
+    private Utilizador exigirContaRegistadaComAgregadoIndividualAtivo(Utilizador gestor) {
+        Utilizador contaRegistada = procurarUtilizadorRegistadoEmAuthConfiavel(gestor);
+        if (contaRegistada == null) {
+            throw new IllegalStateException(
+                    "A conta do gestor não corresponde a uma identidade confiável registada no AuthService associado (RN-18).");
+        }
+        validarGestorAdulto(contaRegistada);
+        RegistoIndividual registoIndividual = procurarRegistoIndividualPorUtilizador(contaRegistada);
+        if (registoIndividual == null) {
+            throw new IllegalStateException(
+                    "O gestor indicado não possui um agregado individual registado (RN-18).");
+        }
+        if (!registoIndividual.agregado.isAtivo()) {
+            throw new IllegalStateException(
+                    "O agregado individual do gestor encontra-se inativo; não é possível criar um agregado (RN-18).");
+        }
+        Membro gestorIndividual = validarEObterGestorAtivo(registoIndividual.agregado);
+        if (gestorIndividual.getUtilizador() != contaRegistada
+                || gestorIndividual != registoIndividual.membroGestor) {
+            throw new IllegalStateException(
+                    "Invariante violada: o gestor ativo do agregado individual não corresponde ao titular.");
+        }
+        return contaRegistada;
+    }
+
+    private Utilizador procurarUtilizadorRegistadoEmAuthConfiavel(Utilizador alvo) {
+        if (alvo == null || copiasUtilizadorEmitidas.contains(alvo)) {
+            return null;
+        }
+        for (Utilizador registado : authService.listarUtilizadores()) {
+            if (registado == alvo) {
+                return registado;
+            }
+        }
+        return null;
+    }
+
+    private Utilizador procurarUtilizadorEmMembrosConfiavel(Utilizador candidato) {
+        if (candidato == null || copiasUtilizadorEmitidas.contains(candidato)) {
+            return null;
+        }
+        for (MembroGerido membro : membros) {
+            if (membro.getUtilizador() == candidato) {
+                return membro.getUtilizador();
+            }
+        }
+        return null;
+    }
+
+    private Utilizador procurarUtilizadorConfiavel(Utilizador alvo) {
+        if (alvo == null || copiasUtilizadorEmitidas.contains(alvo)) {
+            return null;
+        }
+        Utilizador registado = procurarUtilizadorRegistadoEmAuthConfiavel(alvo);
+        if (registado != null) {
+            return registado;
+        }
+        return procurarUtilizadorEmMembrosConfiavel(alvo);
+    }
+
+    private boolean existeColisaoIdComUtilizadorCanonico(Long id) {
+        if (id == null) {
+            return false;
+        }
+        for (Utilizador registado : authService.listarUtilizadores()) {
+            if (id.equals(registado.getId())) {
+                return true;
+            }
+        }
+        for (MembroGerido membro : membros) {
+            if (membro.getUtilizador() != null && id.equals(membro.getUtilizador().getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Utilizador validarSolicitanteConfiavel(Utilizador solicitante) {
+        if (solicitante == null) {
+            throw new IllegalArgumentException("O utilizador é obrigatório.");
+        }
+        Utilizador canonico = procurarUtilizadorConfiavel(solicitante);
+        if (canonico == null) {
+            throw new IllegalStateException(
+                    "O solicitante não corresponde a uma conta ou identidade confiável registada neste serviço.");
+        }
+        validarUtilizadorAtivo(canonico);
+        return canonico;
+    }
+
+    private MembroGerido criarMembroGestorGerido(Utilizador gestor, Agregado agregado, LocalDateTime agora) {
+        MembroGerido membro = new MembroGerido(gestor, agregado, papelGestor, estadoAtivo, agora);
+        membro.marcarComoGerido();
+        return membro;
+    }
+
+    private MembroGerido criarMembroGeridoDe(Membro origem, Agregado agregadoRegistado, Utilizador utilizadorEfetivo) {
+        MembroGerido membro = new MembroGerido(
+                origem.getId(),
+                utilizadorEfetivo,
+                agregadoRegistado,
+                copiarPapelAgregado(origem.getPapelAgregado()),
+                copiarEstadoParticipacao(origem.getEstadoParticipacao()),
+                copiarConvite(origem.getConvite()),
+                copiarTipoTrabalhador(origem.getTipoTrabalhador()),
+                origem.getRendimentoMensal(),
+                origem.getDataEntrada(),
+                origem.getDataSaida()
+        );
+        membro.marcarComoGerido();
+        return membro;
+    }
+
+    // =========================================================================
+    // Cópias profundas defensivas (fronteira de leitura e retorno)
+    // =========================================================================
+
+    private Agregado copiarAgregado(Agregado original) {
+        if (original == null) {
+            return null;
+        }
+        Agregado canonico = copiasAgregadoParaCanonico.getOrDefault(original, original);
+        Agregado copia = copiarAgregadoDestacado(original);
+        copiasAgregadoParaCanonico.put(copia, canonico);
+        return copia;
+    }
+
+    private Utilizador copiarUtilizador(Utilizador original) {
+        if (original == null) {
+            return null;
+        }
+        Utilizador copia = copiarUtilizadorDestacado(original);
+        copiasUtilizadorEmitidas.add(copia);
+        return copia;
+    }
+
+    private Membro copiarMembro(Membro original) {
+        if (original == null) {
+            return null;
+        }
+        Membro canonico = copiasMembroParaCanonico.getOrDefault(original, original);
+        Utilizador utilizadorCopia = copiarUtilizador(original.getUtilizador());
+        Agregado agregadoCopia = copiarAgregado(original.getAgregado());
+        Membro copia = construirCopiaMembro(original, utilizadorCopia, agregadoCopia);
+        copiasMembroParaCanonico.put(copia, canonico);
+        if (copia.getConvite() != null) {
+            convitesExternosRegistados.add(copia.getConvite());
+        }
+        return copia;
+    }
+
+    private static Agregado copiarAgregadoDestacado(Agregado original) {
+        if (original == null) {
+            return null;
+        }
+        return new Agregado(
+                original.getId(),
+                original.getNome(),
+                original.getDataCriacao(),
+                original.isAtivo()
+        );
+    }
+
+    private static TipoUtilizador copiarTipoUtilizador(TipoUtilizador original) {
+        if (original == null) {
+            return null;
+        }
+        if (original.getDesignacao() != null && original.getDescricao() != null) {
+            return new TipoUtilizador(
+                    original.getId(),
+                    original.getDesignacao(),
+                    original.getDescricao(),
+                    original.isAtivo()
+            );
+        }
+        TipoUtilizador copia = new TipoUtilizador();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (original.getDesignacao() != null) {
+            copia.setDesignacao(original.getDesignacao());
+        }
+        if (original.getDescricao() != null) {
+            copia.setDescricao(original.getDescricao());
+        }
+        copia.setAtivo(original.isAtivo());
+        return copia;
+    }
+
+    private static Utilizador copiarUtilizadorDestacado(Utilizador original) {
+        if (original == null) {
+            return null;
+        }
+        TipoUtilizador tipoCopia = copiarTipoUtilizador(original.getTipoUtilizador());
+        Utilizador copia = new Utilizador();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (tipoCopia != null) {
+            copia.setTipoUtilizador(tipoCopia);
+        }
+        if (original.getNome() != null) {
+            copia.setNome(original.getNome());
+        }
+        if (original.getEmail() != null) {
+            copia.setEmail(original.getEmail());
+        }
+        copia.setNif(original.getNif());
+        // Nunca copiar palavraPasse (hash PBKDF2) para cópias devolvidas pela API pública.
+        if (original.getDataRegisto() != null) {
+            copia.setDataRegisto(original.getDataRegisto());
+        }
+        copia.setUltimoLogin(original.getUltimoLogin());
+        copia.setTentativasFalhadas(original.getTentativasFalhadas());
+        copia.setBloqueado(original.isBloqueado());
+        copia.setDataBloqueio(original.getDataBloqueio());
+        copia.setAtivo(original.isAtivo());
+        return copia;
+    }
+
+    private static PapelAgregado copiarPapelAgregado(PapelAgregado original) {
+        if (original == null) {
+            return null;
+        }
+        return new PapelAgregado(
+                original.getId(),
+                original.getDesignacao(),
+                original.getDescricao()
+        );
+    }
+
+    private static EstadoParticipacao copiarEstadoParticipacao(EstadoParticipacao original) {
+        if (original == null) {
+            return null;
+        }
+        if (original.getDesignacao() != null && original.getDescricao() != null) {
+            return new EstadoParticipacao(
+                    original.getId(),
+                    original.getDesignacao(),
+                    original.getDescricao()
+            );
+        }
+        EstadoParticipacao copia = new EstadoParticipacao();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (original.getDesignacao() != null) {
+            copia.setDesignacao(original.getDesignacao());
+        }
+        if (original.getDescricao() != null) {
+            copia.setDescricao(original.getDescricao());
+        }
+        return copia;
+    }
+
+    private static TipoTrabalhador copiarTipoTrabalhador(TipoTrabalhador original) {
+        if (original == null) {
+            return null;
+        }
+        if (original.getDesignacao() != null && original.getDescricao() != null) {
+            return new TipoTrabalhador(
+                    original.getId(),
+                    original.getDesignacao(),
+                    original.getDescricao()
+            );
+        }
+        TipoTrabalhador copia = new TipoTrabalhador();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (original.getDesignacao() != null) {
+            copia.setDesignacao(original.getDesignacao());
+        }
+        if (original.getDescricao() != null) {
+            copia.setDescricao(original.getDescricao());
+        }
+        return copia;
+    }
+
+    private static EstadoConvite copiarEstadoConvite(EstadoConvite original) {
+        if (original == null) {
+            return null;
+        }
+        return new EstadoConvite(
+                original.getId(),
+                original.getDesignacao(),
+                original.getDescricao(),
+                original.isAtivo()
+        );
+    }
+
+    private static Convite copiarConvite(Convite original) {
+        if (original == null) {
+            return null;
+        }
+        TipoUtilizador tipoConvite = new TipoUtilizador(
+                original.getTipoUtilizadorId(),
+                TipoUtilizador.DESIGNACAO_ADULTO,
+                "Tipo de utilizador do convite",
+                true
+        );
+        return new Convite(
+                original.getId(),
+                original.getAgregadoId(),
+                tipoConvite,
+                copiarEstadoConvite(original.getEstado()),
+                original.getEmail(),
+                original.getDataEnvio(),
+                original.getDataResposta()
+        );
+    }
+
+    private static Membro copiarMembroDestacado(Membro original) {
+        if (original == null) {
+            return null;
+        }
+        return construirCopiaMembro(
+                original,
+                copiarUtilizadorDestacado(original.getUtilizador()),
+                copiarAgregadoDestacado(original.getAgregado())
+        );
+    }
+
+    private static Membro construirCopiaMembro(Membro original, Utilizador utilizadorCopia, Agregado agregadoCopia) {
+        PapelAgregado papelCopia = copiarPapelAgregado(original.getPapelAgregado());
+        EstadoParticipacao estadoCopia = copiarEstadoParticipacao(original.getEstadoParticipacao());
+        Convite conviteCopia = copiarConvite(original.getConvite());
+        TipoTrabalhador tipoTrabalhadorCopia = copiarTipoTrabalhador(original.getTipoTrabalhador());
+
+        if (utilizadorCopia != null
+                && agregadoCopia != null
+                && papelCopia != null
+                && estadoCopia != null
+                && original.getDataEntrada() != null) {
+            return new Membro(
+                    original.getId(),
+                    utilizadorCopia,
+                    agregadoCopia,
+                    papelCopia,
+                    estadoCopia,
+                    conviteCopia,
+                    tipoTrabalhadorCopia,
+                    original.getRendimentoMensal(),
+                    original.getDataEntrada(),
+                    original.getDataSaida()
+            );
+        }
+        Membro copia = new Membro();
+        if (original.getId() != null) {
+            copia.setId(original.getId());
+        }
+        if (utilizadorCopia != null) {
+            copia.setUtilizador(utilizadorCopia);
+        }
+        if (agregadoCopia != null) {
+            copia.setAgregado(agregadoCopia);
+        }
+        if (papelCopia != null) {
+            copia.setPapelAgregado(papelCopia);
+        }
+        if (estadoCopia != null) {
+            copia.setEstadoParticipacao(estadoCopia);
+        }
+        if (conviteCopia != null) {
+            copia.setConvite(conviteCopia);
+        }
+        copia.setTipoTrabalhador(tipoTrabalhadorCopia);
+        copia.setRendimentoMensal(original.getRendimentoMensal());
+        if (original.getDataEntrada() != null) {
+            copia.setDataEntrada(original.getDataEntrada());
+        }
+        if (original.getDataSaida() != null) {
+            copia.setDataSaida(original.getDataSaida());
+        }
+        return copia;
+    }
+
+    private Agregado exigirAgregadoAtivo(Agregado agregado) {
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+        Agregado registado = procurarAgregadoRegistado(agregado);
+        if (registado == null) {
+            throw new IllegalStateException("O agregado indicado não está registado neste serviço.");
+        }
+        if (!registado.isAtivo()) {
+            throw new IllegalStateException("O agregado indicado encontra-se inativo.");
+        }
+        return registado;
+    }
+
+    private void exigirMembroAtivoNoAgregado(Agregado agregado, Utilizador solicitante) {
+        if (!temParticipacaoAtiva(agregado, solicitante)) {
+            throw new IllegalStateException(
+                    "O utilizador não tem permissão para consultar este agregado por não ser membro ativo.");
+        }
+    }
+
+    private Membro validarEObterGestorAtivo(Agregado agregado) {
+        Membro gestorEncontrado = null;
+        for (Membro membro : membros) {
+            if (membro.getAgregado() != null
+                    && mesmoAgregado(membro.getAgregado(), agregado)
+                    && membro.isAtivo()
+                    && isPapelGestor(membro.getPapelAgregado())) {
+                if (gestorEncontrado != null) {
+                    throw new IllegalStateException(
+                            "Invariante violada: o agregado possui mais do que um gestor ativo.");
+                }
+                gestorEncontrado = membro;
+            }
+        }
+        if (gestorEncontrado == null) {
+            throw new IllegalStateException("Invariante violada: o agregado não possui um gestor ativo.");
+        }
+        if (!isGestorAdultoElegivel(gestorEncontrado.getUtilizador())) {
+            throw new IllegalStateException(
+                    "Invariante violada: o gestor ativo do agregado não cumpre os requisitos de utilizador adulto ativo.");
+        }
+        return gestorEncontrado;
+    }
+
+    private List<Membro> obterMembrosAtivosInterno(Agregado agregado) {
+        List<Membro> ativos = new ArrayList<>();
+        for (Membro membro : membros) {
+            if (membro.getAgregado() != null
+                    && mesmoAgregado(membro.getAgregado(), agregado)
+                    && membro.isAtivo()) {
+                ativos.add(membro);
+            }
+        }
+        return ativos;
+    }
+
+    private boolean temParticipacaoAtiva(Agregado agregado, Utilizador utilizadorCanonico) {
+        if (utilizadorCanonico == null) {
+            return false;
+        }
+        for (Membro membro : membros) {
+            if (membro.getAgregado() != null
+                    && mesmoAgregado(membro.getAgregado(), agregado)
+                    && membro.getUtilizador() == utilizadorCanonico
+                    && membro.isAtivo()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean temParticipacaoAtivaComoGestor(Agregado agregado, Utilizador utilizadorCanonico) {
+        if (utilizadorCanonico == null) {
+            return false;
+        }
+        for (Membro membro : membros) {
+            if (membro.getAgregado() != null
+                    && mesmoAgregado(membro.getAgregado(), agregado)
+                    && membro.getUtilizador() == utilizadorCanonico
+                    && membro.isAtivo()
+                    && isPapelGestor(membro.getPapelAgregado())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Agregado procurarAgregadoRegistado(Agregado alvo) {
+        if (alvo == null) {
+            return null;
+        }
+        Agregado canonicoDeCopia = copiasAgregadoParaCanonico.get(alvo);
+        if (canonicoDeCopia != null) {
+            for (Agregado agregado : agregados) {
+                if (agregado == canonicoDeCopia) {
+                    return agregado;
+                }
+            }
+        }
+        for (Agregado agregado : agregados) {
+            if (mesmoAgregado(agregado, alvo)) {
+                return agregado;
+            }
+        }
+        return null;
+    }
+
+    private MembroGerido procurarMembroRegistado(Membro alvo) {
+        if (alvo == null) {
+            return null;
+        }
+        Membro canonicoDeCopia = copiasMembroParaCanonico.get(alvo);
+        if (canonicoDeCopia != null) {
+            for (MembroGerido membro : membros) {
+                if (membro == canonicoDeCopia) {
+                    return membro;
+                }
+            }
+        }
+        for (MembroGerido membro : membros) {
+            if (mesmoMembro(membro, alvo)) {
+                return membro;
+            }
+        }
+        return null;
+    }
+
+    private boolean contemMembro(Membro alvo) {
+        return procurarMembroRegistado(alvo) != null;
+    }
+
+    private RegistoIndividual procurarRegistoIndividualPorUtilizador(Utilizador utilizadorCanonico) {
+        if (utilizadorCanonico == null) {
+            return null;
+        }
+        for (RegistoIndividual registo : agregadosIndividuais) {
+            if (registo.titular == utilizadorCanonico) {
+                return registo;
+            }
+        }
+        return null;
+    }
+
+    private boolean isAgregadoIndividualInterno(Agregado agregado) {
+        Agregado alvoResolvido = copiasAgregadoParaCanonico.getOrDefault(agregado, agregado);
+        for (RegistoIndividual registo : agregadosIndividuais) {
+            if (mesmoAgregado(registo.agregado, alvoResolvido)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void validarCatalogo(PapelAgregado papelGestor, EstadoParticipacao estadoAtivo,
+                                        boolean erroComoEstado) {
+        if (papelGestor == null || !PapelAgregado.GESTOR.equalsIgnoreCase(papelGestor.getDesignacao())) {
+            lancarErroCatalogo("Indica o papel 'Gestor' do catálogo.", erroComoEstado);
+        }
+        if (estadoAtivo == null || !EstadoParticipacao.DESIGNACAO_ATIVA.equalsIgnoreCase(estadoAtivo.getDesignacao())) {
+            lancarErroCatalogo("Indica o estado de participação 'Ativa' do catálogo.", erroComoEstado);
+        }
+    }
+
+    private static void lancarErroCatalogo(String mensagem, boolean erroComoEstado) {
+        if (erroComoEstado) {
+            throw new IllegalStateException(mensagem);
+        }
+        throw new IllegalArgumentException(mensagem);
+    }
+
+    private static void validarUtilizadorAtivo(Utilizador utilizador) {
+        if (utilizador == null) {
+            throw new IllegalArgumentException("O utilizador é obrigatório.");
+        }
+        TipoUtilizador tipo = utilizador.getTipoUtilizador();
+        if (tipo == null) {
+            throw new IllegalArgumentException("O tipo de utilizador é obrigatório.");
+        }
+        if (tipo.getDesignacao() == null || tipo.getDesignacao().isBlank()) {
+            throw new IllegalArgumentException("A designação do tipo de utilizador é obrigatória.");
+        }
+        if (!tipo.isAtivo()) {
+            throw new IllegalStateException("O tipo de utilizador associado não está ativo.");
+        }
+        if (!utilizador.isAtivo()) {
+            throw new IllegalStateException("A conta de utilizador não está ativa.");
+        }
+        if (utilizador.isBloqueado()) {
+            throw new IllegalStateException("A conta de utilizador está bloqueada.");
+        }
+    }
+
+    private static void validarGestorAdulto(Utilizador utilizador) {
+        if (utilizador == null) {
+            throw new IllegalArgumentException("O utilizador gestor é obrigatório.");
+        }
+        TipoUtilizador tipo = utilizador.getTipoUtilizador();
+        if (tipo == null) {
+            throw new IllegalArgumentException("O tipo de utilizador do gestor é obrigatório.");
+        }
+        if (!TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao())) {
+            throw new IllegalArgumentException(
+                    "Apenas utilizadores do tipo 'Adulto' podem criar ou gerir um agregado.");
+        }
+        if (!tipo.isAtivo()) {
+            throw new IllegalStateException("O tipo de utilizador 'Adulto' não está ativo.");
+        }
+        if (!utilizador.isAtivo()) {
+            throw new IllegalStateException("A conta do gestor não está ativa.");
+        }
+        if (utilizador.isBloqueado()) {
+            throw new IllegalStateException("A conta do gestor está bloqueada.");
+        }
+    }
+
+    private static boolean isGestorAdultoElegivel(Utilizador utilizador) {
+        if (utilizador == null || !utilizador.isAtivo() || utilizador.isBloqueado()) {
+            return false;
+        }
+        TipoUtilizador tipo = utilizador.getTipoUtilizador();
+        return tipo != null
+                && tipo.isAtivo()
+                && TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao());
+    }
+
+    private static void validarCompatibilidadeTipoEPapel(Utilizador utilizador, PapelAgregado papel) {
+        String designacaoTipo = utilizador.getTipoUtilizador().getDesignacao();
+        String designacaoPapel = papel.getDesignacao();
+
+        if (TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(designacaoTipo)) {
+            throw new IllegalArgumentException("Um administrador não pode participar como membro de um agregado.");
+        }
+        if (PapelAgregado.GESTOR.equalsIgnoreCase(designacaoPapel)
+                || PapelAgregado.MEMBRO.equalsIgnoreCase(designacaoPapel)) {
+            if (!TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(designacaoTipo)) {
+                throw new IllegalArgumentException(
+                        "O papel '" + designacaoPapel + "' exige um utilizador do tipo 'Adulto'.");
+            }
+            return;
+        }
+        if (PapelAgregado.CRIANCA.equalsIgnoreCase(designacaoPapel)) {
+            if (!TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(designacaoTipo)) {
+                throw new IllegalArgumentException("O papel 'Crianca' exige um utilizador do tipo 'Crianca'.");
+            }
+            return;
+        }
+        throw new IllegalArgumentException("Papel de agregado desconhecido: " + designacaoPapel + ".");
+    }
+
+    private static boolean isPapelGestor(PapelAgregado papel) {
+        return papel != null && PapelAgregado.GESTOR.equalsIgnoreCase(papel.getDesignacao());
+    }
+
+    private static boolean mesmoAgregado(Agregado a, Agregado b) {
+        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
+    }
+
+    private static boolean mesmoMembro(Membro a, Membro b) {
+        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
+    }
+
+    // =========================================================================
+    // Classes internas auxiliares e DTOs imutáveis
+    // =========================================================================
+
+    private static final class RegistoIndividual {
+        private final Utilizador titular;
+        private final Agregado agregado;
+        private final MembroGerido membroGestor;
+
+        private RegistoIndividual(Utilizador titular, Agregado agregado, MembroGerido membroGestor) {
+            this.titular = titular;
+            this.agregado = agregado;
+            this.membroGestor = membroGestor;
+        }
+    }
+
+    /**
+     * Resultado imutável da criação ou registo de um agregado (UC42 / agregado individual),
+     * agrupando o {@link Agregado}, a participação de {@link Membro} gestor e se é individual.
+     */
+    public static final class ResultadoCriacaoAgregado {
+
+        private final AgregadoService servicoOrigem;
+        private final Agregado agregado;
+        private final Membro membroGestor;
+        private final boolean individual;
+
+        /**
+         * Constrói o resultado da criação ou registo de um agregado.
+         *
+         * @param agregado     agregado criado ou registado
+         * @param membroGestor participação inicial de gestor ativo
+         * @param individual   {@code true} se for o agregado individual do utilizador
+         * @throws IllegalArgumentException se {@code agregado} ou {@code membroGestor} forem nulos
+         */
+        public ResultadoCriacaoAgregado(Agregado agregado, Membro membroGestor, boolean individual) {
+            if (agregado == null || membroGestor == null) {
+                throw new IllegalArgumentException(
+                        "Agregado e membro gestor são obrigatórios no resultado da criação.");
+            }
+            this.servicoOrigem = null;
+            this.agregado = copiarAgregadoDestacado(agregado);
+            this.membroGestor = copiarMembroDestacado(membroGestor);
+            this.individual = individual;
+        }
+
+        private ResultadoCriacaoAgregado(AgregadoService servicoOrigem, Agregado agregadoCopia,
+                                         Membro membroGestorCopia, boolean individual) {
+            this.servicoOrigem = servicoOrigem;
+            this.agregado = agregadoCopia;
+            this.membroGestor = membroGestorCopia;
+            this.individual = individual;
+        }
+
+        private static ResultadoCriacaoAgregado deCopiasProntas(AgregadoService servicoOrigem,
+                                                                Agregado agregadoCopia,
+                                                                Membro membroGestorCopia,
+                                                                boolean individual) {
+            return new ResultadoCriacaoAgregado(servicoOrigem, agregadoCopia, membroGestorCopia, individual);
+        }
+
+        /**
+         * Devolve uma cópia profunda defensiva do agregado criado ou registado.
+         *
+         * @return cópia profunda do agregado associado
+         */
+        public Agregado getAgregado() {
+            return (servicoOrigem != null)
+                    ? servicoOrigem.copiarAgregado(agregado)
+                    : copiarAgregadoDestacado(agregado);
+        }
+
+        /**
+         * Devolve uma cópia profunda defensiva da participação de gestor ativo associada ao agregado.
+         *
+         * @return cópia profunda do membro gestor
+         */
+        public Membro getMembroGestor() {
+            return (servicoOrigem != null)
+                    ? servicoOrigem.copiarMembro(membroGestor)
+                    : copiarMembroDestacado(membroGestor);
+        }
+
+        /**
+         * Indica se este agregado é o agregado individual do utilizador.
+         *
+         * @return {@code true} se for agregado individual; {@code false} caso contrário
+         */
+        public boolean isIndividual() {
+            return individual;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof ResultadoCriacaoAgregado outro)) {
+                return false;
+            }
+            return individual == outro.individual
+                    && Objects.equals(agregado, outro.agregado)
+                    && Objects.equals(membroGestor, outro.membroGestor);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(agregado, membroGestor, individual);
+        }
+
+        @Override
+        public String toString() {
+            return "ResultadoCriacaoAgregado{"
+                    + "agregado=" + agregado
+                    + ", membroGestor=" + membroGestor
+                    + ", individual=" + individual
+                    + '}';
+        }
+    }
+
+    /**
+     * Vista imutável de detalhe de um agregado ativo (UC46), incluindo o gestor ativo,
+     * a lista imutável de membros ativos e a indicação de agregado individual.
+     */
+    public static final class DetalheAgregado {
+
+        private final AgregadoService servicoOrigem;
+        private final Agregado agregado;
+        private final Membro gestorAtivo;
+        private final List<Membro> membrosAtivos;
+        private final boolean individual;
+
+        /**
+         * Constrói o detalhe imutável de um agregado ativo.
+         *
+         * @param agregado      agregado consultado
+         * @param gestorAtivo   único gestor adulto ativo do agregado
+         * @param membrosAtivos lista de membros com participação ativa no agregado
+         * @param individual    {@code true} se o agregado for individual
+         * @throws IllegalArgumentException se algum argumento obrigatório for nulo ou se a lista contiver elementos nulos
+         */
+        public DetalheAgregado(Agregado agregado, Membro gestorAtivo, List<Membro> membrosAtivos, boolean individual) {
+            if (agregado == null || gestorAtivo == null || membrosAtivos == null) {
+                throw new IllegalArgumentException(
+                        "Agregado, gestor ativo e lista de membros ativos são obrigatórios no detalhe.");
+            }
+            List<Membro> copia = new ArrayList<>(membrosAtivos.size());
+            for (Membro membro : membrosAtivos) {
+                if (membro == null) {
+                    throw new IllegalArgumentException("A lista de membros ativos não pode conter elementos nulos.");
+                }
+                copia.add(copiarMembroDestacado(membro));
+            }
+            this.servicoOrigem = null;
+            this.agregado = copiarAgregadoDestacado(agregado);
+            this.gestorAtivo = copiarMembroDestacado(gestorAtivo);
+            this.membrosAtivos = Collections.unmodifiableList(copia);
+            this.individual = individual;
+        }
+
+        private DetalheAgregado(AgregadoService servicoOrigem, Agregado agregadoCopia, Membro gestorCopia,
+                                List<Membro> membrosCopia, boolean individual) {
+            this.servicoOrigem = servicoOrigem;
+            this.agregado = agregadoCopia;
+            this.gestorAtivo = gestorCopia;
+            this.membrosAtivos = Collections.unmodifiableList(membrosCopia);
+            this.individual = individual;
+        }
+
+        private static DetalheAgregado deCopiasProntas(AgregadoService servicoOrigem, Agregado agregadoCopia,
+                                                       Membro gestorCopia, List<Membro> membrosCopia,
+                                                       boolean individual) {
+            return new DetalheAgregado(servicoOrigem, agregadoCopia, gestorCopia, membrosCopia, individual);
+        }
+
+        /**
+         * Devolve uma cópia profunda defensiva do agregado consultado.
+         *
+         * @return cópia profunda do agregado consultado
+         */
+        public Agregado getAgregado() {
+            return (servicoOrigem != null)
+                    ? servicoOrigem.copiarAgregado(agregado)
+                    : copiarAgregadoDestacado(agregado);
+        }
+
+        /**
+         * Devolve uma cópia profunda defensiva do único gestor ativo do agregado.
+         *
+         * @return cópia profunda do membro gestor ativo
+         */
+        public Membro getGestorAtivo() {
+            return (servicoOrigem != null)
+                    ? servicoOrigem.copiarMembro(gestorAtivo)
+                    : copiarMembroDestacado(gestorAtivo);
+        }
+
+        /**
+         * Devolve uma nova lista imutável contendo cópias profundas defensivas dos membros com participação ativa no agregado.
+         *
+         * @return lista imutável de cópias profundas dos membros ativos
+         */
+        public List<Membro> getMembrosAtivos() {
+            List<Membro> copias = new ArrayList<>(membrosAtivos.size());
+            for (Membro membro : membrosAtivos) {
+                copias.add((servicoOrigem != null)
+                        ? servicoOrigem.copiarMembro(membro)
+                        : copiarMembroDestacado(membro));
+            }
+            return Collections.unmodifiableList(copias);
+        }
+
+        /**
+         * Indica se este agregado é um agregado individual.
+         *
+         * @return {@code true} se for individual; {@code false} caso contrário
+         */
+        public boolean isIndividual() {
+            return individual;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof DetalheAgregado outro)) {
+                return false;
+            }
+            return individual == outro.individual
+                    && Objects.equals(agregado, outro.agregado)
+                    && Objects.equals(gestorAtivo, outro.gestorAtivo)
+                    && Objects.equals(membrosAtivos, outro.membrosAtivos);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(agregado, gestorAtivo, membrosAtivos, individual);
+        }
+
+        @Override
+        public String toString() {
+            return "DetalheAgregado{"
+                    + "agregado=" + agregado
+                    + ", gestorAtivo=" + gestorAtivo
+                    + ", membrosAtivos=" + membrosAtivos
+                    + ", individual=" + individual
+                    + '}';
+        }
+    }
+}
