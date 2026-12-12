@@ -1,5 +1,6 @@
 package com.gestaofinanceira.controller.gerirrubricas;
 
+import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.Utilizador;
@@ -24,13 +25,15 @@ import java.util.Objects;
  * Controller JavaFX para Gerir Rubricas (D04).
  *
  * Delega as regras de negocio, autorizacao e lista de rubricas para
- * CatalogoRubricasService (em memoria partilhado nesta fase, sem SQL/JDBC).
+ * CatalogoRubricasService, que grava atraves do RubricaDao. A tabela mostra copias:
+ * qualquer alteracao passa pelo servico.
  *
  * Ponto de integracao previsto: associar ao FXML de gestao de rubricas com
  * fx:controller="com.gestaofinanceira.controller.gerirrubricas.GerirRubricas"
  * e, ao abrir a partir do menu/ecra de Administracao, injetar o utilizador
  * autenticado via setUtilizadorAtual(Utilizador) e o servico partilhado via
- * setServico(CatalogoRubricasService).
+ * setServico(CatalogoRubricasService), criado com
+ * new CatalogoRubricasService(new RubricaDaoImpl(), new TipoRubricaDaoImpl().listarTodos()).
  */
 public class GerirRubricas {
 
@@ -178,7 +181,7 @@ public class GerirRubricas {
             limparFormulario();
             atualizarTabela();
             mostrarInfo("Rubrica criada com sucesso.");
-        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException | DaoException e) {
             mostrarErro(e.getMessage());
         }
     }
@@ -200,7 +203,7 @@ public class GerirRubricas {
 
             atualizarTabela();
             mostrarInfo("Rubrica atualizada com sucesso.");
-        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException | DaoException e) {
             mostrarErro(e.getMessage());
         }
     }
@@ -215,12 +218,12 @@ public class GerirRubricas {
                 throw new IllegalArgumentException("Seleciona uma rubrica na tabela.");
             }
 
-            boolean estavaAtiva = rubricaSelecionada.isAtivo();
-            servico.alternarAtivo(utilizadorAtual, rubricaSelecionada);
+            // Usa a copia devolvida: ao atualizar a tabela, a selecao (e rubricaSelecionada) pode ficar vazia.
+            Rubrica atualizada = servico.alternarAtivo(utilizadorAtual, rubricaSelecionada);
 
             atualizarTabela();
-            mostrarInfo(estavaAtiva ? "Rubrica desativada." : "Rubrica ativada.");
-        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            mostrarInfo(atualizada.isAtivo() ? "Rubrica ativada." : "Rubrica desativada.");
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException | DaoException e) {
             mostrarErro(e.getMessage());
         }
     }
@@ -244,7 +247,11 @@ public class GerirRubricas {
             return;
         }
         boolean mostrarInativas = chkMostrarInativas != null && chkMostrarInativas.isSelected();
-        dadosVisiveis.setAll(servico.listar(mostrarInativas));
+        try {
+            dadosVisiveis.setAll(servico.listar(mostrarInativas));
+        } catch (DaoException e) {
+            mostrarErro("Nao foi possivel carregar as rubricas: " + e.getMessage());
+        }
     }
 
     private void limparFormulario() {

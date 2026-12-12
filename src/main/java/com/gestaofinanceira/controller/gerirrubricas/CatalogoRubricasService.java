@@ -1,39 +1,70 @@
 package com.gestaofinanceira.controller.gerirrubricas;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.Set;
 
+import com.gestaofinanceira.dao.rubrica.RubricaDao;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 
 /**
- * Servico em memoria para gerir rubricas do catalogo (PK8, cartao D04 · Gerir rubricas).
+ * Serviço para gerir as rubricas do catálogo (PK8, cartão D04 · Gerir rubricas).
  *
- * Concentra as regras de autorizacao administrativa, consulta, criacao, edicao
- * e ativacao/desativacao (eliminacao logica via 'ativo'). Uma unica instancia
- * partilhada deve ser criada ao iniciar a aplicacao e injetada via setServico(...).
+ * <ul>
+ *   <li><b>Persistência:</b> as rubricas são guardadas e lidas através do {@link RubricaDao}.
+ *       Uma rubrica nova é criada com o id a {@code null}; é o {@code RubricaDao.inserir} que lhe
+ *       atribui o id gerado pelo MySQL (AUTO_INCREMENT). O serviço nunca inventa identificadores.</li>
+ *   <li><b>Isolamento:</b> tudo o que o serviço devolve são cópias novas. Alterar uma rubrica
+ *       devolvida (por exemplo com {@code setNome}) não muda nada no catálogo: as alterações só
+ *       entram pelos métodos {@link #criar}, {@link #editar} e {@link #alternarAtivo}, que exigem
+ *       um Administrador e validam os dados.</li>
+ *   <li><b>Registo guardado:</b> {@code editar} e {@code alternarAtivo} usam a rubrica recebida
+ *       apenas para saber o id. O registo é lido do {@code RubricaDao}, a alteração é feita numa
+ *       rubrica nova construída a partir dele (o construtor valida tudo) e só depois é gravada.
+ *       O objeto recebido nunca é alterado.</li>
+ *   <li><b>Tipos:</b> só são aceites os tipos do catálogo recebido na construção, identificados pelo
+ *       id real e com a mesma designação.</li>
+ *   <li><b>Nomes únicos:</b> a coluna {@code rubrica.nome} é UNIQUE com a colação
+ *       {@code utf8mb4_0900_ai_ci}, que ignora maiúsculas e acentos. A verificação de nomes repetidos
+ *       faz a mesma comparação, para o erro aparecer aqui e não como falha da base de dados.</li>
+ * </ul>
  */
 public class CatalogoRubricasService {
 
+    private final RubricaDao rubricaDao;
     private final List<TipoRubrica> tiposCatalogo;
-    private final List<Rubrica> rubricas = new ArrayList<>();
 
     /**
-     * Simula o AUTO_INCREMENT do MySQL: so avanca quando uma rubrica nova
-     * passa nas validacoes e e guardada no catalogo em memoria.
+     * @param rubricaDao    acesso às rubricas guardadas (na aplicação, {@code RubricaDaoImpl})
+     * @param tiposCatalogo tipos de rubrica do catálogo, já gravados (com id), por exemplo
+     *                      lidos com {@code TipoRubricaDao.listarTodos()}
      */
-    private final AtomicLong proximoId = new AtomicLong(1);
-
-    public CatalogoRubricasService(List<TipoRubrica> tiposCatalogo) {
+    public CatalogoRubricasService(RubricaDao rubricaDao, List<TipoRubrica> tiposCatalogo) {
+        this.rubricaDao = Objects.requireNonNull(rubricaDao, "Indica o acesso as rubricas (RubricaDao).");
         Objects.requireNonNull(tiposCatalogo, "Indica o catalogo de tipos de rubrica.");
         if (tiposCatalogo.isEmpty()) {
             throw new IllegalArgumentException("O catalogo de tipos de rubrica nao pode estar vazio.");
         }
+        Set<Long> ids = new HashSet<>();
+        for (TipoRubrica tipo : tiposCatalogo) {
+            Objects.requireNonNull(tipo, "O catalogo de tipos de rubrica tem um tipo nulo.");
+            if (tipo.getId() == null) {
+                throw new IllegalArgumentException(
+                        "Os tipos de rubrica do catalogo tem de estar gravados (com identificador).");
+            }
+            if (!ids.add(tipo.getId())) {
+                throw new IllegalArgumentException("O catalogo tem tipos de rubrica repetidos: " + tipo.getId() + ".");
+            }
+        }
+        // TipoRubrica e imutavel depois de ter id (designacao e descricao sao final; o id nao muda).
         this.tiposCatalogo = List.copyOf(tiposCatalogo);
     }
 
@@ -41,17 +72,17 @@ public class CatalogoRubricasService {
         return tiposCatalogo;
     }
 
+    // ------------------------------------------------------------------ leitura (cópias)
+
+    /** Rubricas do catálogo, como cópias novas. Alterar o que é devolvido não muda o catálogo. */
     public List<Rubrica> listar(boolean incluirInativas) {
-        if (incluirInativas) {
-            return List.copyOf(rubricas);
-        }
-        List<Rubrica> ativas = new ArrayList<>();
-        for (Rubrica r : rubricas) {
-            if (r.isAtivo()) {
-                ativas.add(r);
+        List<Rubrica> resultado = new ArrayList<>();
+        for (Rubrica r : rubricaDao.listarTodos()) {
+            if (incluirInativas || r.isAtivo()) {
+                resultado.add(copiar(r));
             }
         }
-        return List.copyOf(ativas);
+        return List.copyOf(resultado);
     }
 
     public int contarRubricas(boolean incluirInativas) {
@@ -62,61 +93,62 @@ public class CatalogoRubricasService {
         if (id == null) {
             return Optional.empty();
         }
-        for (Rubrica r : rubricas) {
-            if (id.equals(r.getId())) {
-                return Optional.of(r);
-            }
-        }
-        return Optional.empty();
+        return rubricaDao.procurarPorId(id).map(CatalogoRubricasService::copiar);
     }
 
-    /**
-     * Cria uma rubrica nova apos validar permissao de Administrador,
-     * tipo de rubrica, formato/tamanho do nome e unicidade (ativas e inativas).
-     */
-    public Rubrica criar(Utilizador utilizadorAtual, String nome, TipoRubrica tipo) {
-        validarPermissaoAdministrador(utilizadorAtual, "criar rubricas");
-        Objects.requireNonNull(tipo, "Seleciona um tipo de rubrica.");
+    // ------------------------------------------------------------------ escrita (só Administrador)
 
-        Rubrica nova = new Rubrica(nome, tipo);
+    /**
+     * Cria uma rubrica nova (ativa). O id fica {@code null} até o {@code RubricaDao.inserir}
+     * a gravar; devolve uma cópia já com o id atribuído pela base de dados.
+     */
+    public synchronized Rubrica criar(Utilizador utilizadorAtual, String nome, TipoRubrica tipo) {
+        validarPermissaoAdministrador(utilizadorAtual, "criar rubricas");
+        TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(tipo);
+
+        Rubrica nova = new Rubrica(nome, tipoDoCatalogo); // id null, ativa; o construtor valida o nome
         exigirNomeLivre(nova.getNome(), null);
 
-        nova.setId(proximoId.getAndIncrement());
-        nova.setAtivo(true);
-        rubricas.add(nova);
-        return nova;
+        Rubrica gravada = rubricaDao.inserir(nova);
+        if (gravada == null || gravada.getId() == null) {
+            throw new IllegalStateException("A base de dados nao devolveu o identificador da rubrica criada.");
+        }
+        return copiar(gravada);
     }
 
     /**
-     * Atualiza o nome e o tipo de uma rubrica existente apos validar permissao
-     * e unicidade do nome.
+     * Altera o nome e o tipo da rubrica guardada com o id da rubrica recebida.
+     * Devolve uma cópia da rubrica já atualizada.
      */
-    public void editar(Utilizador utilizadorAtual, Rubrica rubrica, String novoNome, TipoRubrica novoTipo) {
+    public synchronized Rubrica editar(Utilizador utilizadorAtual, Rubrica rubrica, String novoNome, TipoRubrica novoTipo) {
         validarPermissaoAdministrador(utilizadorAtual, "editar rubricas");
-        Objects.requireNonNull(rubrica, "Seleciona uma rubrica na tabela para editar.");
-        Objects.requireNonNull(novoTipo, "Seleciona um tipo de rubrica.");
-        exigirPertenceAoCatalogo(rubrica);
+        Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela para editar.");
+        TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(novoTipo);
 
-        Rubrica validacao = new Rubrica(novoNome, novoTipo);
-        exigirNomeLivre(validacao.getNome(), rubrica.getId());
+        Rubrica candidata = new Rubrica(guardada.getId(), novoNome, tipoDoCatalogo, guardada.isAtivo());
+        exigirNomeLivre(candidata.getNome(), guardada.getId());
 
-        rubrica.setNome(validacao.getNome());
-        rubrica.setTipoRubrica(novoTipo);
+        gravar(candidata);
+        return copiar(candidata);
     }
 
     /**
-     * Alterna o estado ativo/inativo (eliminacao/reativacao logica).
+     * Ativa ou desativa (eliminação lógica) a rubrica guardada com o id da rubrica recebida.
+     * Devolve uma cópia da rubrica já com o novo estado.
      */
-    public void alternarAtivo(Utilizador utilizadorAtual, Rubrica rubrica) {
+    public synchronized Rubrica alternarAtivo(Utilizador utilizadorAtual, Rubrica rubrica) {
         validarPermissaoAdministrador(utilizadorAtual, "alterar o estado de rubricas");
-        Objects.requireNonNull(rubrica, "Seleciona uma rubrica na tabela.");
-        exigirPertenceAoCatalogo(rubrica);
+        Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela.");
 
-        rubrica.setAtivo(!rubrica.isAtivo());
+        Rubrica candidata = new Rubrica(guardada.getId(), guardada.getNome(), guardada.getTipoRubrica(),
+                !guardada.isAtivo());
+
+        gravar(candidata);
+        return copiar(candidata);
     }
 
     /**
-     * Valida se o utilizador esta autenticado, ativo, nao bloqueado e e Administrador ativo.
+     * Valida se o utilizador está autenticado, ativo, não bloqueado e é Administrador ativo.
      */
     public void validarPermissaoAdministrador(Utilizador utilizadorAtual, String acao) {
         Objects.requireNonNull(acao, "A acao e obrigatoria.");
@@ -140,18 +172,55 @@ public class CatalogoRubricasService {
         }
     }
 
-    private void exigirPertenceAoCatalogo(Rubrica rubrica) {
-        if (rubrica.getId() == null || procurarPorId(rubrica.getId()).isEmpty()) {
+    // ------------------------------------------------------------------ apoio
+
+    /** Lê do DAO a rubrica guardada com o id da rubrica recebida. A recebida nunca é alterada. */
+    private Rubrica exigirGuardada(Rubrica rubrica, String mensagemSemSelecao) {
+        Objects.requireNonNull(rubrica, mensagemSemSelecao);
+        if (rubrica.getId() == null) {
             throw new IllegalArgumentException("Esta rubrica nao pertence a este catalogo.");
+        }
+        return rubricaDao.procurarPorId(rubrica.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Esta rubrica nao pertence a este catalogo."));
+    }
+
+    /** Devolve o tipo do catálogo com o mesmo id e a mesma designação; recusa tipos de fora. */
+    private TipoRubrica exigirTipoDoCatalogo(TipoRubrica tipo) {
+        Objects.requireNonNull(tipo, "Seleciona um tipo de rubrica.");
+        if (tipo.getId() != null) {
+            for (TipoRubrica doCatalogo : tiposCatalogo) {
+                if (doCatalogo.getId().equals(tipo.getId())
+                        && doCatalogo.getDesignacao().equalsIgnoreCase(tipo.getDesignacao())) {
+                    return doCatalogo;
+                }
+            }
+        }
+        throw new IllegalArgumentException("O tipo de rubrica selecionado nao pertence ao catalogo.");
+    }
+
+    private void gravar(Rubrica rubrica) {
+        if (!rubricaDao.atualizar(rubrica)) {
+            throw new IllegalStateException("A rubrica ja nao existe na base de dados. Atualiza a lista.");
         }
     }
 
+    /** Compara como a coluna UNIQUE do MySQL (utf8mb4_0900_ai_ci): sem maiúsculas nem acentos. */
     private void exigirNomeLivre(String nome, Long idAIgnorar) {
-        for (Rubrica r : rubricas) {
+        String chave = chaveNome(nome);
+        for (Rubrica r : rubricaDao.listarTodos()) {
             boolean mesmaRubrica = idAIgnorar != null && idAIgnorar.equals(r.getId());
-            if (!mesmaRubrica && r.getNome().equalsIgnoreCase(nome)) {
+            if (!mesmaRubrica && chaveNome(r.getNome()).equals(chave)) {
                 throw new IllegalArgumentException("Ja existe uma rubrica com esse nome.");
             }
         }
+    }
+
+    private static String chaveNome(String nome) {
+        String semAcentos = Normalizer.normalize(nome.strip(), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return semAcentos.toLowerCase(Locale.ROOT);
+    }
+
+    private static Rubrica copiar(Rubrica r) {
+        return new Rubrica(r.getId(), r.getNome(), r.getTipoRubrica(), r.isAtivo());
     }
 }
