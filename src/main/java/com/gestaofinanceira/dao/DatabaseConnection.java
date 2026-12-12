@@ -2,6 +2,8 @@ package com.gestaofinanceira.dao;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -14,7 +16,8 @@ import java.util.Properties;
  * Ponto único de criação de ligações JDBC e gestão de transações.
  *
  * <p>Configuração por ordem de precedência: propriedades JVM ({@code -Ddb.*}),
- * variáveis de ambiente ({@code DB_*}) e {@code db.properties} no classpath.
+ * variáveis de ambiente ({@code DB_*}), {@code db.properties} no classpath
+ * e, em execução local, {@code src/main/resources/db.properties}.
  * Não contém credenciais por omissão.</p>
  *
  * <p>Quando {@link #inTransaction(TransactionWork)} está ativo, todas as chamadas
@@ -167,6 +170,13 @@ public final class DatabaseConnection {
         try (InputStream in = DatabaseConnection.class.getClassLoader().getResourceAsStream("db.properties")) {
             if (in != null) {
                 properties.load(in);
+                return properties;
+            }
+            Path ficheiroLocal = Path.of("src", "main", "resources", "db.properties");
+            if (Files.isRegularFile(ficheiroLocal)) {
+                try (InputStream ficheiro = Files.newInputStream(ficheiroLocal)) {
+                    properties.load(ficheiro);
+                }
             }
         } catch (IOException e) {
             throw new ExceptionInInitializerError("Não foi possível ler db.properties: " + e.getMessage());
