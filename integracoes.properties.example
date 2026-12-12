@@ -1,0 +1,17 @@
+# Copiar este ficheiro para integracoes.properties na raiz do projeto.
+# Preencher os valores localmente. Nunca colocar credenciais reais neste exemplo.
+
+# API nif.pt
+nif.url=COLOCAR_URL_BASE_FORNECIDA_PELA_NIF_PT
+nif.chave=COLOCAR_CHAVE_API_LOCAL
+nif.segredo=
+# Limite configurado para a conta/API. Confirmar sempre os limites contratados com nif.pt.
+nif.limitePedidos=1
+
+# Servidor SMTP
+smtp.servidor=smtp.exemplo.pt
+smtp.porta=587
+smtp.autenticacao=LOGIN
+smtp.encriptacao=STARTTLS
+smtp.utilizador=COLOCAR_UTILIZADOR_LOCAL
+smtp.palavraPasse=COLOCAR_PALAVRA_PASSE_LOCAL
