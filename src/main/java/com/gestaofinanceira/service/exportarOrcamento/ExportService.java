@@ -1,0 +1,133 @@
+package com.gestaofinanceira.service.exportarOrcamento;
+
+import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Exportar orçamentos para Excel (PK2 · UC17 · RF-REL-03).
+ * <p>
+ * Gera um ficheiro <b>.csv</b> que o Excel e o LibreOffice abrem diretamente (RNF-POR-01).
+ * Uma linha por rubrica de cada orçamento, com o <b>valor anual</b> (como está guardado
+ * em {@code linha_orcamento} — M18).
+ * <p>
+ * Se se pedirem os meses, as 12 colunas mensais são <b>calculadas</b> a partir do anual
+ * (anual/12, ao cêntimo, a soma dá sempre o anual) e <b>não são guardadas</b>.
+ */
+public class ExportService {
+
+    private static final String[] MESES = {
+            "Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"
+    };
+
+    /**
+     * Monta o conteúdo do CSV.
+     *
+     * @param orcamentos   orçamentos a exportar (os inativos/eliminados são ignorados)
+     * @param linhas       linhas carregadas (só entram as dos orçamentos indicados)
+     * @param incluirMeses {@code true} para acrescentar as 12 colunas mensais calculadas
+     * @return o texto do CSV (começa pela marca UTF-8 para o Excel mostrar bem os acentos)
+     */
+    public String exportarOrcamentos(List<OrcamentoAnual> orcamentos, List<LinhaOrcamento> linhas, boolean incluirMeses) {
+        if (orcamentos == null || linhas == null) {
+            throw new IllegalArgumentException("As listas de orçamentos e de linhas são obrigatórias.");
+        }
+        StringBuilder csv = new StringBuilder(FormatoCsv.BOM_UTF8);
+        csv.append(cabecalho(incluirMeses));
+
+        for (OrcamentoAnual orcamento : ordenarPorAno(orcamentos)) {
+            for (LinhaOrcamento linha : linhas) {
+                if (linha != null && mesmo(linha.getOrcamentoAnual(), orcamento)) {
+                    csv.append(linhaCsv(orcamento, linha, incluirMeses));
+                }
+            }
+        }
+        return csv.toString();
+    }
+
+    /**
+     * Grava o CSV num ficheiro (por exemplo {@code orcamentos.csv}).
+     *
+     * @throws IllegalStateException se não for possível escrever o ficheiro
+     */
+    public Path guardar(String conteudoCsv, Path ficheiro) {
+        if (conteudoCsv == null || ficheiro == null) {
+            throw new IllegalArgumentException("O conteúdo e o ficheiro são obrigatórios.");
+        }
+        try {
+            return Files.writeString(ficheiro, conteudoCsv, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("Não foi possível gravar o ficheiro " + ficheiro + ".", e);
+        }
+    }
+
+    // ------------------------------------------------------------------ auxiliares
+
+    private static String cabecalho(boolean incluirMeses) {
+        List<String> colunas = new ArrayList<>();
+        colunas.add("Ano");
+        colunas.add("Estado");
+        colunas.add("Rubrica");
+        colunas.add("Tipo");
+        colunas.add("Valor anual");
+        if (incluirMeses) {
+            for (String mes : MESES) {
+                colunas.add(mes);
+            }
+        }
+        return FormatoCsv.linha(colunas.toArray(new String[0]));
+    }
+
+    private static String linhaCsv(OrcamentoAnual orcamento, LinhaOrcamento linha, boolean incluirMeses) {
+        List<String> celulas = new ArrayList<>();
+        celulas.add(String.valueOf(orcamento.getAno()));
+        celulas.add(nomeEstado(orcamento));
+        celulas.add(FormatoCsv.texto(linha.getRubrica().getNome()));
+        celulas.add(FormatoCsv.texto(linha.getRubrica().getTipoRubrica() == null
+                ? "" : linha.getRubrica().getTipoRubrica().getDesignacao()));
+        celulas.add(FormatoCsv.dinheiro(linha.getValorPrevisto()));
+        if (incluirMeses) {
+            for (BigDecimal valorMes : linha.getValoresMensais()) {
+                celulas.add(FormatoCsv.dinheiro(valorMes));
+            }
+        }
+        return FormatoCsv.linha(celulas.toArray(new String[0]));
+    }
+
+    private static String nomeEstado(OrcamentoAnual orcamento) {
+        if (orcamento.isFechado()) {
+            return "Fechado";
+        }
+        if (orcamento.isConfirmado()) {
+            return "Confirmado";
+        }
+        return "Rascunho";
+    }
+
+    /** Ordena por ano (do mais antigo para o mais recente) e tira os inativos, sem mexer na lista original. */
+    private static List<OrcamentoAnual> ordenarPorAno(List<OrcamentoAnual> orcamentos) {
+        List<OrcamentoAnual> ordenados = new ArrayList<>();
+        for (OrcamentoAnual orcamento : orcamentos) {
+            if (orcamento == null || !orcamento.isAtivo()) {
+                continue;
+            }
+            int posicao = 0;
+            while (posicao < ordenados.size() && ordenados.get(posicao).getAno() <= orcamento.getAno()) {
+                posicao++;
+            }
+            ordenados.add(posicao, orcamento);
+        }
+        return ordenados;
+    }
+
+    private static boolean mesmo(Object a, Object b) {
+        return a == b || (a != null && a.equals(b));
+    }
+}
