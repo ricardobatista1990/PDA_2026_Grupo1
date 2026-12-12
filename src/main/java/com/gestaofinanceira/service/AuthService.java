@@ -555,7 +555,193 @@ public final class AuthService {
         }
     }
 
-    private static TipoUtilizador copiarTipoUtilizador(TipoUtilizador origem) {
+    /**
+     * Regista uma conta através de fluxo administrativo (PK8), com ou sem agregado individual.
+     */
+    Utilizador registarContaAdministrativa(TipoUtilizador tipo, String nome, String email,
+                                           String nif, String palavraPasse, boolean comAgregadoIndividual) {
+        if (tipo == null) {
+            throw new IllegalArgumentException("O tipo de utilizador é obrigatório.");
+        }
+        boolean isAdulto = TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao());
+        boolean isAdmin = TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
+        if (!isAdulto && !isAdmin) {
+            throw new IllegalArgumentException(
+                    "Apenas é permitido registar contas do tipo 'Administrador' ou 'Adulto'.");
+        }
+        if (!tipo.isAtivo()) {
+            throw new IllegalStateException("O tipo de utilizador encontra-se inativo.");
+        }
+        if (comAgregadoIndividual) {
+            if (!isAdulto) {
+                throw new IllegalArgumentException(
+                        "Apenas contas do tipo 'Adulto' podem criar agregado individual.");
+            }
+            validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
+        } else if (isAdulto && !this.tipoAdulto.isAtivo()) {
+            throw new IllegalStateException("Indica o tipo de utilizador 'Adulto' ativo do catálogo.");
+        }
+
+        validarPalavraPasseTexto(palavraPasse);
+
+        String emailNormalizado = normalizarEmail(email);
+        if (emailNormalizado == null) {
+            throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
+        }
+        if (utilizadoresPorEmail.containsKey(emailNormalizado)) {
+            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+        }
+
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        TipoUtilizador tipoAssociado = isAdulto ? this.tipoAdulto : copiarTipoUtilizador(tipo);
+
+        UtilizadorRegistado utilizador = new UtilizadorRegistado();
+        utilizador.setTipoUtilizador(tipoAssociado);
+        utilizador.setNome(nome);
+        utilizador.setEmail(emailNormalizado);
+        utilizador.setNif(nif);
+        utilizador.setDataRegisto(agora);
+
+        Agregado agregado = null;
+        if (comAgregadoIndividual) {
+            String nomeAgregadoFinal = gerarNomeAgregadoPadrao(utilizador.getNome());
+            agregado = new Agregado(null, nomeAgregadoFinal, agora, true);
+        }
+
+        String hashPalavraPasse = gerarHashPalavraPasse(palavraPasse);
+        utilizador.setPalavraPasse(hashPalavraPasse);
+
+        Membro membro = null;
+        if (comAgregadoIndividual) {
+            membro = new Membro(
+                    null,
+                    utilizador,
+                    agregado,
+                    copiarPapel(papelGestor),
+                    copiarEstado(estadoAtivo),
+                    null,
+                    null,
+                    null,
+                    agora,
+                    null
+            );
+        }
+
+        utilizadores.add(utilizador);
+        utilizadoresPorEmail.put(normalizarEmail(utilizador.getEmail()), utilizador);
+        utilizador.marcarComoRegistado();
+        if (comAgregadoIndividual) {
+            agregados.add(agregado);
+            membros.add(membro);
+        }
+
+        return utilizador;
+    }
+
+    /**
+     * Localiza a instância canónica registada em memória pelo seu identificador.
+     */
+    Utilizador procurarPorIdRegistado(Long id) {
+        if (id == null) {
+            return null;
+        }
+        for (UtilizadorRegistado registado : utilizadores) {
+            if (id.equals(registado.getId())) {
+                return registado;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Atualiza nome, e-mail e NIF de uma conta registada por fluxo administrativo, sem exigir palavra-passe.
+     */
+    void aplicarPerfilAdministrativo(Utilizador alvo, String nome, String novoEmail, String nif) {
+        UtilizadorRegistado registado = exigirInstanciaRegistada(alvo);
+
+        Utilizador validacao = new Utilizador();
+        validacao.setNome(nome);
+        validacao.setEmail(novoEmail);
+        validacao.setNif(nif);
+        String emailNormalizado = normalizarEmail(validacao.getEmail());
+        UtilizadorRegistado existente = utilizadoresPorEmail.get(emailNormalizado);
+        if (existente != null && existente != registado) {
+            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+        }
+
+        atualizarEmailRegistado(registado, emailNormalizado);
+        registado.definirNomeInterno(validacao.getNome());
+        registado.definirNifInterno(validacao.getNif());
+        limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
+    }
+
+    /**
+     * Altera o tipo de utilizador de uma conta registada por fluxo administrativo, garantindo isolamento defensivo.
+     */
+    void aplicarTipoAdministrativo(Utilizador alvo, TipoUtilizador novoTipo) {
+        UtilizadorRegistado registado = exigirInstanciaRegistada(alvo);
+        if (novoTipo == null) {
+            throw new IllegalArgumentException("O tipo de utilizador é obrigatório.");
+        }
+        boolean isAdulto = TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(novoTipo.getDesignacao());
+        boolean isAdmin = TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(novoTipo.getDesignacao());
+        if (!isAdulto && !isAdmin) {
+            throw new IllegalArgumentException(
+                    "Apenas é permitido associar o tipo 'Administrador' ou 'Adulto'.");
+        }
+        if (!novoTipo.isAtivo()) {
+            throw new IllegalStateException("O tipo de utilizador encontra-se inativo.");
+        }
+        if (isAdulto && !this.tipoAdulto.isAtivo()) {
+            throw new IllegalStateException("Indica o tipo de utilizador 'Adulto' ativo do catálogo.");
+        }
+
+        TipoUtilizador tipoAssociado = isAdulto ? this.tipoAdulto : copiarTipoUtilizador(novoTipo);
+        registado.definirTipoUtilizadorInterno(tipoAssociado);
+        limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
+    }
+
+    /**
+     * Ativa ou desativa logicamente uma conta registada por fluxo administrativo sem tocar em agregados ou membros.
+     */
+    void aplicarAtivoAdministrativo(Utilizador alvo, boolean ativo) {
+        UtilizadorRegistado registado = exigirInstanciaRegistada(alvo);
+        registado.definirAtivoInterno(ativo);
+        limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
+    }
+
+    /**
+     * Aplica ou levanta bloqueio administrativo sobre uma conta registada, respeitando o relógio injetado.
+     */
+    void aplicarBloqueioAdministrativo(Utilizador alvo, boolean bloquear) {
+        UtilizadorRegistado registado = exigirInstanciaRegistada(alvo);
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        if (bloquear) {
+            registado.bloquear(agora);
+        } else {
+            registado.desbloquearAdministrativoInterno();
+        }
+        limparSessaoInvalidaSeNecessario(agora);
+    }
+
+    /**
+     * Indica se a conta registada se encontra atualmente sob bloqueio administrativo (não temporário).
+     */
+    boolean isBloqueioAdministrativo(Utilizador alvo) {
+        return alvo instanceof UtilizadorRegistado registado
+                && registado.isBloqueado()
+                && !registado.isBloqueioTemporarioPorTentativas();
+    }
+
+    private UtilizadorRegistado exigirInstanciaRegistada(Utilizador alvo) {
+        UtilizadorRegistado registado = procurarInstanciaRegistada(alvo);
+        if (registado == null) {
+            throw new IllegalArgumentException("A conta indicada não está registada neste serviço.");
+        }
+        return registado;
+    }
+
+    static TipoUtilizador copiarTipoUtilizador(TipoUtilizador origem) {
         TipoUtilizador copia = new TipoUtilizador();
         if (origem.getId() != null) {
             copia.setId(origem.getId());
@@ -928,6 +1114,35 @@ public final class AuthService {
             try {
                 super.desbloquear();
                 this.bloqueioTemporarioPorTentativas = false;
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void desbloquearAdministrativoInterno() {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.desbloquear();
+                super.reiniciarTentativasFalhadas();
+                this.bloqueioTemporarioPorTentativas = false;
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void definirTipoUtilizadorInterno(TipoUtilizador tipoUtilizador) {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.setTipoUtilizador(tipoUtilizador);
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void definirAtivoInterno(boolean ativo) {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.setAtivo(ativo);
             } finally {
                 this.alteracaoInternaEstado = false;
             }
