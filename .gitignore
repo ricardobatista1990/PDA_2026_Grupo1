@@ -62,3 +62,6 @@ logs/
 # Configuração privada da base de dados
 /db.properties
 /src/main/resources/db.properties
+
+# Configuração local das integrações (API nif.pt e SMTP)
+/integracoes.properties

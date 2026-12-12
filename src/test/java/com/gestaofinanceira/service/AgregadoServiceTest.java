@@ -313,7 +313,7 @@ class AgregadoServiceTest {
             ResultadoRegisto regPendente = authService.registarConta("Pendente", "pendente@exemplo.pt", "SenhaSegura3!");
             ResultadoRegisto regSaiu = authService.registarConta("Saiu", "saiu@exemplo.pt", "SenhaSegura4!");
             ResultadoRegisto regRemovido = authService.registarConta("Removido", "removido@exemplo.pt", "SenhaSegura5!");
-            ResultadoRegisto regInativo = authService.registarConta("Inativo", "inativo@exemplo.pt", "SenhaSegura6!");
+            Utilizador criancaInativa = criarCrianca(null, "Inativo", "inativo@exemplo.pt");
             ResultadoRegisto regBloqueado = authService.registarConta("Bloqueado", "bloqueado@exemplo.pt", "SenhaSegura7!");
 
             ResultadoCriacaoAgregado criacao = agregadoService.criarAgregado(regGestor.getUtilizador(), "Família Privada");
@@ -325,12 +325,12 @@ class AgregadoServiceTest {
                     papelMembro, estadoSaiu, null, null, null, DATA_BASE, DATA_BASE.plusDays(1)));
             agregadoService.registarMembro(new Membro(null, regRemovido.getUtilizador(), agregado,
                     papelMembro, estadoRemovido, null, null, null, DATA_BASE, DATA_BASE.plusDays(2)));
-            agregadoService.registarMembro(new Membro(null, regInativo.getUtilizador(), agregado,
-                    papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
+            agregadoService.registarMembro(new Membro(null, criancaInativa, agregado,
+                    papelCrianca, estadoAtivo, null, null, null, DATA_BASE, null));
             agregadoService.registarMembro(new Membro(null, regBloqueado.getUtilizador(), agregado,
                     papelMembro, estadoAtivo, null, null, null, DATA_BASE, null));
 
-            regInativo.getUtilizador().desativar();
+            criancaInativa.desativar();
             regBloqueado.getUtilizador().bloquear(DATA_BASE);
 
             Utilizador externo = new Utilizador(999L, tipoAdulto, "Externo", "externo@exemplo.pt",
@@ -384,7 +384,7 @@ class AgregadoServiceTest {
             }
 
             // Contas inativa e bloqueada (mesmo tendo participação ativa) -> IllegalStateException em tudo
-            for (Utilizador contaIndisponivel : List.of(regInativo.getUtilizador(), regBloqueado.getUtilizador())) {
+            for (Utilizador contaIndisponivel : List.of(criancaInativa, regBloqueado.getUtilizador())) {
                 assertThrows(IllegalStateException.class,
                         () -> agregadoService.procurarPorId(50L, contaIndisponivel));
                 assertThrows(IllegalStateException.class,
@@ -685,8 +685,8 @@ class AgregadoServiceTest {
                                 null, null, null, DATA_BASE, null)));
             }
 
-            // 3) Desativar e bloquear conta canónica adulta -> canónico (e cópias) são rejeitados
-            gestor.desativar();
+            // 3) Bloquear conta canónica adulta -> canónico (e cópias) são rejeitados
+            gestor.bloquear(DATA_BASE);
             for (Utilizador refGestor : List.of(gestor, copiaGestorSemId, copiaGestorComId)) {
                 assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refGestor));
                 assertThrows(IllegalStateException.class, () -> agregadoService.listarMembrosAtivos(ag, refGestor));
@@ -698,16 +698,7 @@ class AgregadoServiceTest {
                 assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(refGestor, "Bloqueado"));
             }
 
-            gestor.ativar();
-            gestor.bloquear(DATA_BASE);
-            for (Utilizador refGestor : List.of(gestor, copiaGestorSemId, copiaGestorComId)) {
-                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refGestor));
-                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(80L, refGestor));
-                assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(refGestor, "Bloqueado"));
-            }
-
-            // Reativar gestor para testar ciclo de desativação/bloqueio da criança canónica
-            gestor.desbloquear();
+            // Ciclo de desativação e bloqueio da criança canónica
             criancaSemId.desativar();
             for (Utilizador refCrianca : List.of(criancaSemId, copiaCriancaSemId)) {
                 assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refCrianca));
@@ -1184,8 +1175,24 @@ class AgregadoServiceTest {
             assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosGeridosPor(copiaDesatualizada));
             assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregadoIndividual(copiaDesatualizada));
 
-            // Desativar conta canónica -> canónico e cópia são bloqueados
-            reg.getUtilizador().desativar();
+            // Desativar utilizador canónico não registado (Criança) -> canónico e cópia são bloqueados
+            Utilizador crianca = criarCrianca(null, "Sofia", "sofia.inativa@exemplo.pt");
+            Utilizador copiaCrianca = agregadoService.registarMembro(
+                    new Membro(null, crianca, ag, papelCrianca, estadoAtivo, null, null, null, DATA_BASE, null))
+                    .getUtilizador();
+            crianca.desativar();
+            for (Utilizador alvo : List.of(crianca, copiaCrianca)) {
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarMembrosAtivos(ag, alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.obterGestorAtivo(ag, alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(30L, alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosDoUtilizador(alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosGeridosPor(alvo));
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregadoIndividual(alvo));
+            }
+
+            // Bloquear conta canónica registada -> canónico e cópia são bloqueados
+            reg.getUtilizador().bloquear(DATA_BASE);
             for (Utilizador alvo : List.of(reg.getUtilizador(), copiaDesatualizada)) {
                 assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(alvo, "Nova"));
                 assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, alvo));
@@ -1196,14 +1203,6 @@ class AgregadoServiceTest {
                 assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosGeridosPor(alvo));
                 assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregadoIndividual(alvo));
             }
-
-            // Reativar e bloquear -> também rejeitado
-            reg.getUtilizador().ativar();
-            reg.getUtilizador().bloquear(DATA_BASE);
-            assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(30L, reg.getUtilizador()));
-            assertThrows(IllegalStateException.class, () -> agregadoService.obterGestorAtivo(ag, reg.getUtilizador()));
-            assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(30L, copiaDesatualizada));
-            assertThrows(IllegalStateException.class, () -> agregadoService.obterGestorAtivo(ag, copiaDesatualizada));
         }
 
         @Test
