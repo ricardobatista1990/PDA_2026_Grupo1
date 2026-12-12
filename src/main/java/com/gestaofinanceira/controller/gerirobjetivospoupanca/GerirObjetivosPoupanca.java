@@ -37,6 +37,11 @@ import javafx.scene.control.TextField;
  * </ul>
  * O controller nunca constroi identidades nem decide permissoes: o servico valida a sessao e
  * confirma o papel atual em cada operacao.
+ *
+ * <p><b>Dados de outra sessao:</b> ao trocar ou perder a sessao, ou quando o servico deixa de aceitar
+ * a sessao, o ecra apaga os objetivos, a selecao, os orcamentos e o formulario antes de carregar os
+ * dados da sessao nova. Uma recusa so de permissao (por exemplo, nao ser Gestor) com a sessao ainda
+ * valida mantem o ecra e apenas mostra o erro.
  */
 public class GerirObjetivosPoupanca {
 
@@ -84,6 +89,8 @@ public class GerirObjetivosPoupanca {
     private ObjetivosPoupancaService servico;
     private Sessao sessao;
     private ObjetivoPoupanca objetivoSelecionado;
+    /** Enquanto o ecra e limpo, os listeners nao recarregam dados (ainda com a sessao antiga). */
+    private boolean aLimpar;
 
     public GerirObjetivosPoupanca() {
     }
@@ -105,19 +112,32 @@ public class GerirObjetivosPoupanca {
     }
 
     public void setServico(ObjetivosPoupancaService servico) {
-        this.servico = Objects.requireNonNull(servico, "O servico de objetivos de poupanca e obrigatorio.");
+        ObjetivosPoupancaService novo = Objects.requireNonNull(servico, "O servico de objetivos de poupanca e obrigatorio.");
+        if (novo != this.servico) {
+            limparTudo();
+        }
+        this.servico = novo;
         sincronizarEstadoSePronto();
     }
 
-    /** Sessao devolvida por AuthService.iniciarSessao (PK1, PR #44). */
+    /**
+     * Sessao devolvida por AuthService.iniciarSessao (PK1, PR #44). Com {@code null} (logout) ou com
+     * outra sessao, o ecra e limpo primeiro; so depois sao carregados os dados da sessao nova.
+     */
     public void setSessao(Sessao sessao) {
+        if (sessao != this.sessao) {
+            limparTudo();
+        }
         this.sessao = sessao;
         sincronizarEstadoSePronto();
     }
 
     private void sincronizarEstadoSePronto() {
-        if (servico != null && sessao != null) {
-            carregarOrcamentosAcessiveis();
+        if (servico == null || sessao == null) {
+            limparTudo();
+            return;
+        }
+        if (carregarOrcamentosAcessiveis()) {
             carregarObjetivos();
         }
     }
@@ -164,7 +184,7 @@ public class GerirObjetivosPoupanca {
             }
         });
         cbOrcamento.valueProperty().addListener((obs, antigo, novo) -> {
-            if (servico != null && sessao != null) {
+            if (!aLimpar && servico != null && sessao != null) {
                 carregarObjetivos();
             }
         });
@@ -176,7 +196,7 @@ public class GerirObjetivosPoupanca {
         }
         tabelaObjetivos.getSelectionModel().selectedItemProperty().addListener((obs, antiga, nova) -> {
             objetivoSelecionado = nova;
-            if (nova != null) {
+            if (nova != null && !aLimpar) {
                 if (txtDescricao != null) {
                     txtDescricao.setText(nova.getDescricao());
                 }
@@ -196,7 +216,7 @@ public class GerirObjetivosPoupanca {
     private void configurarCheckBoxInativos() {
         if (chkMostrarInativos != null) {
             chkMostrarInativos.selectedProperty().addListener((obs, antigo, novo) -> {
-                if (servico != null && sessao != null) {
+                if (!aLimpar && servico != null && sessao != null) {
                     carregarObjetivos();
                 }
             });
@@ -222,7 +242,9 @@ public class GerirObjetivosPoupanca {
             limparFormulario();
             carregarObjetivos();
             mostrarInfo("Objetivo de poupanca criado com sucesso.");
-        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+        } catch (SecurityException e) {
+            tratarRecusa(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
         }
     }
@@ -244,7 +266,9 @@ public class GerirObjetivosPoupanca {
 
             carregarObjetivos();
             mostrarInfo("Objetivo de poupanca atualizado com sucesso.");
-        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+        } catch (SecurityException e) {
+            tratarRecusa(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
         }
     }
@@ -262,7 +286,9 @@ public class GerirObjetivosPoupanca {
 
             carregarObjetivos();
             mostrarInfo(estavaAtivo ? "Objetivo desativado." : "Objetivo ativado.");
-        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+        } catch (SecurityException e) {
+            tratarRecusa(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
         }
     }
@@ -272,7 +298,8 @@ public class GerirObjetivosPoupanca {
         limparFormulario();
     }
 
-    private void carregarOrcamentosAcessiveis() {
+    /** @return {@code true} se os orcamentos foram carregados; {@code false} se o servico recusou. */
+    private boolean carregarOrcamentosAcessiveis() {
         try {
             exigirServico();
             List<OrcamentoAnual> opcoes = servico.listarOrcamentosAcessiveis(sessao);
@@ -284,8 +311,11 @@ public class GerirObjetivosPoupanca {
                     cbOrcamento.setValue(null);
                 }
             }
+            return true;
         } catch (SecurityException | IllegalStateException e) {
+            limparTudo(); // sem orcamentos validos para esta sessao, nada do que estava pode ficar visivel
             mostrarErro(e.getMessage());
+            return false;
         }
     }
 
@@ -302,8 +332,94 @@ public class GerirObjetivosPoupanca {
 
             List<ObjetivoPoupanca> lista = servico.listarObjetivos(sessao, agregadoFiltroId, mostrarInativos);
             dadosObjetivos.setAll(lista);
-        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+        } catch (SecurityException e) {
+            tratarRecusa(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            limparObjetivos(); // os objetivos mostrados ja nao correspondem ao pedido
             mostrarErro(e.getMessage());
+        }
+    }
+
+    /**
+     * Recusa do servico. Se a sessao ja nao e aceite, apaga tudo o que pertence a ela; se e so
+     * falta de permissao (por exemplo, deixou de ser Gestor), mantem o ecra e mostra o erro.
+     */
+    private void tratarRecusa(SecurityException e) {
+        if (!sessaoAindaValida()) {
+            limparTudo();
+        } else {
+            retirarOrcamentosQueDeixaramDeSerAcessiveis();
+        }
+        mostrarErro(e.getMessage());
+    }
+
+    private boolean sessaoAindaValida() {
+        if (servico == null || sessao == null) {
+            return false;
+        }
+        try {
+            servico.validarSessao(sessao, "consultar objetivos de poupanca");
+            return true;
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Sessao valida, mas a participacao pode ter mudado: se o orcamento escolhido deixou de ser
+     * acessivel, apaga os objetivos mostrados e atualiza a lista de orcamentos, sem recarregar.
+     */
+    private void retirarOrcamentosQueDeixaramDeSerAcessiveis() {
+        List<OrcamentoAnual> acessiveis;
+        try {
+            acessiveis = servico.listarOrcamentosAcessiveis(sessao);
+        } catch (SecurityException | IllegalStateException e) {
+            limparTudo();
+            return;
+        }
+        OrcamentoAnual escolhido = cbOrcamento != null ? cbOrcamento.getValue() : null;
+        boolean perdeuOEscolhido = escolhido != null
+                && acessiveis.stream().noneMatch(o -> o.getId().equals(escolhido.getId()));
+        if (!perdeuOEscolhido) {
+            return;
+        }
+        aLimpar = true;
+        try {
+            limparObjetivos();
+            cbOrcamento.setValue(null);
+            cbOrcamento.setItems(FXCollections.observableArrayList(acessiveis));
+        } finally {
+            aLimpar = false;
+        }
+    }
+
+    /** Apaga tudo o que pertence a sessao: objetivos, selecao, formulario e orcamentos. */
+    private void limparTudo() {
+        aLimpar = true;
+        try {
+            limparObjetivos();
+            if (cbOrcamento != null) {
+                cbOrcamento.getSelectionModel().clearSelection();
+                cbOrcamento.setValue(null);
+                cbOrcamento.setItems(FXCollections.observableArrayList());
+            }
+            if (lblMensagem != null) {
+                lblMensagem.setText("");
+            }
+        } finally {
+            aLimpar = false;
+        }
+    }
+
+    /** Apaga a tabela de objetivos, a selecao e o formulario. */
+    private void limparObjetivos() {
+        boolean jaALimpar = aLimpar;
+        aLimpar = true;
+        try {
+            limparFormulario();
+            dadosObjetivos.clear();
+        } finally {
+            aLimpar = jaALimpar;
         }
     }
 
