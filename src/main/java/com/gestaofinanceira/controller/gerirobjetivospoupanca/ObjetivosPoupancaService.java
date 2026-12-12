@@ -7,15 +7,18 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
+import com.gestaofinanceira.controller.gerirobjetivospoupanca.FonteParticipacoes.Participacao;
 import com.gestaofinanceira.model.agregado.Agregado;
-import com.gestaofinanceira.model.agregado.PapelAgregado;
-import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
 
 /**
  * Servico em memoria para Objetivos de Poupanca (D22 / PK5).
@@ -29,11 +32,13 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
  *   <li><b>Isolamento:</b> o serviço guarda cópias próprias e devolve sempre cópias novas.
  *       Quem recebe um objetivo, orçamento ou agregado não consegue alterar o estado interno;
  *       todas as alterações passam pelos métodos deste serviço, identificadas pelo id.</li>
- *   <li><b>Autorização imutável:</b> as participações recebidas ({@link Membro}) são lidas uma única
- *       vez, na construção, e guardadas como {@link Participacao}: um record só com ids e booleanos.
- *       O serviço não guarda nenhuma referência aos objetos {@code Membro}, {@code Utilizador},
- *       {@code Agregado} ou {@code PapelAgregado} recebidos, por isso alterá-los depois (por exemplo
- *       com {@code setPapelAgregado}) não muda as permissões.</li>
+ *   <li><b>Identidade:</b> cada operação recebe a {@link Sessao} do login acordado (PK1, PR #44).
+ *       A sessão só é aceite se for a sessão ativa do {@link AuthService} nesse momento; o utilizador
+ *       vem dela, nunca de um {@code Utilizador} passado pelo ecrã.</li>
+ *   <li><b>Autorização atual:</b> o papel e a participação são confirmados na {@link FonteParticipacoes}
+ *       em <b>cada</b> operação, e não numa cópia tirada na construção. Se alguém deixar de ser Gestor,
+ *       sair do agregado ou o agregado for desativado, a operação seguinte já usa o estado novo.
+ *       A fonte só devolve valores imutáveis, por isso não há referências que possam ser alteradas.</li>
  * </ul>
  *
  * Sem JDBC/SQL nesta fase.
@@ -45,43 +50,64 @@ public class ObjetivosPoupancaService {
     private static final int CASAS_DECIMAIS = 2;
     private static final int DESCRICAO_MAX = 255;
 
+    private static final String SESSAO_INVALIDA = "Sessao invalida ou terminada: inicia sessao para ";
+
     /**
-     * Contrato para obter dados reais (ex.: repositorio/BD) sem permitir
+     * Contrato para obter os dados de arranque (ex.: repositorio/BD) sem permitir
      * associacoes arbitrarias a partir de chamadores externos.
      */
     public interface FonteDadosObjetivos {
-        List<Membro> listarMembros();
         List<OrcamentoAnual> listarOrcamentos();
         List<ObjetivoPoupanca> listarObjetivos();
     }
 
-    /**
-     * Fotografia imutável de uma participação ativa, tirada na construção.
-     * Só tem valores: não pode ser alterada através de referências externas.
-     */
-    private record Participacao(Long utilizadorId, Long agregadoId, boolean agregadoAtivo, boolean gestor) { }
-
-    /** Participações ativas no momento da construção; nunca são devolvidas. */
-    private final List<Participacao> participacoes;
+    /** Devolve a sessão ativa do login; na aplicação é sempre {@code AuthService::obterSessaoAtiva}. */
+    private final Supplier<Optional<Sessao>> sessaoAtiva;
+    /** Fonte de confiança das participações, consultada em cada operação. */
+    private final FonteParticipacoes fonteParticipacoes;
     /** Cópias próprias: alterar o original fora do serviço não afeta o estado interno. */
     private final List<OrcamentoAnual> orcamentos = new ArrayList<>();
     private final List<ObjetivoPoupanca> objetivos = new ArrayList<>();
     private final AtomicLong proximoIdObjetivo;
 
-    public ObjetivosPoupancaService(List<Membro> membros, List<OrcamentoAnual> orcamentos) {
-        this(membros, orcamentos, List.of());
-    }
-
+    /**
+     * @param autenticacao       o {@code AuthService} do login (PK1), a mesma instância do ecrã de login
+     * @param fonteParticipacoes participações atuais; nesta fase sem SQL, {@link ParticipacoesEmMemoria}
+     */
     public ObjetivosPoupancaService(
-            List<Membro> membros,
+            AuthService autenticacao,
+            FonteParticipacoes fonteParticipacoes,
             List<OrcamentoAnual> orcamentos,
             List<ObjetivoPoupanca> objetivos
     ) {
-        Objects.requireNonNull(membros, "A lista de membros e obrigatoria.");
+        this(Objects.requireNonNull(autenticacao, "O servico de autenticacao e obrigatorio.")::obterSessaoAtiva,
+                fonteParticipacoes, orcamentos, objetivos);
+    }
+
+    public ObjetivosPoupancaService(
+            AuthService autenticacao,
+            FonteParticipacoes fonteParticipacoes,
+            FonteDadosObjetivos fonteDados
+    ) {
+        this(autenticacao, fonteParticipacoes,
+                Objects.requireNonNull(fonteDados, "A fonte de dados e obrigatoria.").listarOrcamentos(),
+                fonteDados.listarObjetivos());
+    }
+
+    /**
+     * Só para testes do pacote: permite indicar a fonte da sessão ativa. Fica visível apenas dentro do
+     * pacote, por isso o ecrã e os outros serviços só conseguem usar os construtores com o {@code AuthService}.
+     */
+    ObjetivosPoupancaService(
+            Supplier<Optional<Sessao>> sessaoAtiva,
+            FonteParticipacoes fonteParticipacoes,
+            List<OrcamentoAnual> orcamentos,
+            List<ObjetivoPoupanca> objetivos
+    ) {
+        this.sessaoAtiva = Objects.requireNonNull(sessaoAtiva, "A fonte da sessao ativa e obrigatoria.");
+        this.fonteParticipacoes = Objects.requireNonNull(fonteParticipacoes, "A fonte de participacoes e obrigatoria.");
         Objects.requireNonNull(orcamentos, "A lista de orcamentos e obrigatoria.");
         Objects.requireNonNull(objetivos, "A lista de objetivos e obrigatoria.");
-
-        this.participacoes = fotografarParticipacoes(membros);
 
         Set<Long> idsOrcamentos = new HashSet<>();
         for (OrcamentoAnual o : orcamentos) {
@@ -112,25 +138,17 @@ public class ObjetivosPoupancaService {
         }
     }
 
-    public ObjetivosPoupancaService(FonteDadosObjetivos fonteDados) {
-        this(
-                Objects.requireNonNull(fonteDados, "A fonte de dados e obrigatoria.").listarMembros(),
-                fonteDados.listarOrcamentos(),
-                fonteDados.listarObjetivos()
-        );
-    }
-
     // ------------------------------------------------------------------ leitura (cópias)
 
-    public synchronized List<OrcamentoAnual> listarOrcamentosAcessiveis(Utilizador utilizadorAtual) {
-        validarSessaoUtilizador(utilizadorAtual, "consultar orcamentos anuais");
+    public synchronized List<OrcamentoAnual> listarOrcamentosAcessiveis(Sessao sessao) {
+        List<Participacao> atuais = participacoesAtuais(sessao, "consultar orcamentos anuais");
 
         List<OrcamentoAnual> resultado = new ArrayList<>();
         for (OrcamentoAnual orcamento : orcamentos) {
             if (orcamento.isAtivo()
                     && orcamento.isEditavel()
                     && orcamento.getAgregado().isAtivo()
-                    && temParticipacaoAtiva(utilizadorAtual, orcamento.getAgregado())) {
+                    && participacaoNoAgregado(atuais, orcamento.getAgregado().getId()) != null) {
                 resultado.add(copiarOrcamento(orcamento));
             }
         }
@@ -138,13 +156,14 @@ public class ObjetivosPoupancaService {
     }
 
     public synchronized List<ObjetivoPoupanca> listarObjetivos(
-            Utilizador utilizadorAtual,
+            Sessao sessao,
             Long agregadoFiltroId,
             boolean incluirInativos
     ) {
-        validarSessaoUtilizador(utilizadorAtual, "consultar objetivos de poupanca");
-        if (agregadoFiltroId != null) {
-            validarParticipacaoPorId(utilizadorAtual, agregadoFiltroId, "consultar objetivos de poupanca");
+        List<Participacao> atuais = participacoesAtuais(sessao, "consultar objetivos de poupanca");
+        if (agregadoFiltroId != null && participacaoNoAgregado(atuais, agregadoFiltroId) == null) {
+            throw new SecurityException("Acesso negado: o utilizador nao tem participacao ativa no agregado "
+                    + agregadoFiltroId + " ao consultar objetivos de poupanca.");
         }
 
         List<ObjetivoPoupanca> resultado = new ArrayList<>();
@@ -154,7 +173,7 @@ public class ObjetivosPoupancaService {
                 continue;
             }
             Agregado agregado = orcamento.getAgregado();
-            if (!agregado.isAtivo() || !temParticipacaoAtiva(utilizadorAtual, agregado)) {
+            if (!agregado.isAtivo() || participacaoNoAgregado(atuais, agregado.getId()) == null) {
                 continue;
             }
             if (agregadoFiltroId != null && !agregadoFiltroId.equals(agregado.getId())) {
@@ -175,15 +194,15 @@ public class ObjetivosPoupancaService {
      * Devolve uma cópia; o estado interno só muda aqui, depois de tudo validado.
      */
     public synchronized ObjetivoPoupanca criar(
-            Utilizador utilizadorAtual,
+            Sessao sessao,
             OrcamentoAnual orcamento,
             String descricao,
             BigDecimal valorAlvo,
             LocalDate prazo
     ) {
-        validarSessaoUtilizador(utilizadorAtual, "criar objetivos de poupanca");
+        List<Participacao> atuais = participacoesAtuais(sessao, "criar objetivos de poupanca");
         OrcamentoAnual orcamentoInterno = exigirOrcamentoValido(orcamento);
-        exigirGestor(utilizadorAtual, orcamentoInterno.getAgregado(), "criar objetivos de poupanca");
+        exigirGestor(atuais, orcamentoInterno.getAgregado(), "criar objetivos de poupanca");
 
         String descricaoLimpa = validarDescricao(descricao);
         BigDecimal valorValidado = validarValorAlvo(valorAlvo);
@@ -207,23 +226,23 @@ public class ObjetivosPoupancaService {
      * o armazenado, por isso uma edição rejeitada não deixa nada parcialmente alterado.
      */
     public synchronized void editar(
-            Utilizador utilizadorAtual,
+            Sessao sessao,
             ObjetivoPoupanca objetivo,
             OrcamentoAnual novoOrcamento,
             String novaDescricao,
             BigDecimal novoValorAlvo,
             LocalDate novoPrazo
     ) {
-        validarSessaoUtilizador(utilizadorAtual, "editar objetivos de poupanca");
+        List<Participacao> atuais = participacoesAtuais(sessao, "editar objetivos de poupanca");
         int indice = indiceObjetivo(objetivo);
         ObjetivoPoupanca atual = objetivos.get(indice);
 
         OrcamentoAnual orcamentoAtual = exigirOrcamentoExistente(atual.getOrcamentoAnual());
-        exigirGestor(utilizadorAtual, orcamentoAtual.getAgregado(), "editar objetivos de poupanca");
+        exigirGestor(atuais, orcamentoAtual.getAgregado(), "editar objetivos de poupanca");
 
         OrcamentoAnual orcamentoDestino = exigirOrcamentoValido(novoOrcamento);
         if (!mesmoAgregado(orcamentoDestino.getAgregado(), orcamentoAtual.getAgregado())) {
-            exigirGestor(utilizadorAtual, orcamentoDestino.getAgregado(), "mover objetivos para outro agregado");
+            exigirGestor(atuais, orcamentoDestino.getAgregado(), "mover objetivos para outro agregado");
         }
 
         String descricaoLimpa = validarDescricao(novaDescricao);
@@ -242,13 +261,13 @@ public class ObjetivosPoupancaService {
     }
 
     /** Ativa/desativa um objetivo (UC38). Só o Gestor. */
-    public synchronized void alternarAtivo(Utilizador utilizadorAtual, ObjetivoPoupanca objetivo) {
-        validarSessaoUtilizador(utilizadorAtual, "alterar o estado de objetivos de poupanca");
+    public synchronized void alternarAtivo(Sessao sessao, ObjetivoPoupanca objetivo) {
+        List<Participacao> atuais = participacoesAtuais(sessao, "alterar o estado de objetivos de poupanca");
         int indice = indiceObjetivo(objetivo);
         ObjetivoPoupanca atual = objetivos.get(indice);
 
         OrcamentoAnual orcamento = exigirOrcamentoExistente(atual.getOrcamentoAnual());
-        exigirGestor(utilizadorAtual, orcamento.getAgregado(), "alterar o estado de objetivos de poupanca");
+        exigirGestor(atuais, orcamento.getAgregado(), "alterar o estado de objetivos de poupanca");
 
         ObjetivoPoupanca candidato = new ObjetivoPoupanca(
                 atual.getId(),
@@ -261,93 +280,70 @@ public class ObjetivosPoupancaService {
         objetivos.set(indice, candidato);
     }
 
-    public void validarSessaoUtilizador(Utilizador utilizadorAtual, String acao) {
+    /**
+     * Valida que a sessão é a sessão ativa do login e que a conta dela está ativa, não bloqueada e
+     * gravada (com id). Devolve o utilizador da sessão ativa.
+     */
+    public Utilizador validarSessao(Sessao sessao, String acao) {
         Objects.requireNonNull(acao, "A acao e obrigatoria.");
-        if (utilizadorAtual == null) {
-            throw new SecurityException("Sessao invalida: e necessario um utilizador autenticado para " + acao + ".");
+        Sessao ativa = sessaoAtiva.get().orElse(null);
+        if (sessao == null || ativa == null || ativa != sessao || !ativa.isAtiva()) {
+            throw new SecurityException(SESSAO_INVALIDA + acao + ".");
         }
-        if (!utilizadorAtual.isAtivo()) {
+        Utilizador utilizador = ativa.getUtilizador();
+        if (utilizador == null || utilizador.getId() == null) {
+            throw new SecurityException(SESSAO_INVALIDA + acao + ".");
+        }
+        if (!utilizador.isAtivo()) {
             throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
         }
-        if (utilizadorAtual.isBloqueado()) {
+        if (utilizador.isBloqueado()) {
             throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
         }
-        if (utilizadorAtual.getId() == null) {
-            throw new SecurityException("Sessao invalida: o utilizador nao tem identificador para " + acao + ".");
-        }
+        return utilizador;
     }
 
     // ------------------------------------------------------------------ autorização
 
-    /** Gestor ativo do agregado (papel pelo nome do catálogo, sem IDs fixos). */
-    private void exigirGestor(Utilizador utilizadorAtual, Agregado agregado, String acao) {
-        validarSessaoUtilizador(utilizadorAtual, acao);
+    /**
+     * Valida a sessão e lê na fonte de confiança as participações ativas atuais do utilizador.
+     * É chamado uma vez no início de cada operação; nada fica guardado entre operações.
+     */
+    private List<Participacao> participacoesAtuais(Sessao sessao, String acao) {
+        Long utilizadorId = validarSessao(sessao, acao).getId();
+        List<Participacao> lidas = fonteParticipacoes.participacoesAtivasDe(utilizadorId);
+        if (lidas == null) {
+            throw new IllegalStateException("A fonte de participacoes nao devolveu dados.");
+        }
+        List<Participacao> doUtilizador = new ArrayList<>();
+        for (Participacao p : lidas) {
+            if (p != null && utilizadorId.equals(p.utilizadorId())) { // defesa: so as do proprio utilizador
+                doUtilizador.add(p);
+            }
+        }
+        return List.copyOf(doUtilizador);
+    }
+
+    /** Participação ativa num agregado ativo, ou {@code null}. */
+    private static Participacao participacaoNoAgregado(List<Participacao> atuais, Long agregadoId) {
+        for (Participacao p : atuais) {
+            if (p.agregadoAtivo() && p.agregadoId().equals(agregadoId)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    /** Gestor atual do agregado, segundo a fonte de confiança lida nesta operação. */
+    private static void exigirGestor(List<Participacao> atuais, Agregado agregado, String acao) {
         Objects.requireNonNull(agregado, "O agregado e obrigatorio.");
         if (!agregado.isAtivo()) {
             throw new IllegalStateException("O agregado selecionado esta desativado.");
         }
-        for (Participacao p : participacoes) {
-            if (p.gestor()
-                    && p.utilizadorId().equals(utilizadorAtual.getId())
-                    && p.agregadoId().equals(agregado.getId())) {
-                return;
-            }
+        Participacao p = participacaoNoAgregado(atuais, agregado.getId());
+        if (p == null || !p.gestor()) {
+            throw new SecurityException("Acesso negado: apenas o Gestor do agregado pode " + acao + ".");
         }
-        throw new SecurityException("Acesso negado: apenas o Gestor do agregado pode " + acao + ".");
-    }
-
-    private void validarParticipacaoPorId(Utilizador utilizadorAtual, Long agregadoId, String acao) {
-        validarSessaoUtilizador(utilizadorAtual, acao);
-        Objects.requireNonNull(agregadoId, "O identificador do agregado e obrigatorio.");
-        for (Participacao p : participacoes) {
-            if (p.agregadoAtivo()
-                    && p.utilizadorId().equals(utilizadorAtual.getId())
-                    && p.agregadoId().equals(agregadoId)) {
-                return;
-            }
-        }
-        throw new SecurityException(
-                "Acesso negado: o utilizador nao tem participacao ativa no agregado " + agregadoId + " ao " + acao + "."
-        );
-    }
-
-    private boolean temParticipacaoAtiva(Utilizador utilizador, Agregado agregado) {
-        for (Participacao p : participacoes) {
-            if (p.utilizadorId().equals(utilizador.getId()) && p.agregadoId().equals(agregado.getId())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Lê cada {@link Membro} uma única vez e guarda só os valores de que a autorização precisa.
-     * Participações inativas (estado diferente de "Ativa" ou com data de saída) ficam de fora.
-     */
-    private static List<Participacao> fotografarParticipacoes(List<Membro> membros) {
-        List<Participacao> resultado = new ArrayList<>();
-        for (Membro membro : membros) {
-            Objects.requireNonNull(membro, "Membro nulo na lista.");
-            if (!membro.isAtivo()) {
-                continue;
-            }
-            Utilizador utilizador = membro.getUtilizador();
-            Agregado agregado = membro.getAgregado();
-            if (utilizador == null || utilizador.getId() == null || agregado == null || agregado.getId() == null) {
-                throw new IllegalArgumentException(
-                        "As participacoes ativas tem de ter utilizador e agregado com identificador.");
-            }
-            resultado.add(new Participacao(
-                    utilizador.getId(),
-                    agregado.getId(),
-                    agregado.isAtivo(),
-                    isPapelGestor(membro.getPapelAgregado())));
-        }
-        return List.copyOf(resultado);
-    }
-
-    private static boolean isPapelGestor(PapelAgregado papel) {
-        return papel != null && PapelAgregado.GESTOR.equalsIgnoreCase(papel.getDesignacao());
     }
 
     // ------------------------------------------------------------------ resolução interna

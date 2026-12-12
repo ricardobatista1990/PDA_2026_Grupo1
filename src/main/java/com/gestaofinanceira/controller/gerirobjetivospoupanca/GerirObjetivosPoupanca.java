@@ -7,7 +7,7 @@ import java.util.Objects;
 
 import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
-import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.Sessao;
 
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -27,6 +27,16 @@ import javafx.scene.control.TextField;
 
 /**
  * Controller JavaFX para Gerir Objetivos de Poupanca (D22 / PK5).
+ *
+ * <p>Ao abrir o ecra, injetar:
+ * <ul>
+ *   <li>a sessao do login via setSessao(Sessao): a que AuthService.iniciarSessao devolveu (PK1, PR #44);</li>
+ *   <li>o servico partilhado via setServico(ObjetivosPoupancaService), criado uma vez no arranque com
+ *       new ObjetivosPoupancaService(authService, participacoes, orcamentos, objetivos), em que
+ *       participacoes e a mesma ParticipacoesEmMemoria usada pela gestao de membros.</li>
+ * </ul>
+ * O controller nunca constroi identidades nem decide permissoes: o servico valida a sessao e
+ * confirma o papel atual em cada operacao.
  */
 public class GerirObjetivosPoupanca {
 
@@ -72,7 +82,7 @@ public class GerirObjetivosPoupanca {
     private final ObservableList<ObjetivoPoupanca> dadosObjetivos = FXCollections.observableArrayList();
 
     private ObjetivosPoupancaService servico;
-    private Utilizador utilizadorAtual;
+    private Sessao sessao;
     private ObjetivoPoupanca objetivoSelecionado;
 
     public GerirObjetivosPoupanca() {
@@ -99,13 +109,14 @@ public class GerirObjetivosPoupanca {
         sincronizarEstadoSePronto();
     }
 
-    public void setUtilizadorAtual(Utilizador utilizadorAtual) {
-        this.utilizadorAtual = utilizadorAtual;
+    /** Sessao devolvida por AuthService.iniciarSessao (PK1, PR #44). */
+    public void setSessao(Sessao sessao) {
+        this.sessao = sessao;
         sincronizarEstadoSePronto();
     }
 
     private void sincronizarEstadoSePronto() {
-        if (servico != null && utilizadorAtual != null) {
+        if (servico != null && sessao != null) {
             carregarOrcamentosAcessiveis();
             carregarObjetivos();
         }
@@ -153,7 +164,7 @@ public class GerirObjetivosPoupanca {
             }
         });
         cbOrcamento.valueProperty().addListener((obs, antigo, novo) -> {
-            if (servico != null && utilizadorAtual != null) {
+            if (servico != null && sessao != null) {
                 carregarObjetivos();
             }
         });
@@ -185,7 +196,7 @@ public class GerirObjetivosPoupanca {
     private void configurarCheckBoxInativos() {
         if (chkMostrarInativos != null) {
             chkMostrarInativos.selectedProperty().addListener((obs, antigo, novo) -> {
-                if (servico != null && utilizadorAtual != null) {
+                if (servico != null && sessao != null) {
                     carregarObjetivos();
                 }
             });
@@ -206,7 +217,7 @@ public class GerirObjetivosPoupanca {
             BigDecimal valorAlvo = converterValorAlvo(txtValorAlvo != null ? txtValorAlvo.getText() : null);
             LocalDate prazo = dpPrazo != null ? dpPrazo.getValue() : null;
 
-            servico.criar(utilizadorAtual, orcamento, descricao, valorAlvo, prazo);
+            servico.criar(sessao, orcamento, descricao, valorAlvo, prazo);
 
             limparFormulario();
             carregarObjetivos();
@@ -229,7 +240,7 @@ public class GerirObjetivosPoupanca {
             BigDecimal valorAlvo = converterValorAlvo(txtValorAlvo != null ? txtValorAlvo.getText() : null);
             LocalDate prazo = dpPrazo != null ? dpPrazo.getValue() : null;
 
-            servico.editar(utilizadorAtual, objetivoSelecionado, orcamento, descricao, valorAlvo, prazo);
+            servico.editar(sessao, objetivoSelecionado, orcamento, descricao, valorAlvo, prazo);
 
             carregarObjetivos();
             mostrarInfo("Objetivo de poupanca atualizado com sucesso.");
@@ -247,7 +258,7 @@ public class GerirObjetivosPoupanca {
             }
 
             boolean estavaAtivo = objetivoSelecionado.isAtivo();
-            servico.alternarAtivo(utilizadorAtual, objetivoSelecionado);
+            servico.alternarAtivo(sessao, objetivoSelecionado);
 
             carregarObjetivos();
             mostrarInfo(estavaAtivo ? "Objetivo desativado." : "Objetivo ativado.");
@@ -264,7 +275,7 @@ public class GerirObjetivosPoupanca {
     private void carregarOrcamentosAcessiveis() {
         try {
             exigirServico();
-            List<OrcamentoAnual> opcoes = servico.listarOrcamentosAcessiveis(utilizadorAtual);
+            List<OrcamentoAnual> opcoes = servico.listarOrcamentosAcessiveis(sessao);
             if (cbOrcamento != null) {
                 cbOrcamento.setItems(FXCollections.observableArrayList(opcoes));
                 if (!opcoes.isEmpty() && (cbOrcamento.getValue() == null || !opcoes.contains(cbOrcamento.getValue()))) {
@@ -281,7 +292,7 @@ public class GerirObjetivosPoupanca {
     private void carregarObjetivos() {
         try {
             exigirServico();
-            servico.validarSessaoUtilizador(utilizadorAtual, "consultar objetivos de poupanca");
+            servico.validarSessao(sessao, "consultar objetivos de poupanca");
 
             OrcamentoAnual orcamentoSelecionado = cbOrcamento != null ? cbOrcamento.getValue() : null;
             Long agregadoFiltroId = (orcamentoSelecionado != null && orcamentoSelecionado.getAgregado() != null)
@@ -289,7 +300,7 @@ public class GerirObjetivosPoupanca {
                     : null;
             boolean mostrarInativos = chkMostrarInativos != null && chkMostrarInativos.isSelected();
 
-            List<ObjetivoPoupanca> lista = servico.listarObjetivos(utilizadorAtual, agregadoFiltroId, mostrarInativos);
+            List<ObjetivoPoupanca> lista = servico.listarObjetivos(sessao, agregadoFiltroId, mostrarInativos);
             dadosObjetivos.setAll(lista);
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             mostrarErro(e.getMessage());
