@@ -7,7 +7,7 @@ import java.util.Objects;
 
 import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.AlertaLinha;
 import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.MembroOpcao;
-import com.gestaofinanceira.seguranca.Sessao;
+import com.gestaofinanceira.service.Sessao;
 
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -91,7 +91,10 @@ public class ConsultarAlertas {
         sincronizarEstadoSePronto();
     }
 
-    /** Sessão obtida no login. O controller nunca constrói identidades. */
+    /**
+     * Sessão obtida no login: a que {@code AuthService.iniciarSessao} devolveu (PK1, PR #44).
+     * O controller nunca constrói identidades; o serviço confirma que é a sessão ativa.
+     */
     public void setSessao(Sessao sessao) {
         this.sessaoAtual = sessao;
         sincronizarEstadoSePronto();
