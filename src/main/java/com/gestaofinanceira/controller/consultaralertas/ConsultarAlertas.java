@@ -28,6 +28,10 @@ import javafx.scene.control.TextField;
  *
  * <p>Apresentação apenas: não decide permissões. A identidade é a {@link Sessao} recebida do login e
  * todas as validações de participação são feitas no {@link ConsultaAlertasService}.
+ *
+ * <p><b>Dados de outra sessão:</b> ao perder ou trocar de sessão, ou quando o serviço recusa a sessão,
+ * o ecrã apaga tudo o que mostrava (participações, tabela, seleção, detalhe, limiares e resumo) antes
+ * de carregar os dados da sessão nova. Nunca ficam visíveis dados de uma sessão que já não é a atual.
  */
 public class ConsultarAlertas {
 
@@ -87,22 +91,35 @@ public class ConsultarAlertas {
     }
 
     public void setServico(ConsultaAlertasService servico) {
-        this.servico = Objects.requireNonNull(servico, "O servico de consulta de alertas e obrigatorio.");
+        ConsultaAlertasService novo = Objects.requireNonNull(servico, "O servico de consulta de alertas e obrigatorio.");
+        if (novo != this.servico) {
+            limparTudo();
+        }
+        this.servico = novo;
         sincronizarEstadoSePronto();
     }
 
     /**
      * Sessão obtida no login: a que {@code AuthService.iniciarSessao} devolveu (PK1, PR #44).
      * O controller nunca constrói identidades; o serviço confirma que é a sessão ativa.
+     *
+     * <p>Com {@code null} (logout) ou com uma sessão diferente, o ecrã é limpo primeiro; só depois
+     * são carregados os dados da sessão nova.
      */
     public void setSessao(Sessao sessao) {
+        if (sessao != this.sessaoAtual) {
+            limparTudo();
+        }
         this.sessaoAtual = sessao;
         sincronizarEstadoSePronto();
     }
 
     private void sincronizarEstadoSePronto() {
-        if (servico != null && sessaoAtual != null && cbMembro != null) {
-            carregarMembrosDoUtilizador();
+        if (servico == null || sessaoAtual == null) {
+            limparTudo();
+            return;
+        }
+        if (cbMembro != null && carregarMembrosDoUtilizador()) {
             consultarAlertas();
         }
     }
@@ -186,7 +203,8 @@ public class ConsultarAlertas {
         consultarAlertas();
     }
 
-    private void carregarMembrosDoUtilizador() {
+    /** @return {@code true} se as participações foram carregadas; {@code false} se a sessão foi recusada. */
+    private boolean carregarMembrosDoUtilizador() {
         try {
             exigirServico();
             List<MembroOpcao> opcoes = servico.listarParticipacoesDoUtilizador(sessaoAtual);
@@ -198,8 +216,11 @@ public class ConsultarAlertas {
                     cbMembro.setValue(null);
                 }
             }
+            return true;
         } catch (SecurityException | IllegalStateException e) {
+            limparTudo(); // sessao recusada: nada do que estava no ecra pode ficar visivel
             mostrarErro(e.getMessage());
+            return false;
         }
     }
 
@@ -207,12 +228,8 @@ public class ConsultarAlertas {
         try {
             exigirServico();
             MembroOpcao membro = cbMembro != null ? cbMembro.getValue() : null;
-            if (membro == null) {
-                dadosAlertas.clear();
-                if (txtDetalheAlerta != null) {
-                    txtDetalheAlerta.clear();
-                }
-                atualizarLabels(null, 0, 0);
+            if (membro == null || sessaoAtual == null) {
+                limparAlertas();
                 return;
             }
 
@@ -221,12 +238,14 @@ public class ConsultarAlertas {
                 String textoAno = txtAno != null ? txtAno.getText().trim() : String.valueOf(LocalDate.now().getYear());
                 ano = Integer.parseInt(textoAno);
             } catch (NumberFormatException e) {
+                limparAlertas(); // os dados mostrados ja nao correspondem ao pedido
                 mostrarErro("Indica um ano valido entre 2000 e 2100.");
                 return;
             }
 
             String filtro = cbFiltroEstado != null ? cbFiltroEstado.getValue() : "Todos";
             List<AlertaLinha> linhas = servico.consultarAlertas(sessaoAtual, membro, ano, filtro);
+            ConsultaAlertasService.Limiares limiares = servico.obterLimiares(sessaoAtual, membro);
 
             int qtdAvisos = 0;
             int qtdExcessos = 0;
@@ -238,14 +257,38 @@ public class ConsultarAlertas {
                 }
             }
 
+            limparAlertas(); // selecao e detalhe da consulta anterior saem antes de mostrar a nova
             dadosAlertas.setAll(linhas);
-            if (txtDetalheAlerta != null && linhas.isEmpty()) {
-                txtDetalheAlerta.clear();
-            }
-            atualizarLabels(servico.obterLimiares(sessaoAtual, membro), qtdAvisos, qtdExcessos);
-        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            atualizarLabels(limiares, qtdAvisos, qtdExcessos);
+        } catch (SecurityException e) {
+            limparTudo(); // sessao ou participacao recusada: nada do que estava no ecra pode ficar visivel
+            mostrarErro(e.getMessage());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            limparAlertas();
             mostrarErro(e.getMessage());
         }
+    }
+
+    /** Apaga tudo o que pertence à sessão: participações e alertas. */
+    private void limparTudo() {
+        if (cbMembro != null) {
+            cbMembro.getSelectionModel().clearSelection();
+            cbMembro.setValue(null);
+            cbMembro.setItems(FXCollections.observableArrayList());
+        }
+        limparAlertas();
+    }
+
+    /** Apaga a tabela, a seleção, o detalhe, os limiares e o resumo. */
+    private void limparAlertas() {
+        if (tabelaAlertas != null) {
+            tabelaAlertas.getSelectionModel().clearSelection();
+        }
+        dadosAlertas.clear();
+        if (txtDetalheAlerta != null) {
+            txtDetalheAlerta.clear();
+        }
+        atualizarLabels(null, 0, 0);
     }
 
     private void exigirServico() {
@@ -260,7 +303,8 @@ public class ConsultarAlertas {
                     : "Limiares: Aviso " + limiares.aviso() + "% | Excesso " + limiares.excesso() + "%");
         }
         if (lblResumo != null) {
-            lblResumo.setText("Avisos: " + qtdAvisos + " | Excessos: " + qtdExcessos);
+            lblResumo.setText(limiares == null ? "Avisos: - | Excessos: -"
+                    : "Avisos: " + qtdAvisos + " | Excessos: " + qtdExcessos);
         }
     }
 
