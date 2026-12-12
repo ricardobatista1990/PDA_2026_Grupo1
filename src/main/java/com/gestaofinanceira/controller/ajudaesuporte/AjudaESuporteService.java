@@ -13,18 +13,21 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
-import com.gestaofinanceira.seguranca.ContaAutenticada;
-import com.gestaofinanceira.seguranca.RegistoSessoes;
-import com.gestaofinanceira.seguranca.Sessao;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
 
 /**
  * Servico partilhado para Ajuda e Suporte (D26 / PK9 · UC68-70).
  *
  * <p><b>Identidade:</b> nenhum método aceita dados de utilizador fornecidos pelo chamador.
- * Quem chama passa apenas uma {@link Sessao}, que o servico resolve no {@link RegistoSessoes}
- * de confiança. As permissões são lidas da conta registada em cada operação, por isso
- * desativar uma conta revoga o acesso de imediato.
+ * Quem chama passa apenas a {@link Sessao} do login acordado (PK1, PR #44). Em cada operação, a
+ * sessão só é aceite se for a sessão ativa do {@link AuthService} nesse momento; o nome, o e-mail,
+ * o estado e o tipo da conta são lidos dela nessa altura. Terminar a sessão, desativar ou bloquear
+ * a conta revoga o acesso de imediato (o {@code AuthService} termina a sessão nesses casos).
  *
  * <p><b>Configuração:</b> o catálogo de categorias e o canal de envio são definidos na construção
  * (carregamento de arranque, não operação de utilizador). Alterar o catálogo depois exige um
@@ -296,7 +299,18 @@ public class AjudaESuporteService {
         }
     }
 
-    private final RegistoSessoes sessoes;
+    /**
+     * Vista imutável da conta da sessão ativa, criada em cada operação. Os métodos internos só usam
+     * esta vista, nunca o {@code Utilizador} da sessão.
+     */
+    private record ContaDaSessao(String nome, String email, boolean ativa, boolean bloqueada, boolean administrador) {
+        boolean podeAdministrar() {
+            return ativa && !bloqueada && administrador;
+        }
+    }
+
+    /** Devolve a sessão ativa do login; na aplicação é sempre {@code AuthService::obterSessaoAtiva}. */
+    private final Supplier<Optional<Sessao>> sessaoAtiva;
     private final CanalEntregaSuporte canalEntregaSuporte;
     private final Map<Long, CategoriaAjuda> categorias = new LinkedHashMap<>();
     private final Map<Long, FaqRegistro> faqs = new LinkedHashMap<>();
@@ -305,16 +319,29 @@ public class AjudaESuporteService {
     private final AtomicLong proximoProtocoloSuporte = new AtomicLong(100);
 
     /**
-     * @param sessoes             registo de confiança onde as sessões são resolvidas (obrigatório)
+     * @param autenticacao        o {@code AuthService} do login (PK1), a mesma instância do ecrã de login
      * @param canalEntregaSuporte canal de envio para o suporte, ou {@code null} se não configurado
      * @param categoriasIniciais  catálogo carregado no arranque (pode ser {@code null} para vazio)
      */
     public AjudaESuporteService(
-            RegistoSessoes sessoes,
+            AuthService autenticacao,
             CanalEntregaSuporte canalEntregaSuporte,
             List<CategoriaAjuda> categoriasIniciais
     ) {
-        this.sessoes = Objects.requireNonNull(sessoes, "O registo de sessoes e obrigatorio.");
+        this(Objects.requireNonNull(autenticacao, "O servico de autenticacao e obrigatorio.")::obterSessaoAtiva,
+                canalEntregaSuporte, categoriasIniciais);
+    }
+
+    /**
+     * Só para testes do pacote: permite indicar a fonte da sessão ativa. Fica visível apenas dentro do
+     * pacote, por isso o ecrã e os outros serviços só conseguem usar o construtor com o {@code AuthService}.
+     */
+    AjudaESuporteService(
+            Supplier<Optional<Sessao>> sessaoAtiva,
+            CanalEntregaSuporte canalEntregaSuporte,
+            List<CategoriaAjuda> categoriasIniciais
+    ) {
+        this.sessaoAtiva = Objects.requireNonNull(sessaoAtiva, "A fonte da sessao ativa e obrigatoria.");
         this.canalEntregaSuporte = canalEntregaSuporte;
         validarECarregarCategorias(categoriasIniciais);
     }
@@ -495,7 +522,7 @@ public class AjudaESuporteService {
             String assunto,
             String mensagem
     ) {
-        Optional<ContaAutenticada> conta = resolverSessaoOpcional(sessao);
+        Optional<ContaDaSessao> conta = resolverSessaoOpcional(sessao);
         String assuntoLimpo = validarAssunto(assunto);
         String mensagemLimpa = validarTextoObrigatorioBytes(mensagem, "A mensagem de suporte e obrigatoria.", "A mensagem");
 
@@ -504,7 +531,7 @@ public class AjudaESuporteService {
                 .orElse("Visitante (antes do login)");
         String emailBase = (contactoEmail != null && !contactoEmail.isBlank())
                 ? contactoEmail
-                : conta.map(ContaAutenticada::email).orElse(null);
+                : conta.map(ContaDaSessao::email).orElse(null);
         String emailFinal = validarEmailContacto(emailBase);
 
         PedidoSuporte pedido = processarEntregaSuporte(
@@ -526,22 +553,41 @@ public class AjudaESuporteService {
         return List.copyOf(pedidosSuporte);
     }
 
-    /** true se a sessão pertence a uma conta registada, ativa, não bloqueada e de tipo Administrador. */
+    /** true se a sessão é a sessão ativa do login e a conta está ativa, não bloqueada e é Administrador. */
     public synchronized boolean isAdministradorAtivo(Sessao sessao) {
-        return sessoes.resolver(sessao).map(ContaAutenticada::podeAdministrar).orElse(false);
+        return resolver(sessao).map(ContaDaSessao::podeAdministrar).orElse(false);
     }
 
     // ------------------------------------------------------------------ identidade e autorização
 
+    /**
+     * Vista da conta, se a sessão for a sessão ativa do {@code AuthService} neste momento.
+     * Uma sessão terminada, de outro login ou que já não é a atual dá {@code Optional.empty()}.
+     */
+    private Optional<ContaDaSessao> resolver(Sessao sessao) {
+        if (sessao == null) {
+            return Optional.empty();
+        }
+        Sessao ativa = sessaoAtiva.get().orElse(null);
+        if (ativa == null || ativa != sessao || !ativa.isAtiva() || ativa.getUtilizador() == null) {
+            return Optional.empty();
+        }
+        Utilizador u = ativa.getUtilizador();
+        TipoUtilizador tipo = u.getTipoUtilizador();
+        boolean administrador = tipo != null && tipo.isAtivo()
+                && TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
+        return Optional.of(new ContaDaSessao(u.getNome(), u.getEmail(), u.isAtivo(), u.isBloqueado(), administrador));
+    }
+
     /** Resolve a sessão para a vista da conta; recusa sessão nula, inválida ou terminada. */
-    private ContaAutenticada exigirSessaoValida(Sessao sessao, String acao) {
-        return sessoes.resolver(sessao).orElseThrow(() -> new SecurityException(
+    private ContaDaSessao exigirSessaoValida(Sessao sessao, String acao) {
+        return resolver(sessao).orElseThrow(() -> new SecurityException(
                 "Sessao invalida ou terminada: e necessario iniciar sessao para " + acao + "."));
     }
 
     /** Exige sessão válida de Administrador, com o estado atual da conta no registo. */
     private void exigirAdministrador(Sessao sessao, String acao) {
-        ContaAutenticada conta = exigirSessaoValida(sessao, acao);
+        ContaDaSessao conta = exigirSessaoValida(sessao, acao);
         if (!conta.ativa()) {
             throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
         }
@@ -554,7 +600,7 @@ public class AjudaESuporteService {
     }
 
     /** Sessão nula = visitante (Optional vazio). Sessão presente mas inválida = erro. */
-    private Optional<ContaAutenticada> resolverSessaoOpcional(Sessao sessao) {
+    private Optional<ContaDaSessao> resolverSessaoOpcional(Sessao sessao) {
         if (sessao == null) {
             return Optional.empty();
         }

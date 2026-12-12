@@ -5,7 +5,7 @@ import java.util.Objects;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.CategoriaAjuda;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.FaqItem;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.PedidoSuporte;
-import com.gestaofinanceira.seguranca.Sessao;
+import com.gestaofinanceira.service.Sessao;
 
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -25,6 +25,12 @@ import javafx.scene.control.TextField;
 
 /**
  * Controller JavaFX para Ajuda e Suporte (D26 / PK9 · UC68-70).
+ *
+ * <p>Ao abrir o ecra, injetar o servico partilhado via setServico(AjudaESuporteService), criado uma vez
+ * no arranque com new AjudaESuporteService(authService, canal, categorias) usando o mesmo authService do
+ * ecra de login, e a sessao via setSessao(Sessao): a que AuthService.iniciarSessao devolveu (PK1, PR #44),
+ * ou null antes do login. Ao trocar ou perder a sessao, o ecra apaga a tabela, a selecao e o formulario
+ * antes de carregar os dados da sessao nova.
  */
 public class AjudaESuporte {
 
@@ -113,11 +119,23 @@ public class AjudaESuporte {
     }
 
     /**
-     * Sessao obtida no login (ou null antes do login). O controller nunca constroi identidades:
-     * recebe apenas a credencial emitida pelo {@code RegistoSessoes}.
+     * Sessao obtida no login: a que {@code AuthService.iniciarSessao} devolveu (PK1, PR #44), ou
+     * {@code null} antes do login. O controller nunca constroi identidades; o servico confirma em cada
+     * operacao que e a sessao ativa do login.
+     *
+     * <p>Com outra sessao ou com {@code null} (logout), os dados mostrados para a sessao anterior
+     * (FAQs, incluindo inativas, selecao e formulario) sao apagados antes de carregar os novos.
      */
     public void setSessao(Sessao sessao) {
-        this.sessaoAtual = sessao;
+        boolean mudou = sessao != this.sessaoAtual;
+        if (mudou) {
+            limparFormulario();
+            dadosFaqs.clear();
+        }
+        this.sessaoAtual = sessao; // antes de mexer na checkbox: o listener dela ja usa a sessao nova
+        if (mudou && chkMostrarInativas != null) {
+            chkMostrarInativas.setSelected(false);
+        }
         sincronizarEstadoSePronto();
     }
 
