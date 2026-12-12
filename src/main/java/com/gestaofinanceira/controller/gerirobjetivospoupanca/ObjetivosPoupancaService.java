@@ -29,6 +29,11 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
  *   <li><b>Isolamento:</b> o serviço guarda cópias próprias e devolve sempre cópias novas.
  *       Quem recebe um objetivo, orçamento ou agregado não consegue alterar o estado interno;
  *       todas as alterações passam pelos métodos deste serviço, identificadas pelo id.</li>
+ *   <li><b>Autorização imutável:</b> as participações recebidas ({@link Membro}) são lidas uma única
+ *       vez, na construção, e guardadas como {@link Participacao}: um record só com ids e booleanos.
+ *       O serviço não guarda nenhuma referência aos objetos {@code Membro}, {@code Utilizador},
+ *       {@code Agregado} ou {@code PapelAgregado} recebidos, por isso alterá-los depois (por exemplo
+ *       com {@code setPapelAgregado}) não muda as permissões.</li>
  * </ul>
  *
  * Sem JDBC/SQL nesta fase.
@@ -50,8 +55,14 @@ public class ObjetivosPoupancaService {
         List<ObjetivoPoupanca> listarObjetivos();
     }
 
-    /** Membros são só lidos internamente (autorização); nunca são devolvidos. */
-    private final List<Membro> membros;
+    /**
+     * Fotografia imutável de uma participação ativa, tirada na construção.
+     * Só tem valores: não pode ser alterada através de referências externas.
+     */
+    private record Participacao(Long utilizadorId, Long agregadoId, boolean agregadoAtivo, boolean gestor) { }
+
+    /** Participações ativas no momento da construção; nunca são devolvidas. */
+    private final List<Participacao> participacoes;
     /** Cópias próprias: alterar o original fora do serviço não afeta o estado interno. */
     private final List<OrcamentoAnual> orcamentos = new ArrayList<>();
     private final List<ObjetivoPoupanca> objetivos = new ArrayList<>();
@@ -70,7 +81,7 @@ public class ObjetivosPoupancaService {
         Objects.requireNonNull(orcamentos, "A lista de orcamentos e obrigatoria.");
         Objects.requireNonNull(objetivos, "A lista de objetivos e obrigatoria.");
 
-        this.membros = List.copyOf(membros);
+        this.participacoes = fotografarParticipacoes(membros);
 
         Set<Long> idsOrcamentos = new HashSet<>();
         for (OrcamentoAnual o : orcamentos) {
@@ -261,6 +272,9 @@ public class ObjetivosPoupancaService {
         if (utilizadorAtual.isBloqueado()) {
             throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
         }
+        if (utilizadorAtual.getId() == null) {
+            throw new SecurityException("Sessao invalida: o utilizador nao tem identificador para " + acao + ".");
+        }
     }
 
     // ------------------------------------------------------------------ autorização
@@ -272,11 +286,10 @@ public class ObjetivosPoupancaService {
         if (!agregado.isAtivo()) {
             throw new IllegalStateException("O agregado selecionado esta desativado.");
         }
-        for (Membro membro : membros) {
-            if (membro.isAtivo()
-                    && mesmoUtilizador(membro.getUtilizador(), utilizadorAtual)
-                    && mesmoAgregado(membro.getAgregado(), agregado)
-                    && isPapelGestor(membro.getPapelAgregado())) {
+        for (Participacao p : participacoes) {
+            if (p.gestor()
+                    && p.utilizadorId().equals(utilizadorAtual.getId())
+                    && p.agregadoId().equals(agregado.getId())) {
                 return;
             }
         }
@@ -286,11 +299,10 @@ public class ObjetivosPoupancaService {
     private void validarParticipacaoPorId(Utilizador utilizadorAtual, Long agregadoId, String acao) {
         validarSessaoUtilizador(utilizadorAtual, acao);
         Objects.requireNonNull(agregadoId, "O identificador do agregado e obrigatorio.");
-        for (Membro membro : membros) {
-            if (membro.isAtivo()
-                    && mesmoUtilizador(membro.getUtilizador(), utilizadorAtual)
-                    && membro.getAgregado().isAtivo()
-                    && agregadoId.equals(membro.getAgregado().getId())) {
+        for (Participacao p : participacoes) {
+            if (p.agregadoAtivo()
+                    && p.utilizadorId().equals(utilizadorAtual.getId())
+                    && p.agregadoId().equals(agregadoId)) {
                 return;
             }
         }
@@ -300,14 +312,38 @@ public class ObjetivosPoupancaService {
     }
 
     private boolean temParticipacaoAtiva(Utilizador utilizador, Agregado agregado) {
-        for (Membro membro : membros) {
-            if (membro.isAtivo()
-                    && mesmoUtilizador(membro.getUtilizador(), utilizador)
-                    && mesmoAgregado(membro.getAgregado(), agregado)) {
+        for (Participacao p : participacoes) {
+            if (p.utilizadorId().equals(utilizador.getId()) && p.agregadoId().equals(agregado.getId())) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Lê cada {@link Membro} uma única vez e guarda só os valores de que a autorização precisa.
+     * Participações inativas (estado diferente de "Ativa" ou com data de saída) ficam de fora.
+     */
+    private static List<Participacao> fotografarParticipacoes(List<Membro> membros) {
+        List<Participacao> resultado = new ArrayList<>();
+        for (Membro membro : membros) {
+            Objects.requireNonNull(membro, "Membro nulo na lista.");
+            if (!membro.isAtivo()) {
+                continue;
+            }
+            Utilizador utilizador = membro.getUtilizador();
+            Agregado agregado = membro.getAgregado();
+            if (utilizador == null || utilizador.getId() == null || agregado == null || agregado.getId() == null) {
+                throw new IllegalArgumentException(
+                        "As participacoes ativas tem de ter utilizador e agregado com identificador.");
+            }
+            resultado.add(new Participacao(
+                    utilizador.getId(),
+                    agregado.getId(),
+                    agregado.isAtivo(),
+                    isPapelGestor(membro.getPapelAgregado())));
+        }
+        return List.copyOf(resultado);
     }
 
     private static boolean isPapelGestor(PapelAgregado papel) {
@@ -384,10 +420,6 @@ public class ObjetivosPoupancaService {
     }
 
     // ------------------------------------------------------------------ validação dos campos
-
-    private static boolean mesmoUtilizador(Utilizador a, Utilizador b) {
-        return a == b || (a != null && a.equals(b));
-    }
 
     private static boolean mesmoAgregado(Agregado a, Agregado b) {
         return a == b || (a != null && a.equals(b));
