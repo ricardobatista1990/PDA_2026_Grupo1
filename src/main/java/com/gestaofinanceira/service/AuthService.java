@@ -171,17 +171,12 @@ public final class AuthService {
         String hashPalavraPasse = gerarHashPalavraPasse(palavraPasse);
         utilizador.setPalavraPasse(hashPalavraPasse);
 
-        Membro membro = new Membro(
-                null,
+        MembroGerido membro = new MembroGerido(
                 utilizador,
                 agregado,
                 papelGestor,
                 estadoAtivo,
-                null,
-                null,
-                null,
-                agora,
-                null
+                agora
         );
 
         // Só guarda em memória e ativa o controlo de unicidade depois de tudo estar válido (registo atómico)
@@ -189,6 +184,7 @@ public final class AuthService {
         utilizadoresPorEmail.put(normalizarEmail(utilizador.getEmail()), utilizador);
         utilizador.marcarComoRegistado();
         agregados.add(agregado);
+        membro.marcarComoGerido();
         membros.add(membro);
 
         return new ResultadoRegisto(utilizador, agregado, membro);
