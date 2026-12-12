@@ -1,0 +1,374 @@
+package com.gestaofinanceira.service.recuperarPassword;
+
+import com.gestaofinanceira.service.NotificacaoService;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
+import com.gestaofinanceira.model.utilizador.CodigoRecuperacao;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Recuperar palavra-passe (PK1 · UC05 · RF-AUT-03).
+ * <p>
+ * Fluxo:
+ * <ol>
+ *   <li>{@link #pedirRecuperacao}: gera um código de 6 dígitos, guarda só o HASH em
+ *       {@link CodigoRecuperacao} (tabela {@code codigo_recuperacao}) e envia o código por e-mail;</li>
+ *   <li>{@link #validarCodigo}: confirma que o código é do utilizador, está ativo, não foi usado e não expirou.
+ *       Ao fim de {@link #MAX_TENTATIVAS_CODIGO} tentativas erradas o código fica desativado e é preciso
+ *       pedir outro;</li>
+ *   <li>{@link #redefinirPalavraPasse}: marca o código como usado e guarda o hash da nova palavra-passe.</li>
+ * </ol>
+ * No caso de uma criança, a recuperação é feita pelo Gestor do agregado
+ * ({@link #redefinirPeloGestor}).
+ * <p>
+ * Os códigos são guardados através de um {@link ArmazenamentoCodigos} (contrato explícito).
+ * Sem JDBC/MySQL nesta fase: usa-se {@link ArmazenamentoCodigosEmMemoria}.
+ */
+public class RecuperacaoPasswordService {
+
+    /** Validade do código, em minutos (o relatório não indica valor; proposta a confirmar com o grupo). */
+    public static final int VALIDADE_MINUTOS_PADRAO = 15;
+    /** Número de dígitos do código enviado por e-mail. */
+    public static final int TAMANHO_CODIGO = 6;
+    /** Tentativas erradas permitidas por código; à 5.ª o código é desativado (como o limite do perfil no D01). */
+    public static final int MAX_TENTATIVAS_CODIGO = 5;
+    /** Marcadores que o template de e-mail pode usar. */
+    public static final String MARCADOR_NOME = "nome";
+    public static final String MARCADOR_CODIGO = "codigo";
+    public static final String MARCADOR_MINUTOS = "minutos";
+
+    private static final String PREFIXO_HASH = "sha256";
+    private static final int TAMANHO_SALT_BYTES = 16;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final NotificacaoService notificacaoService;
+    private final TemplateNotificacao templateRecuperacao;
+    private final ArmazenamentoCodigos armazenamento;
+    private final int validadeMinutos;
+    private final Clock relogio;
+
+    /**
+     * Construtor com validade padrão (15 minutos) e relógio do sistema.
+     */
+    public RecuperacaoPasswordService(NotificacaoService notificacaoService,
+                                      TemplateNotificacao templateRecuperacao,
+                                      ArmazenamentoCodigos armazenamento) {
+        this(notificacaoService, templateRecuperacao, armazenamento, VALIDADE_MINUTOS_PADRAO,
+                Clock.systemDefaultZone());
+    }
+
+    /**
+     * Construtor completo.
+     *
+     * @param notificacaoService  serviço que envia o e-mail
+     * @param templateRecuperacao template do e-mail; o conteúdo tem de ter o marcador {@code {codigo}}
+     * @param armazenamento       onde ficam os códigos (ver {@link ArmazenamentoCodigos})
+     * @param validadeMinutos     minutos até o código expirar (maior que zero)
+     * @param relogio             relógio (útil para testes)
+     */
+    public RecuperacaoPasswordService(NotificacaoService notificacaoService,
+                                      TemplateNotificacao templateRecuperacao,
+                                      ArmazenamentoCodigos armazenamento,
+                                      int validadeMinutos, Clock relogio) {
+        if (notificacaoService == null) {
+            throw new IllegalArgumentException("O serviço de notificações é obrigatório.");
+        }
+        if (templateRecuperacao == null) {
+            throw new IllegalArgumentException("O template do e-mail de recuperação é obrigatório.");
+        }
+        if (templateRecuperacao.getConteudo() == null
+                || !templateRecuperacao.getConteudo().contains("{" + MARCADOR_CODIGO + "}")) {
+            throw new IllegalArgumentException("O template de recuperação tem de conter o marcador {codigo}.");
+        }
+        if (armazenamento == null) {
+            throw new IllegalArgumentException("O armazenamento dos códigos é obrigatório.");
+        }
+        if (validadeMinutos <= 0) {
+            throw new IllegalArgumentException("A validade do código tem de ser maior que zero.");
+        }
+        if (relogio == null) {
+            throw new IllegalArgumentException("O relógio é obrigatório.");
+        }
+        this.notificacaoService = notificacaoService;
+        this.templateRecuperacao = templateRecuperacao;
+        this.armazenamento = armazenamento;
+        this.validadeMinutos = validadeMinutos;
+        this.relogio = relogio;
+    }
+
+    // ---------------------------------------------------------------- passo 1
+
+    /**
+     * Passo 1: o Visitante indica o e-mail e pede a recuperação (pedir outra vez = reenviar).
+     * <p>
+     * Se o e-mail não existir, a conta estiver inativa ou for de uma criança, devolve {@code null}
+     * e não envia nada (o ecrã mostra sempre a mesma mensagem, para não revelar que contas existem).
+     * Os códigos anteriores ainda válidos do mesmo utilizador são desativados: só o último serve.
+     * <p>
+     * <b>Tudo ou nada</b>, por esta ordem:
+     * <ol>
+     *   <li>guarda o código novo ({@link ArmazenamentoCodigos#guardarPedido}). Se falhar, não envia nada;</li>
+     *   <li>envia o e-mail. Se falhar, anula o pedido ({@link ArmazenamentoCodigos#anularPedido}):
+     *       o código novo desaparece e os anteriores, que ainda não foram mexidos, continuam a valer;</li>
+     *   <li>só com o e-mail enviado desativa os anteriores ({@link ArmazenamentoCodigos#confirmarPedido}).</li>
+     * </ol>
+     * Assim nunca fica um e-mail enviado com um código que não está guardado, nem um código
+     * guardado que ninguém recebeu.
+     *
+     * @param email        e-mail indicado
+     * @param utilizadores contas carregadas
+     * @return o novo código (só com o hash) ou {@code null} se não houver nada a enviar
+     * @throws IllegalStateException se não for possível guardar o pedido (nada foi enviado)
+     */
+    public CodigoRecuperacao pedirRecuperacao(String email, List<Utilizador> utilizadores) {
+        validarUtilizadores(utilizadores);
+        Utilizador utilizador = procurarContaAtiva(email, utilizadores);
+        if (utilizador == null || isCrianca(utilizador)) {
+            return null;
+        }
+
+        // 1) Preparar (nada muda ainda)
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        String codigoTexto = gerarCodigo();
+        CodigoRecuperacao codigo = new CodigoRecuperacao(utilizador, gerarHashCodigo(codigoTexto),
+                agora.plusMinutes(validadeMinutos));
+        List<CodigoRecuperacao> anteriores = codigosValidos(utilizador, agora);
+        Map<String, String> valores = new LinkedHashMap<>();
+        valores.put(MARCADOR_NOME, utilizador.getNome());
+        valores.put(MARCADOR_CODIGO, codigoTexto);
+        valores.put(MARCADOR_MINUTOS, String.valueOf(validadeMinutos));
+
+        // 2) Guardar. Se falhar, nada foi enviado nem alterado.
+        try {
+            armazenamento.guardarPedido(codigo);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Não foi possível guardar o pedido de recuperação. Tente novamente.", e);
+        }
+
+        // 3) Enviar. Se falhar, desfaz o passo 2 (os anteriores ainda não foram mexidos).
+        try {
+            notificacaoService.enviarEmail(utilizador.getEmail(), templateRecuperacao, valores);
+        } catch (RuntimeException e) {
+            armazenamento.anularPedido(codigo);
+            throw e;
+        }
+
+        // 4) E-mail enviado: só o código novo passa a servir.
+        armazenamento.confirmarPedido(codigo, anteriores);
+        return codigo;
+    }
+
+    // ---------------------------------------------------------------- passo 2
+
+    /**
+     * Passo 2: verifica o código escrito pelo utilizador.
+     * <p>
+     * Cada código errado conta como uma tentativa falhada do pedido em curso. À
+     * {@value #MAX_TENTATIVAS_CODIGO}.ª tentativa errada o código é desativado: mesmo que a seguir
+     * se escreva o código certo, já não serve. Para continuar, o utilizador pede um código novo.
+     *
+     * @return o código válido correspondente, ou {@code null} se for errado, usado, inativo, expirado
+     *         ou bloqueado por excesso de tentativas
+     */
+    public CodigoRecuperacao validarCodigo(String email, String codigoTexto, List<Utilizador> utilizadores) {
+        validarUtilizadores(utilizadores);
+        Utilizador utilizador = procurarContaAtiva(email, utilizadores);
+        if (utilizador == null) {
+            return null;
+        }
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        List<CodigoRecuperacao> validos = codigosValidos(utilizador, agora);
+        String limpo = codigoTexto == null ? "" : codigoTexto.trim();
+        for (CodigoRecuperacao codigo : validos) {
+            if (verificarCodigo(limpo, codigo.getCodigo())) {
+                return codigo;
+            }
+        }
+        // Errado: conta a tentativa em cada código ainda válido deste utilizador
+        for (CodigoRecuperacao codigo : validos) {
+            if (armazenamento.registarTentativaFalhada(codigo) >= MAX_TENTATIVAS_CODIGO) {
+                codigo.desativar();
+            }
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- passo 3
+
+    /**
+     * Passo 3: define a nova palavra-passe com um código válido.
+     * O código fica usado (não serve uma segunda vez) e a conta é desbloqueada.
+     *
+     * @return o utilizador atualizado
+     * @throws IllegalArgumentException se o código for inválido/expirado, as palavras-passe não coincidirem
+     *                                  ou a nova palavra-passe não cumprir as regras do registo
+     */
+    public Utilizador redefinirPalavraPasse(String email, String codigoTexto, String novaPalavraPasse,
+                                            String confirmacao, List<Utilizador> utilizadores) {
+        CodigoRecuperacao codigo = validarCodigo(email, codigoTexto, utilizadores);
+        if (codigo == null) {
+            throw new IllegalArgumentException("O código é inválido ou já expirou. Peça um novo código.");
+        }
+        if (novaPalavraPasse == null || !novaPalavraPasse.equals(confirmacao)) {
+            throw new IllegalArgumentException("A nova palavra-passe e a confirmação não coincidem.");
+        }
+        // Calcula o hash antes de mexer em qualquer coisa (se a palavra-passe for fraca, nada muda)
+        String hash = AuthService.criarHashPalavraPasse(novaPalavraPasse);
+
+        codigo.marcarComoUsado(LocalDateTime.now(relogio));
+        Utilizador utilizador = codigo.getUtilizador();
+        utilizador.setPalavraPasse(hash);
+        utilizador.reiniciarTentativasFalhadas();
+        if (utilizador.isBloqueado()) {
+            utilizador.desbloquear();
+        }
+        return utilizador;
+    }
+
+    // ---------------------------------------------------------------- criança
+
+    /**
+     * Recuperação para uma criança: o Gestor do agregado define a nova palavra-passe
+     * (sem código por e-mail).
+     *
+     * @param gestor           participação ativa com papel Gestor
+     * @param crianca          participação ativa da criança, no mesmo agregado
+     * @param novaPalavraPasse nova palavra-passe em texto simples
+     * @return o utilizador da criança atualizado
+     * @throws IllegalArgumentException se faltarem dados ou a palavra-passe não cumprir as regras
+     * @throws IllegalStateException    se o gestor não for Gestor ativo do mesmo agregado ou o utilizador não for criança
+     */
+    public Utilizador redefinirPeloGestor(Membro gestor, Membro crianca, String novaPalavraPasse) {
+        if (gestor == null || crianca == null) {
+            throw new IllegalArgumentException("O gestor e a criança são obrigatórios.");
+        }
+        if (!gestor.isAtivo() || gestor.getPapelAgregado() == null
+                || !PapelAgregado.GESTOR.equalsIgnoreCase(gestor.getPapelAgregado().getDesignacao())) {
+            throw new IllegalStateException("Só o Gestor ativo do agregado pode recuperar a palavra-passe de uma criança.");
+        }
+        if (!crianca.isAtivo() || !mesmo(gestor.getAgregado(), crianca.getAgregado())) {
+            throw new IllegalStateException("A criança tem de pertencer (ativa) ao agregado do Gestor.");
+        }
+        Utilizador utilizador = crianca.getUtilizador();
+        if (utilizador == null || !isCrianca(utilizador)) {
+            throw new IllegalStateException("Este caminho só serve para contas de criança.");
+        }
+        utilizador.setPalavraPasse(AuthService.criarHashPalavraPasse(novaPalavraPasse));
+        utilizador.reiniciarTentativasFalhadas();
+        if (utilizador.isBloqueado()) {
+            utilizador.desbloquear();
+        }
+        return utilizador;
+    }
+
+    // ---------------------------------------------------------------- hash do código
+
+    /**
+     * Calcula o hash de um código (SHA-256 com salt aleatório). Formato: {@code sha256$salt$hash}.
+     * O código em texto simples nunca é guardado.
+     */
+    static String gerarHashCodigo(String codigoTexto) {
+        byte[] salt = new byte[TAMANHO_SALT_BYTES];
+        RANDOM.nextBytes(salt);
+        byte[] hash = sha256(salt, codigoTexto);
+        return PREFIXO_HASH + "$" + Base64.getEncoder().encodeToString(salt)
+                + "$" + Base64.getEncoder().encodeToString(hash);
+    }
+
+    /**
+     * Confirma se o código escrito corresponde ao hash guardado.
+     */
+    static boolean verificarCodigo(String codigoTexto, String hashGuardado) {
+        if (codigoTexto == null || hashGuardado == null) {
+            return false;
+        }
+        String[] partes = hashGuardado.split("\\$", -1);
+        if (partes.length != 3 || !PREFIXO_HASH.equals(partes[0])) {
+            return false;
+        }
+        try {
+            byte[] salt = Base64.getDecoder().decode(partes[1]);
+            byte[] esperado = Base64.getDecoder().decode(partes[2]);
+            return MessageDigest.isEqual(esperado, sha256(salt, codigoTexto));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static byte[] sha256(byte[] salt, String texto) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(salt);
+            return digest.digest(texto.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 não está disponível.", e);
+        }
+    }
+
+    // ---------------------------------------------------------------- auxiliares
+
+    private static String gerarCodigo() {
+        int numero = RANDOM.nextInt(1_000_000);
+        String texto = String.valueOf(numero);
+        while (texto.length() < TAMANHO_CODIGO) {
+            texto = "0" + texto;
+        }
+        return texto;
+    }
+
+    /** Códigos ativos, não usados e não expirados deste utilizador (normalmente só um). */
+    private List<CodigoRecuperacao> codigosValidos(Utilizador utilizador, LocalDateTime agora) {
+        List<CodigoRecuperacao> validos = new ArrayList<>();
+        for (CodigoRecuperacao codigo : armazenamento.listar()) {
+            if (codigo != null && mesmo(codigo.getUtilizador(), utilizador) && codigo.isValido(agora)) {
+                validos.add(codigo);
+            }
+        }
+        return validos;
+    }
+
+    private static Utilizador procurarContaAtiva(String email, List<Utilizador> utilizadores) {
+        if (email == null || email.trim().isEmpty()) {
+            return null;
+        }
+        String procurado = email.trim().toLowerCase(Locale.ROOT);
+        for (Utilizador utilizador : utilizadores) {
+            if (utilizador != null && utilizador.isAtivo() && utilizador.getEmail() != null
+                    && utilizador.getEmail().trim().toLowerCase(Locale.ROOT).equals(procurado)) {
+                return utilizador;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isCrianca(Utilizador utilizador) {
+        return utilizador.getTipoUtilizador() != null
+                && TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(utilizador.getTipoUtilizador().getDesignacao());
+    }
+
+    private static void validarUtilizadores(List<Utilizador> utilizadores) {
+        if (utilizadores == null) {
+            throw new IllegalArgumentException("A lista de utilizadores é obrigatória.");
+        }
+    }
+
+    private static boolean mesmo(Object a, Object b) {
+        return a == b || (a != null && a.equals(b));
+    }
+}

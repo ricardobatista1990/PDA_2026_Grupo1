@@ -275,6 +275,19 @@ public final class AuthService {
     }
 
     /**
+     * Valida uma nova palavra-passe em texto simples e devolve o respetivo hash,
+     * no mesmo formato usado no registo (UC01). Usado também na recuperação (UC05).
+     *
+     * @param palavraPasseTexto palavra-passe em texto simples (entre 8 e 128 caracteres)
+     * @return hash pronto a guardar em {@code Utilizador.setPalavraPasse}
+     * @throws IllegalArgumentException se a palavra-passe for nula, vazia ou tiver tamanho inválido
+     */
+    public static String criarHashPalavraPasse(String palavraPasseTexto) {
+        validarPalavraPasseTexto(palavraPasseTexto);
+        return gerarHashPalavraPasse(palavraPasseTexto);
+    }
+
+    /**
      * Verifica se já existe uma conta registada com o e-mail indicado.
      *
      * @param email endereço de e-mail a pesquisar
