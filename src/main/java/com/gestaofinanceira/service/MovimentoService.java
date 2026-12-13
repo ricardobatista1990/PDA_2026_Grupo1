@@ -8,7 +8,6 @@ import com.gestaofinanceira.model.movimentos.DespesaRecorrente;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
-import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -20,25 +19,38 @@ public class MovimentoService {
 
     // -- Atributos --
 
+    // Serviço de autenticação, de onde vem o utilizador da sessão ativa
+    private final AuthService authService;
+
+    // Participações conhecidas (enquanto não há repository, são indicadas ao criar o serviço)
+    private final List<Membro> membros;
+
     // Fechos mensais conhecidos (enquanto não há repository, são indicados ao criar o serviço)
     private final List<FechoMensal> fechos;
 
     // -- Construtores --
 
-    // Cria o serviço com a fonte de fechos mensais
-    public MovimentoService(List<FechoMensal> fechos) {
+    // Cria o serviço com a autenticação e as fontes de membros e de fechos mensais
+    public MovimentoService(AuthService authService, List<Membro> membros, List<FechoMensal> fechos) {
+        if (authService == null) {
+            throw new IllegalArgumentException("Indica o serviço de autenticação.");
+        }
+        if (membros == null) {
+            throw new IllegalArgumentException("Indica os membros.");
+        }
         if (fechos == null) {
             throw new IllegalArgumentException("Indica os fechos mensais.");
         }
+        this.authService = authService;
+        this.membros = membros;
         this.fechos = fechos;
     }
 
     // -- Métodos --
 
-    // Valida as regras de negócio e cria um novo movimento financeiro
+    // Valida as regras de negócio e cria um novo movimento do utilizador da sessão ativa
     public Movimento registarMovimento(
-            Utilizador autenticado,
-            Membro membro,
+            Agregado agregado,
             Rubrica rubrica,
             BigDecimal valor,
             LocalDate dataDocumento,
@@ -46,20 +58,18 @@ public class MovimentoService {
             String nomeComercial,
             boolean necessario) {
 
-        validarMembro(autenticado, membro);
+        Membro membro = procurarMembroAutenticado(agregado);
         validarDados(membro, rubrica, valor, dataDocumento, descricao);
 
         // Cria o movimento com a data de registo atual, ativo e visível
-        return new Movimento(null, membro.getUtilizador(), membro.getAgregado(), rubrica,
+        return new Movimento(null, membro.getUtilizador(), agregado, rubrica,
                 null, null, null, valor, dataDocumento, LocalDateTime.now(),
                 descricao, nomeComercial, necessario, true, true);
     }
 
     // Valida as regras de negócio e altera os dados de um movimento existente
     public Movimento alterarMovimento(
-            Utilizador autenticado,
             Movimento movimento,
-            Membro membro,
             Rubrica rubrica,
             BigDecimal valor,
             LocalDate dataDocumento,
@@ -67,7 +77,7 @@ public class MovimentoService {
             String nomeComercial,
             boolean necessario) {
 
-        validarAlteravel(autenticado, movimento, membro);
+        Membro membro = validarAlteravel(movimento);
         validarDados(membro, rubrica, valor, dataDocumento, descricao);
 
         // Num movimento recorrente, a data tem de ficar dentro do período da série
@@ -93,19 +103,27 @@ public class MovimentoService {
     }
 
     // Elimina logicamente um movimento: fica inativo, mas não é apagado
-    public void eliminarMovimento(Utilizador autenticado, Movimento movimento, Membro membro) {
-        validarAlteravel(autenticado, movimento, membro);
+    public void eliminarMovimento(Movimento movimento) {
+        validarAlteravel(movimento);
         movimento.setAtivo(false);
     }
 
-    // Valida que o membro tem participação ativa e é o utilizador autenticado
-    private void validarMembro(Utilizador autenticado, Membro membro) {
-        if (membro == null || !membro.isAtivo()) {
-            throw new IllegalArgumentException("O membro tem de ter participação ativa no agregado.");
+    // Procura a participação ativa do utilizador da sessão no agregado indicado
+    private Membro procurarMembroAutenticado(Agregado agregado) {
+        Sessao sessao = authService.obterSessaoAtiva()
+                .orElseThrow(() -> new IllegalArgumentException("É preciso iniciar sessão para gerir movimentos."));
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
         }
-        if (autenticado == null || !autenticado.equals(membro.getUtilizador())) {
-            throw new IllegalArgumentException("O membro não corresponde ao utilizador autenticado.");
+
+        for (Membro membro : membros) {
+            if (sessao.getUtilizador().equals(membro.getUtilizador())
+                    && agregado.equals(membro.getAgregado())
+                    && membro.isAtivo()) {
+                return membro;
+            }
         }
+        throw new IllegalArgumentException("O utilizador autenticado não tem participação ativa neste agregado.");
     }
 
     // Valida os dados comuns ao registo e à alteração de um movimento
@@ -160,18 +178,22 @@ public class MovimentoService {
         return null;
     }
 
-    // Valida que o movimento existe, está ativo, não está bloqueado e pertence ao agregado do membro
-    private void validarAlteravel(Utilizador autenticado, Movimento movimento, Membro membro) {
-        validarMembro(autenticado, membro);
-
+    // Valida o movimento e o utilizador da sessão, e devolve a participação deste no agregado do movimento
+    private Membro validarAlteravel(Movimento movimento) {
         if (movimento == null || !movimento.isAtivo()) {
             throw new IllegalArgumentException("O movimento tem de existir e estar ativo.");
         }
-        if (!membro.getAgregado().equals(movimento.getAgregado())) {
-            throw new IllegalArgumentException("O membro não pertence ao agregado do movimento.");
-        }
+
+        Membro membro = procurarMembroAutenticado(movimento.getAgregado());
+
+        // O mês de origem não pode estar fechado (pela referência do movimento ou pelo fecho do agregado)
         if (movimento.getFechoMensal() != null && movimento.getFechoMensal().isBloqueado()) {
             throw new IllegalArgumentException("O movimento pertence a um mês fechado e não pode ser alterado.");
         }
+        FechoMensal fechoOrigem = procurarFecho(movimento.getAgregado(), movimento.getDataDocumento());
+        if (fechoOrigem != null && fechoOrigem.isBloqueado()) {
+            throw new IllegalArgumentException("O movimento pertence a um mês fechado e não pode ser alterado.");
+        }
+        return membro;
     }
 }

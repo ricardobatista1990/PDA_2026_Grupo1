@@ -1,0 +1,136 @@
+package com.gestaofinanceira.dao.utilizador;
+
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.model.utilizador.CodigoRecuperacao;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+public class CodigoRecuperacaoDaoImpl implements CodigoRecuperacaoDao {
+
+    private final UtilizadorDao utilizadorDao = new UtilizadorDaoImpl();
+
+    @Override
+    public CodigoRecuperacao inserir(CodigoRecuperacao c) {
+        String sql = "INSERT INTO codigo_recuperacao (utilizador_id, codigo, data_expiracao, usado, ativo) VALUES (?, ?, ?, ?, ?)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setLong(1, c.getUtilizador().getId());
+            ps.setString(2, c.getCodigo());
+            ps.setTimestamp(3, Timestamp.valueOf(c.getDataExpiracao()));
+            ps.setBoolean(4, c.isUsado());
+            ps.setBoolean(5, c.isAtivo());
+            ps.executeUpdate();
+            try (ResultSet rs = ps.getGeneratedKeys()) {
+                if (rs.next()) c.setId(rs.getLong(1));
+            }
+            return c;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao inserir CodigoRecuperacao", e);
+        }
+    }
+
+    @Override
+    public boolean atualizar(CodigoRecuperacao c) {
+        String sql = "UPDATE codigo_recuperacao SET usado = ?, ativo = ? WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBoolean(1, c.isUsado());
+            ps.setBoolean(2, c.isAtivo());
+            ps.setLong(3, c.getId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao atualizar CodigoRecuperacao", e);
+        }
+    }
+
+    @Override
+    public Optional<CodigoRecuperacao> procurarPorId(Long id) {
+        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo FROM codigo_recuperacao WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao procurar CodigoRecuperacao por ID", e);
+        }
+    }
+
+    @Override
+    public Optional<CodigoRecuperacao> procurarUltimoValidoPorUtilizador(Long utilizadorId) {
+        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo FROM codigo_recuperacao " +
+                     "WHERE utilizador_id = ? AND ativo = TRUE AND usado = FALSE AND data_expiracao > NOW() " +
+                     "ORDER BY id DESC LIMIT 1";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, utilizadorId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao procurar último código válido", e);
+        }
+    }
+
+    @Override
+    public List<CodigoRecuperacao> listarPorUtilizador(Long utilizadorId) {
+        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo FROM codigo_recuperacao WHERE utilizador_id = ? ORDER BY id DESC";
+        List<CodigoRecuperacao> lista = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, utilizadorId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) lista.add(mapear(rs));
+            }
+            return lista;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao listar códigos por utilizador", e);
+        }
+    }
+
+    @Override
+    public List<CodigoRecuperacao> listarTodos() {
+        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo FROM codigo_recuperacao ORDER BY id DESC";
+        List<CodigoRecuperacao> lista = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) lista.add(mapear(rs));
+            return lista;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao listar todos os códigos", e);
+        }
+    }
+
+    @Override
+    public boolean eliminar(Long id) {
+        String sql = "UPDATE codigo_recuperacao SET ativo = FALSE WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao desativar CodigoRecuperacao", e);
+        }
+    }
+
+    private CodigoRecuperacao mapear(ResultSet rs) throws SQLException {
+        long uId = rs.getLong("utilizador_id");
+        Utilizador utilizador = utilizadorDao.procurarPorId(uId)
+                .orElseThrow(() -> new DaoException("Utilizador não encontrado para ID: " + uId));
+        return new CodigoRecuperacao(
+                rs.getLong("id"),
+                utilizador,
+                rs.getString("codigo"),
+                rs.getTimestamp("data_expiracao").toLocalDateTime(),
+                rs.getBoolean("usado"),
+                rs.getBoolean("ativo")
+        );
+    }
+}
