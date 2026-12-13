@@ -7,7 +7,6 @@ import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
-import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -19,31 +18,46 @@ public class MovimentoService {
 
     // -- Atributos --
 
+    // Serviço de autenticação, de onde vem o utilizador da sessão ativa
+    private final AuthService authService;
+
+    // Participações conhecidas (enquanto não há repository, são indicadas ao criar o serviço)
+    private final List<Membro> membros;
+
     // Fechos mensais conhecidos (enquanto não há repository, são indicados ao criar o serviço)
     private final List<FechoMensal> fechos;
 
     // -- Construtores --
 
-    // Cria o serviço com a fonte de fechos mensais
-    public MovimentoService(List<FechoMensal> fechos) {
+    // Cria o serviço com a autenticação e as fontes de membros e de fechos mensais
+    public MovimentoService(AuthService authService, List<Membro> membros, List<FechoMensal> fechos) {
+        if (authService == null) {
+            throw new IllegalArgumentException("Indica o serviço de autenticação.");
+        }
+        if (membros == null) {
+            throw new IllegalArgumentException("Indica os membros.");
+        }
         if (fechos == null) {
             throw new IllegalArgumentException("Indica os fechos mensais.");
         }
+        this.authService = authService;
+        this.membros = membros;
         this.fechos = fechos;
     }
 
     // -- Métodos --
 
-    // Valida as regras de negócio e cria um novo movimento financeiro
+    // Valida as regras de negócio e cria um novo movimento do utilizador da sessão ativa
     public Movimento registarMovimento(
-            Utilizador autenticado,
-            Membro membro,
+            Agregado agregado,
             Rubrica rubrica,
             BigDecimal valor,
             LocalDate dataDocumento,
             String descricao,
             String nomeComercial,
             boolean necessario) {
+
+        Membro membro = procurarMembroAutenticado(agregado);
 
         // O valor tem de ser positivo
         if (valor == null || valor.compareTo(BigDecimal.ZERO) <= 0) {
@@ -65,14 +79,6 @@ public class MovimentoService {
             throw new IllegalArgumentException("A rubrica tem de existir e estar ativa.");
         }
 
-        // O membro tem de ter participação ativa e ser o utilizador autenticado
-        if (membro == null || !membro.isAtivo()) {
-            throw new IllegalArgumentException("O membro tem de ter participação ativa no agregado.");
-        }
-        if (autenticado == null || !autenticado.equals(membro.getUtilizador())) {
-            throw new IllegalArgumentException("O membro não corresponde ao utilizador autenticado.");
-        }
-
         // Uma criança só pode registar despesas
         boolean eCrianca = PapelAgregado.CRIANCA.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao());
         boolean eDespesa = TipoRubrica.GASTO.equalsIgnoreCase(rubrica.getTipoRubrica().getDesignacao());
@@ -81,15 +87,33 @@ public class MovimentoService {
         }
 
         // Não se pode registar num mês fechado do agregado
-        FechoMensal fecho = procurarFecho(membro.getAgregado(), dataDocumento);
+        FechoMensal fecho = procurarFecho(agregado, dataDocumento);
         if (fecho != null && fecho.isBloqueado()) {
             throw new IllegalArgumentException("Não é possível registar movimentos num mês fechado.");
         }
 
         // Cria o movimento com a data de registo atual, ativo e visível
-        return new Movimento(null, membro.getUtilizador(), membro.getAgregado(), rubrica,
+        return new Movimento(null, membro.getUtilizador(), agregado, rubrica,
                 null, null, null, valor, dataDocumento, LocalDateTime.now(),
                 descricao, nomeComercial, necessario, true, true);
+    }
+
+    // Procura a participação ativa do utilizador da sessão no agregado indicado
+    private Membro procurarMembroAutenticado(Agregado agregado) {
+        Sessao sessao = authService.obterSessaoAtiva()
+                .orElseThrow(() -> new IllegalArgumentException("É preciso iniciar sessão para registar movimentos."));
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+
+        for (Membro membro : membros) {
+            if (sessao.getUtilizador().equals(membro.getUtilizador())
+                    && agregado.equals(membro.getAgregado())
+                    && membro.isAtivo()) {
+                return membro;
+            }
+        }
+        throw new IllegalArgumentException("O utilizador autenticado não tem participação ativa neste agregado.");
     }
 
     // Procura o fecho do agregado no ano e mês da data (null se esse mês nunca foi fechado)
