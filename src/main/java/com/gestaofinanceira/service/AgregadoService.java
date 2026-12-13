@@ -1122,51 +1122,100 @@ public final class AgregadoService {
         List<Agregado> agregadosAuth = authService.listarAgregados();
         List<Membro> membrosAuth = authService.listarMembros();
 
-        int total = utilizadoresAuth.size();
-        if (total != agregadosAuth.size() || total != membrosAuth.size()) {
+        int totalMembros = membrosAuth.size();
+        if (indiceSincronizadoAuth > totalMembros) {
             throw new IllegalStateException(
-                    "Estado incoerente no AuthService: listas de utilizadores, agregados e membros desalinhadas.");
-        }
-        if (indiceSincronizadoAuth > total) {
-            throw new IllegalStateException(
-                    "Estado incoerente no AuthService: o número de registos diminuiu após sincronização anterior.");
+                    "Estado incoerente no AuthService: o número de participações diminuiu após sincronização anterior.");
         }
 
-        for (int i = indiceSincronizadoAuth; i < total; i++) {
-            Utilizador titular = utilizadoresAuth.get(i);
-            Agregado agregadoIndividual = agregadosAuth.get(i);
+        for (int i = indiceSincronizadoAuth; i < totalMembros; i++) {
             Membro membroOrigem = membrosAuth.get(i);
-
-            if (titular == null || agregadoIndividual == null || membroOrigem == null) {
+            if (membroOrigem == null) {
                 throw new IllegalStateException(
-                        "Estado incoerente no AuthService: registo de conta com elementos nulos.");
+                        "Estado incoerente no AuthService: participação individual nula.");
             }
             if (!(membroOrigem instanceof MembroGerido membroGestor) || !membroGestor.isGerido()) {
                 throw new IllegalStateException(
                         "Estado incoerente no AuthService: a participação inicial não corresponde a um MembroGerido protegido.");
             }
-            if (membroGestor.getUtilizador() != titular
-                    || !mesmoAgregado(membroGestor.getAgregado(), agregadoIndividual)) {
+
+            Utilizador titular = membroGestor.getUtilizador();
+            Agregado agregadoIndividual = membroGestor.getAgregado();
+            if (titular == null || agregadoIndividual == null) {
                 throw new IllegalStateException(
-                        "Estado incoerente no AuthService: a participação inicial não coincide com o titular ou agregado individual.");
+                        "Estado incoerente no AuthService: participação individual sem titular ou agregado associado.");
+            }
+            if (!contemPorIdentidade(utilizadoresAuth, titular)) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: o titular da participação individual não existe nas contas registadas.");
+            }
+            if (!contemPorIdentidade(agregadosAuth, agregadoIndividual)) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: o agregado individual da participação não existe nos agregados registados.");
+            }
+            if (membroGestor.getConvite() != null) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: a participação inicial do agregado individual não pode ter convite associado.");
             }
             if (!membroGestor.isAtivo() || !isPapelGestor(membroGestor.getPapelAgregado())) {
                 throw new IllegalStateException(
                         "Estado incoerente no AuthService: a participação inicial do agregado individual não está ativa como gestor.");
             }
 
-            if (procurarRegistoIndividualPorUtilizador(titular) != null
-                    || procurarAgregadoRegistado(agregadoIndividual) != null
-                    || contemMembro(membroGestor)) {
-                indiceSincronizadoAuth = i + 1;
-                continue;
+            RegistoIndividual registoExistente = procurarRegistoIndividualPorUtilizador(titular);
+            if (registoExistente != null) {
+                if (registoExistente.agregado == agregadoIndividual
+                        && registoExistente.membroGestor == membroGestor) {
+                    indiceSincronizadoAuth = i + 1;
+                    continue;
+                }
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: o titular já possui outro agregado individual registado.");
+            }
+
+            for (Agregado existente : agregados) {
+                if (existente == agregadoIndividual) {
+                    throw new IllegalStateException(
+                            "Estado incoerente no AuthService: o agregado individual já se encontra registado.");
+                }
+                if (agregadoIndividual.getId() != null && agregadoIndividual.getId().equals(existente.getId())) {
+                    throw new IllegalStateException(
+                            "Estado incoerente no AuthService: colisão de identificador de agregado ("
+                                    + agregadoIndividual.getId() + ").");
+                }
+            }
+
+            if (membrosExternosRegistados.contains(membroGestor)) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: a participação individual já se encontra registada.");
+            }
+            for (MembroGerido existente : membros) {
+                if (existente == membroGestor) {
+                    throw new IllegalStateException(
+                            "Estado incoerente no AuthService: a participação individual já se encontra registada.");
+                }
+                if (membroGestor.getId() != null && membroGestor.getId().equals(existente.getId())) {
+                    throw new IllegalStateException(
+                            "Estado incoerente no AuthService: colisão de identificador de membro ("
+                                    + membroGestor.getId() + ").");
+                }
             }
 
             agregados.add(agregadoIndividual);
             membros.add(membroGestor);
             agregadosIndividuais.add(new RegistoIndividual(titular, agregadoIndividual, membroGestor));
+            membrosExternosRegistados.add(membroGestor);
             indiceSincronizadoAuth = i + 1;
         }
+    }
+
+    private static <T> boolean contemPorIdentidade(List<T> lista, T alvo) {
+        for (T elemento : lista) {
+            if (elemento == alvo) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Utilizador exigirContaRegistadaComAgregadoIndividualAtivo(Utilizador gestor) {

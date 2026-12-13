@@ -28,6 +28,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -732,6 +733,155 @@ class GestaoContasServiceTest {
         assertEquals(d1.hashCode(), d2.hashCode());
         assertNotNull(d1.toString());
         assertFalse(d1.toString().contains(PASSE));
+    }
+
+    // ---------- 11. Interoperabilidade com AgregadoService ----------
+
+    @Test
+    void agregadoServiceCriadoAposAdministradoresEAdultosSincronizaNormalmente() {
+        Sessao sessaoAdmin = bootstrapEIniciarSessaoAdmin();
+        servico.criarConta(sessaoAdmin, "Admin Dois", "admin2@gestao.pt", null, PASSE, tipoAdministrador);
+        servico.criarConta(sessaoAdmin, "Ana Adulto", "ana@gestao.pt", null, PASSE, tipoAdulto);
+        AuthService.ResultadoRegisto registoBruno = authService.registarConta("Bruno Adulto", "bruno@gestao.pt", PASSE);
+
+        assertEquals(4, authService.listarUtilizadores().size());
+        assertEquals(2, authService.listarAgregados().size());
+        assertEquals(2, authService.listarMembros().size());
+
+        AgregadoService agregadoService = assertDoesNotThrow(
+                () -> new AgregadoService(authService, papelGestor, estadoAtivo, relogio));
+
+        Utilizador admin1 = authService.procurarPorEmail(EMAIL_ADMIN).orElseThrow();
+        Utilizador admin2 = authService.procurarPorEmail("admin2@gestao.pt").orElseThrow();
+        Utilizador ana = authService.procurarPorEmail("ana@gestao.pt").orElseThrow();
+        Utilizador bruno = registoBruno.getUtilizador();
+
+        Optional<Agregado> indAna = agregadoService.consultarAgregadoIndividual(ana);
+        assertTrue(indAna.isPresent());
+        assertEquals("Agregado de Ana Adulto", indAna.get().getNome());
+
+        Optional<Agregado> indBruno = agregadoService.consultarAgregadoIndividual(bruno);
+        assertTrue(indBruno.isPresent());
+        assertEquals("Agregado de Bruno Adulto", indBruno.get().getNome());
+
+        AgregadoService.ResultadoCriacaoAgregado partilhadoAna = agregadoService.criarAgregado(ana, "Casa Ana");
+        assertFalse(partilhadoAna.isIndividual());
+        assertEquals("Casa Ana", partilhadoAna.getAgregado().getNome());
+        assertEquals(2, agregadoService.listarAgregadosDoUtilizador(ana).size());
+
+        AgregadoService.ResultadoCriacaoAgregado partilhadoBruno = agregadoService.criarAgregado(bruno, "Ferias Bruno");
+        assertFalse(partilhadoBruno.isIndividual());
+        assertEquals(2, agregadoService.listarAgregadosDoUtilizador(bruno).size());
+
+        assertTrue(agregadoService.consultarAgregadoIndividual(admin1).isEmpty());
+        assertTrue(agregadoService.consultarAgregadoIndividual(admin2).isEmpty());
+        assertTrue(agregadoService.listarAgregadosDoUtilizador(admin1).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> agregadoService.criarAgregado(admin1, "Agregado Admin 1"));
+        assertThrows(IllegalArgumentException.class, () -> agregadoService.criarAgregado(admin2, "Agregado Admin 2"));
+    }
+
+    @Test
+    void despromocaoAdministradorParaAdultoComIndicesDesalinhadosSincronizaComAgregadoService() {
+        Sessao sessaoAdmin1 = bootstrapEIniciarSessaoAdmin();
+        AuthService.ResultadoRegisto registoEva = authService.registarConta("Eva Silva", "eva@gestao.pt", PASSE);
+
+        Utilizador admin1 = authService.procurarPorEmail(EMAIL_ADMIN).orElseThrow();
+        Utilizador eva = registoEva.getUtilizador();
+
+        servico.alterarTipoUtilizador(sessaoAdmin1, "eva@gestao.pt", tipoAdministrador);
+        authService.terminarSessao();
+
+        Sessao sessaoEva = authService.iniciarSessao("eva@gestao.pt", PASSE);
+        servico.alterarTipoUtilizador(sessaoEva, EMAIL_ADMIN, tipoAdulto);
+
+        // Índices propositadamente trocados entre utilizadores ([admin1, eva]) e membros ([eva, admin1])
+        assertSame(admin1, authService.listarUtilizadores().get(0));
+        assertSame(eva, authService.listarUtilizadores().get(1));
+        assertSame(eva, authService.listarMembros().get(0).getUtilizador());
+        assertSame(admin1, authService.listarMembros().get(1).getUtilizador());
+
+        AgregadoService agregadoService = assertDoesNotThrow(
+                () -> new AgregadoService(authService, papelGestor, estadoAtivo, relogio));
+
+        Optional<Agregado> indAdmin1 = agregadoService.consultarAgregadoIndividual(admin1);
+        assertTrue(indAdmin1.isPresent());
+        assertEquals("Agregado de Admin Principal", indAdmin1.get().getNome());
+
+        AgregadoService.ResultadoCriacaoAgregado partilhado = agregadoService.criarAgregado(admin1, "Familia Principal");
+        assertFalse(partilhado.isIndividual());
+        assertEquals("Familia Principal", partilhado.getAgregado().getNome());
+        assertEquals(2, agregadoService.listarAgregadosDoUtilizador(admin1).size());
+    }
+
+    @Test
+    void agregadoServiceInstanciadoAntesDeCriarAdministradoresMantemOperacoesParaAdultos() {
+        AuthService.ResultadoRegisto registoClara = authService.registarConta("Clara Gomes", "clara@gestao.pt", PASSE);
+        Utilizador clara = registoClara.getUtilizador();
+
+        AgregadoService agregadoService = new AgregadoService(authService, papelGestor, estadoAtivo, relogio);
+
+        Sessao sessaoAdmin = bootstrapEIniciarSessaoAdmin();
+        servico.criarConta(sessaoAdmin, "Admin Extra", "admin.extra@gestao.pt", null, PASSE, tipoAdministrador);
+        servico.criarConta(sessaoAdmin, "Diogo Adulto", "diogo@gestao.pt", null, PASSE, tipoAdulto);
+
+        Utilizador diogo = authService.procurarPorEmail("diogo@gestao.pt").orElseThrow();
+        Utilizador admin1 = authService.procurarPorEmail(EMAIL_ADMIN).orElseThrow();
+
+        assertEquals(1, agregadoService.listarAgregadosDoUtilizador(clara).size());
+        assertTrue(agregadoService.consultarAgregadoIndividual(clara).isPresent());
+        AgregadoService.ResultadoCriacaoAgregado casaClara = agregadoService.criarAgregado(clara, "Casa Clara");
+        assertFalse(casaClara.isIndividual());
+        assertEquals(2, agregadoService.listarAgregadosDoUtilizador(clara).size());
+
+        assertEquals(1, agregadoService.listarAgregadosDoUtilizador(diogo).size());
+        assertTrue(agregadoService.consultarAgregadoIndividual(diogo).isPresent());
+        AgregadoService.ResultadoCriacaoAgregado casaDiogo = agregadoService.criarAgregado(diogo, "Casa Diogo");
+        assertFalse(casaDiogo.isIndividual());
+        assertEquals(2, agregadoService.listarAgregadosDoUtilizador(diogo).size());
+
+        assertTrue(agregadoService.consultarAgregadoIndividual(admin1).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> agregadoService.criarAgregado(admin1, "Agregado Admin"));
+    }
+
+    @Test
+    void promocaoAdultoParaAdministradorAntesDaSincronizacaoNaoQuebraOutrosERecuperaAcessoAoDespromover() {
+        Sessao sessaoAdmin = bootstrapEIniciarSessaoAdmin();
+        AuthService.ResultadoRegisto registoInes = authService.registarConta("Ines Costa", "ines@gestao.pt", PASSE);
+        AuthService.ResultadoRegisto registoMarco = authService.registarConta("Marco Reis", "marco@gestao.pt", PASSE);
+
+        Utilizador ines = registoInes.getUtilizador();
+        Utilizador marco = registoMarco.getUtilizador();
+
+        servico.alterarTipoUtilizador(sessaoAdmin, "ines@gestao.pt", tipoAdministrador);
+
+        AgregadoService agregadoService = assertDoesNotThrow(
+                () -> new AgregadoService(authService, papelGestor, estadoAtivo, relogio));
+
+        Optional<Agregado> indMarco = agregadoService.consultarAgregadoIndividual(marco);
+        assertTrue(indMarco.isPresent());
+        assertEquals("Agregado de Marco Reis", indMarco.get().getNome());
+        AgregadoService.ResultadoCriacaoAgregado partilhadoMarco = agregadoService.criarAgregado(marco, "Casa Marco");
+        assertFalse(partilhadoMarco.isIndividual());
+        assertEquals(2, agregadoService.listarAgregadosDoUtilizador(marco).size());
+
+        assertThrows(IllegalArgumentException.class, () -> agregadoService.criarAgregado(ines, "Invalido"));
+
+        int agregadosAuthAntes = authService.listarAgregados().size();
+        int membrosAuthAntes = authService.listarMembros().size();
+
+        servico.alterarTipoUtilizador(sessaoAdmin, "ines@gestao.pt", tipoAdulto);
+
+        assertEquals(agregadosAuthAntes, authService.listarAgregados().size());
+        assertEquals(membrosAuthAntes, authService.listarMembros().size());
+
+        Optional<Agregado> indInes = agregadoService.consultarAgregadoIndividual(ines);
+        assertTrue(indInes.isPresent());
+        assertEquals("Agregado de Ines Costa", indInes.get().getNome());
+        assertEquals(1, agregadoService.listarAgregadosDoUtilizador(ines).size());
+
+        AgregadoService.ResultadoCriacaoAgregado partilhadoInes = agregadoService.criarAgregado(ines, "Casa Ines");
+        assertFalse(partilhadoInes.isIndividual());
+        assertEquals(2, agregadoService.listarAgregadosDoUtilizador(ines).size());
     }
 
     /** Relógio de teste com avanço manual. */
