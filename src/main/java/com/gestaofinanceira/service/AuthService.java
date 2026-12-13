@@ -607,19 +607,14 @@ public final class AuthService {
         String hashPalavraPasse = gerarHashPalavraPasse(palavraPasse);
         utilizador.setPalavraPasse(hashPalavraPasse);
 
-        Membro membro = null;
+        MembroGerido membro = null;
         if (comAgregadoIndividual) {
-            membro = new Membro(
-                    null,
+            membro = new MembroGerido(
                     utilizador,
                     agregado,
                     copiarPapel(papelGestor),
                     copiarEstado(estadoAtivo),
-                    null,
-                    null,
-                    null,
-                    agora,
-                    null
+                    agora
             );
         }
 
@@ -628,6 +623,7 @@ public final class AuthService {
         utilizador.marcarComoRegistado();
         if (comAgregadoIndividual) {
             agregados.add(agregado);
+            membro.marcarComoGerido();
             membros.add(membro);
         }
 
@@ -693,8 +689,65 @@ public final class AuthService {
         }
 
         TipoUtilizador tipoAssociado = isAdulto ? this.tipoAdulto : copiarTipoUtilizador(novoTipo);
-        registado.definirTipoUtilizadorInterno(tipoAssociado);
+
+        TipoUtilizador tipoAnterior = registado.obterTipoUtilizadorInterno();
+        boolean eraAdministrador = tipoAnterior != null
+                && TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipoAnterior.getDesignacao());
+
+        if (isAdulto && eraAdministrador) {
+            // RN-18: um Adulto tem de possuir agregado individual; garante-o na transição (sem duplicar).
+            Membro existente = procurarParticipacaoIndividual(registado);
+            if (existente != null) {
+                if (!existente.isAtivo() || existente.getAgregado() == null
+                        || !existente.getAgregado().isAtivo()) {
+                    throw new IllegalStateException(
+                            "O agregado individual da conta encontra-se inativo; não é possível "
+                                    + "alterar o tipo para 'Adulto' sem violar a RN-18.");
+                }
+                registado.definirTipoUtilizadorInterno(tipoAssociado);
+            } else {
+                validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
+                LocalDateTime agora = LocalDateTime.now(relogio);
+                Agregado agregado = new Agregado(null, gerarNomeAgregadoPadrao(registado.getNome()), agora, true);
+                MembroGerido membro = new MembroGerido(
+                        registado,
+                        agregado,
+                        copiarPapel(papelGestor),
+                        copiarEstado(estadoAtivo),
+                        agora
+                );
+                // Tudo construído e válido: só agora se altera o estado (atomicidade)
+                membro.marcarComoGerido();
+                registado.definirTipoUtilizadorInterno(tipoAssociado);
+                try {
+                    agregados.add(agregado);
+                    membros.add(membro);
+                } catch (RuntimeException ex) {
+                    agregados.remove(agregado);
+                    membros.remove(membro);
+                    registado.definirTipoUtilizadorInterno(tipoAnterior);
+                    throw ex;
+                }
+            }
+        } else {
+            registado.definirTipoUtilizadorInterno(tipoAssociado);
+        }
         limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
+    }
+
+    /**
+     * Procura a participação individual do utilizador (sem convite e com papel Gestor), por referência canónica.
+     */
+    private Membro procurarParticipacaoIndividual(UtilizadorRegistado registado) {
+        for (Membro m : membros) {
+            if (m.getUtilizador() == registado
+                    && m.getConvite() == null
+                    && m.getPapelAgregado() != null
+                    && PapelAgregado.GESTOR.equalsIgnoreCase(m.getPapelAgregado().getDesignacao())) {
+                return m;
+            }
+        }
+        return null;
     }
 
     /**

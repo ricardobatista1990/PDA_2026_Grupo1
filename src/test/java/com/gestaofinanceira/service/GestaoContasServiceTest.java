@@ -360,6 +360,166 @@ class GestaoContasServiceTest {
                 () -> servico.alterarTipoUtilizador(sessao, "sara@gestao.pt", tipoAdministrador));
     }
 
+    private long contarAgregadosIndividuais(String nomeAgregado) {
+        return authService.listarAgregados().stream()
+                .filter(a -> nomeAgregado.equals(a.getNome())).count();
+    }
+
+    @Test
+    void despromoverAdministradorSemAgregadoCriaAgregadoIndividual() {
+        Sessao sessao = bootstrapEIniciarSessaoAdmin();
+        servico.criarConta(sessao, "Rui", "rui@gestao.pt", null, PASSE, tipoAdministrador);
+        assertEquals(0, contarAgregadosIndividuais("Agregado de Rui"));
+        int agregadosAntes = authService.listarAgregados().size();
+        int membrosAntes = authService.listarMembros().size();
+
+        servico.alterarTipoUtilizador(sessao, "rui@gestao.pt", tipoAdulto);
+
+        assertEquals(agregadosAntes + 1, authService.listarAgregados().size());
+        assertEquals(membrosAntes + 1, authService.listarMembros().size());
+        assertEquals(1, contarAgregadosIndividuais("Agregado de Rui"));
+        Agregado agregado = authService.listarAgregados().stream()
+                .filter(a -> "Agregado de Rui".equals(a.getNome())).findFirst().orElseThrow();
+        assertTrue(agregado.isAtivo());
+        assertEquals(LocalDateTime.now(relogio), agregado.getDataCriacao());
+
+        List<Membro> doRui = authService.listarMembros().stream()
+                .filter(m -> m.getAgregado() == agregado).toList();
+        assertEquals(1, doRui.size());
+        Membro membro = doRui.get(0);
+        assertEquals("rui@gestao.pt", membro.getUtilizador().getEmail());
+        assertEquals(PapelAgregado.GESTOR, membro.getPapelAgregado().getDesignacao());
+        assertEquals(EstadoParticipacao.DESIGNACAO_ATIVA, membro.getEstadoParticipacao().getDesignacao());
+        assertNull(membro.getConvite());
+    }
+
+    @Test
+    void idaEVoltaAdultoAdministradorAdultoNaoDuplicaAgregadoIndividual() {
+        Sessao sessao = bootstrapEIniciarSessaoAdmin();
+        servico.criarConta(sessao, "Eva", "eva@gestao.pt", null, PASSE, tipoAdulto);
+        List<Agregado> agregadosAntes = List.copyOf(authService.listarAgregados());
+        List<Membro> membrosAntes = List.copyOf(authService.listarMembros());
+
+        servico.alterarTipoUtilizador(sessao, "eva@gestao.pt", tipoAdministrador);
+        servico.alterarTipoUtilizador(sessao, "eva@gestao.pt", tipoAdulto);
+
+        assertEquals(agregadosAntes.size(), authService.listarAgregados().size());
+        assertEquals(membrosAntes.size(), authService.listarMembros().size());
+        assertEquals(1, contarAgregadosIndividuais("Agregado de Eva"));
+        for (int i = 0; i < agregadosAntes.size(); i++) {
+            assertSame(agregadosAntes.get(i), authService.listarAgregados().get(i));
+        }
+        for (int i = 0; i < membrosAntes.size(); i++) {
+            assertSame(membrosAntes.get(i), authService.listarMembros().get(i));
+        }
+    }
+
+    @Test
+    void despromoverAdministradorComAgregadoIndividualInativoFalhaAtomicamente() {
+        Sessao sessao = bootstrapEIniciarSessaoAdmin();
+        servico.criarConta(sessao, "Ana", "ana@gestao.pt", null, PASSE, tipoAdulto);
+        servico.alterarTipoUtilizador(sessao, "ana@gestao.pt", tipoAdministrador);
+
+        Agregado agregado = authService.listarAgregados().stream()
+                .filter(a -> "Agregado de Ana".equals(a.getNome())).findFirst().orElseThrow();
+        agregado.setAtivo(false);
+        int agregadosAntes = authService.listarAgregados().size();
+        int membrosAntes = authService.listarMembros().size();
+
+        assertThrows(IllegalStateException.class,
+                () -> servico.alterarTipoUtilizador(sessao, "ana@gestao.pt", tipoAdulto));
+
+        assertEquals(agregadosAntes, authService.listarAgregados().size());
+        assertEquals(membrosAntes, authService.listarMembros().size());
+        assertEquals(1, contarAgregadosIndividuais("Agregado de Ana"));
+        Membro membroAna = authService.listarMembros().stream()
+                .filter(m -> m.getAgregado() == agregado).findFirst().orElseThrow();
+        assertEquals(TipoUtilizador.DESIGNACAO_ADMINISTRADOR,
+                membroAna.getUtilizador().getTipoUtilizador().getDesignacao());
+    }
+
+    @Test
+    void criarContaEAlterarTipoParaAdultoProduzemMembroGeridoProtegido() {
+        Sessao sessao = bootstrapEIniciarSessaoAdmin();
+        PapelAgregado outroPapel = new PapelAgregado(2L, PapelAgregado.MEMBRO, "Membro");
+        EstadoParticipacao outroEstado = new EstadoParticipacao(
+                3L, EstadoParticipacao.DESIGNACAO_SAIU, "Saiu");
+
+        // 1. Via criarConta(..., tipoAdulto)
+        servico.criarConta(sessao, "Eva", "eva@gestao.pt", null, PASSE, tipoAdulto);
+        Membro membroEva = authService.listarMembros().stream()
+                .filter(m -> "eva@gestao.pt".equals(m.getUtilizador().getEmail()))
+                .findFirst().orElseThrow();
+        assertTrue(membroEva instanceof MembroGerido);
+        assertThrows(IllegalStateException.class, () -> membroEva.setPapelAgregado(outroPapel));
+        assertThrows(IllegalStateException.class, () -> membroEva.setEstadoParticipacao(outroEstado));
+
+        servico.alterarTipoUtilizador(sessao, "eva@gestao.pt", tipoAdministrador);
+        servico.alterarTipoUtilizador(sessao, "eva@gestao.pt", tipoAdulto);
+        assertEquals(1, contarAgregadosIndividuais("Agregado de Eva"));
+
+        // 2. Via alterarTipoUtilizador(..., tipoAdulto) em Administrador sem agregado prévio
+        servico.criarConta(sessao, "Rui", "rui@gestao.pt", null, PASSE, tipoAdministrador);
+        servico.alterarTipoUtilizador(sessao, "rui@gestao.pt", tipoAdulto);
+        Membro membroRui = authService.listarMembros().stream()
+                .filter(m -> "rui@gestao.pt".equals(m.getUtilizador().getEmail()))
+                .findFirst().orElseThrow();
+        assertTrue(membroRui instanceof MembroGerido);
+        assertThrows(IllegalStateException.class, () -> membroRui.setPapelAgregado(outroPapel));
+        assertThrows(IllegalStateException.class, () -> membroRui.setEstadoParticipacao(outroEstado));
+
+        servico.alterarTipoUtilizador(sessao, "rui@gestao.pt", tipoAdministrador);
+        servico.alterarTipoUtilizador(sessao, "rui@gestao.pt", tipoAdulto);
+        assertEquals(1, contarAgregadosIndividuais("Agregado de Rui"));
+    }
+
+    @Test
+    void despromoverAdministradorComNomeDe100CaracteresTruncaNomeAgregadoSemErro() {
+        Sessao sessao = bootstrapEIniciarSessaoAdmin();
+        String nome100 = "A".repeat(100);
+        servico.criarConta(sessao, nome100, "longo@gestao.pt", null, PASSE, tipoAdministrador);
+
+        GestaoContasService.DadosConta despromovido = assertDoesNotThrow(
+                () -> servico.alterarTipoUtilizador(sessao, "longo@gestao.pt", tipoAdulto));
+        assertEquals(TipoUtilizador.DESIGNACAO_ADULTO, despromovido.getTipo());
+
+        String nomeEsperado = "Agregado de " + "A".repeat(88);
+        assertEquals(100, nomeEsperado.length());
+        Agregado agregado = authService.listarAgregados().stream()
+                .filter(a -> nomeEsperado.equals(a.getNome()))
+                .findFirst().orElseThrow();
+        assertTrue(agregado.isAtivo());
+        assertEquals(100, agregado.getNome().codePointCount(0, agregado.getNome().length()));
+    }
+
+    @Test
+    void despromoverAdministradorComAgregadoAtivoEParticipacaoInativaFalhaAtomicamente() {
+        Sessao sessao = bootstrapEIniciarSessaoAdmin();
+        servico.criarConta(sessao, "Bia", "bia@gestao.pt", null, PASSE, tipoAdulto);
+        servico.alterarTipoUtilizador(sessao, "bia@gestao.pt", tipoAdministrador);
+
+        MembroGerido membroBia = (MembroGerido) authService.listarMembros().stream()
+                .filter(m -> "bia@gestao.pt".equals(m.getUtilizador().getEmail()))
+                .findFirst().orElseThrow();
+        assertTrue(membroBia.getAgregado().isAtivo());
+        membroBia.registarSaidaInterno(
+                new EstadoParticipacao(3L, EstadoParticipacao.DESIGNACAO_SAIU, "Saiu"),
+                LocalDateTime.now(relogio));
+        assertFalse(membroBia.isAtivo());
+        assertNotNull(membroBia.getDataSaida());
+
+        int agregadosAntes = authService.listarAgregados().size();
+        int membrosAntes = authService.listarMembros().size();
+
+        assertThrows(IllegalStateException.class,
+                () -> servico.alterarTipoUtilizador(sessao, "bia@gestao.pt", tipoAdulto));
+
+        assertEquals(agregadosAntes, authService.listarAgregados().size());
+        assertEquals(membrosAntes, authService.listarMembros().size());
+        assertEquals(TipoUtilizador.DESIGNACAO_ADMINISTRADOR,
+                membroBia.getUtilizador().getTipoUtilizador().getDesignacao());
+    }
+
     // ---------- 7. desativarConta / reativarConta ----------
 
     @Test

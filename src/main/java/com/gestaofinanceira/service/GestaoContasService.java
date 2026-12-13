@@ -158,6 +158,11 @@ public final class GestaoContasService {
 
     /**
      * Altera o tipo de utilizador ({@code Adulto} ↔ {@code Administrador}) de uma conta identificada por e-mail.
+     * <p>
+     * A transição {@code Administrador} → {@code Adulto} garante a existência do agregado individual (RN-18)
+     * em {@code AuthService}: cria-o atomicamente se a conta ainda não o tiver, não o duplica se já existir
+     * e falha com {@link IllegalStateException} (sem alterar o tipo) se o agregado individual existente
+     * estiver inativo.
      */
     public DadosConta alterarTipoUtilizador(Sessao sessao, String emailAlvo, TipoUtilizador novoTipo) {
         Utilizador ator = validarAtorAdministrador(sessao);
@@ -167,6 +172,11 @@ public final class GestaoContasService {
 
     /**
      * Altera o tipo de utilizador ({@code Adulto} ↔ {@code Administrador}) de uma conta identificada por ID.
+     * <p>
+     * A transição {@code Administrador} → {@code Adulto} garante a existência do agregado individual (RN-18)
+     * em {@code AuthService}: cria-o atomicamente se a conta ainda não o tiver, não o duplica se já existir
+     * e falha com {@link IllegalStateException} (sem alterar o tipo) se o agregado individual existente
+     * estiver inativo.
      */
     public DadosConta alterarTipoUtilizador(Sessao sessao, Long idUtilizador, TipoUtilizador novoTipo) {
         Utilizador ator = validarAtorAdministrador(sessao);
