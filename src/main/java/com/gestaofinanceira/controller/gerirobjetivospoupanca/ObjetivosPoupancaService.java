@@ -1,0 +1,461 @@
+package com.gestaofinanceira.controller.gerirobjetivospoupanca;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
+
+import com.gestaofinanceira.controller.gerirobjetivospoupanca.FonteParticipacoes.Participacao;
+import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
+
+/**
+ * Servico em memoria para Objetivos de Poupanca (D22 / PK5).
+ *
+ * <ul>
+ *   <li><b>Papel:</b> criar, editar e desativar objetivos é exclusivo do Gestor do agregado
+ *       (UC36 e as extensões UC37/UC38). Membros comuns só consultam.</li>
+ *   <li><b>Validação antes de mutar:</b> cada alteração constrói primeiro um objeto
+ *       candidato completo (o construtor do modelo valida tudo); só depois substitui o
+ *       armazenado. Uma edição rejeitada não deixa campos parcialmente alterados.</li>
+ *   <li><b>Isolamento:</b> o serviço guarda cópias próprias e devolve sempre cópias novas.
+ *       Quem recebe um objetivo, orçamento ou agregado não consegue alterar o estado interno;
+ *       todas as alterações passam pelos métodos deste serviço, identificadas pelo id.</li>
+ *   <li><b>Identidade:</b> cada operação recebe a {@link Sessao} do login acordado (PK1, PR #44).
+ *       A sessão só é aceite se for a sessão ativa do {@link AuthService} nesse momento; o utilizador
+ *       vem dela, nunca de um {@code Utilizador} passado pelo ecrã.</li>
+ *   <li><b>Autorização atual:</b> o papel e a participação são confirmados na {@link FonteParticipacoes}
+ *       em <b>cada</b> operação, e não numa cópia tirada na construção. Se alguém deixar de ser Gestor,
+ *       sair do agregado ou o agregado for desativado, a operação seguinte já usa o estado novo.
+ *       A fonte só devolve valores imutáveis, por isso não há referências que possam ser alteradas.</li>
+ * </ul>
+ *
+ * Sem JDBC/SQL nesta fase.
+ */
+public class ObjetivosPoupancaService {
+
+    /** Limite de DECIMAL(12,2) na coluna valor_alvo. */
+    public static final BigDecimal VALOR_MAXIMO = new BigDecimal("9999999999.99");
+    private static final int CASAS_DECIMAIS = 2;
+    private static final int DESCRICAO_MAX = 255;
+
+    private static final String SESSAO_INVALIDA = "Sessao invalida ou terminada: inicia sessao para ";
+
+    /**
+     * Contrato para obter os dados de arranque (ex.: repositorio/BD) sem permitir
+     * associacoes arbitrarias a partir de chamadores externos.
+     */
+    public interface FonteDadosObjetivos {
+        List<OrcamentoAnual> listarOrcamentos();
+        List<ObjetivoPoupanca> listarObjetivos();
+    }
+
+    /** Devolve a sessão ativa do login; na aplicação é sempre {@code AuthService::obterSessaoAtiva}. */
+    private final Supplier<Optional<Sessao>> sessaoAtiva;
+    /** Fonte de confiança das participações, consultada em cada operação. */
+    private final FonteParticipacoes fonteParticipacoes;
+    /** Cópias próprias: alterar o original fora do serviço não afeta o estado interno. */
+    private final List<OrcamentoAnual> orcamentos = new ArrayList<>();
+    private final List<ObjetivoPoupanca> objetivos = new ArrayList<>();
+    private final AtomicLong proximoIdObjetivo;
+
+    /**
+     * @param autenticacao       o {@code AuthService} do login (PK1), a mesma instância do ecrã de login
+     * @param fonteParticipacoes participações atuais; nesta fase sem SQL, {@link ParticipacoesEmMemoria}
+     */
+    public ObjetivosPoupancaService(
+            AuthService autenticacao,
+            FonteParticipacoes fonteParticipacoes,
+            List<OrcamentoAnual> orcamentos,
+            List<ObjetivoPoupanca> objetivos
+    ) {
+        this(Objects.requireNonNull(autenticacao, "O servico de autenticacao e obrigatorio.")::obterSessaoAtiva,
+                fonteParticipacoes, orcamentos, objetivos);
+    }
+
+    public ObjetivosPoupancaService(
+            AuthService autenticacao,
+            FonteParticipacoes fonteParticipacoes,
+            FonteDadosObjetivos fonteDados
+    ) {
+        this(autenticacao, fonteParticipacoes,
+                Objects.requireNonNull(fonteDados, "A fonte de dados e obrigatoria.").listarOrcamentos(),
+                fonteDados.listarObjetivos());
+    }
+
+    /**
+     * Só para testes do pacote: permite indicar a fonte da sessão ativa. Fica visível apenas dentro do
+     * pacote, por isso o ecrã e os outros serviços só conseguem usar os construtores com o {@code AuthService}.
+     */
+    ObjetivosPoupancaService(
+            Supplier<Optional<Sessao>> sessaoAtiva,
+            FonteParticipacoes fonteParticipacoes,
+            List<OrcamentoAnual> orcamentos,
+            List<ObjetivoPoupanca> objetivos
+    ) {
+        this.sessaoAtiva = Objects.requireNonNull(sessaoAtiva, "A fonte da sessao ativa e obrigatoria.");
+        this.fonteParticipacoes = Objects.requireNonNull(fonteParticipacoes, "A fonte de participacoes e obrigatoria.");
+        Objects.requireNonNull(orcamentos, "A lista de orcamentos e obrigatoria.");
+        Objects.requireNonNull(objetivos, "A lista de objetivos e obrigatoria.");
+
+        Set<Long> idsOrcamentos = new HashSet<>();
+        for (OrcamentoAnual o : orcamentos) {
+            OrcamentoAnual copia = copiarOrcamento(Objects.requireNonNull(o, "Orcamento nulo na lista."));
+            if (!idsOrcamentos.add(copia.getId())) {
+                throw new IllegalArgumentException("Existem orcamentos com o mesmo identificador: " + copia.getId() + ".");
+            }
+            this.orcamentos.add(copia);
+        }
+
+        long maiorId = 0;
+        for (ObjetivoPoupanca o : objetivos) {
+            Objects.requireNonNull(o, "Objetivo nulo na lista.");
+            if (o.getId() != null) {
+                maiorId = Math.max(maiorId, o.getId());
+            }
+        }
+        this.proximoIdObjetivo = new AtomicLong(maiorId + 1);
+
+        Set<Long> idsObjetivos = new HashSet<>();
+        for (ObjetivoPoupanca o : objetivos) {
+            Long id = o.getId() != null ? o.getId() : proximoIdObjetivo.getAndIncrement();
+            if (!idsObjetivos.add(id)) {
+                throw new IllegalArgumentException("Existem objetivos com o mesmo identificador: " + id + ".");
+            }
+            exigirOrcamentoExistente(o.getOrcamentoAnual());
+            this.objetivos.add(copiarObjetivo(o, id));
+        }
+    }
+
+    // ------------------------------------------------------------------ leitura (cópias)
+
+    public synchronized List<OrcamentoAnual> listarOrcamentosAcessiveis(Sessao sessao) {
+        List<Participacao> atuais = participacoesAtuais(sessao, "consultar orcamentos anuais");
+
+        List<OrcamentoAnual> resultado = new ArrayList<>();
+        for (OrcamentoAnual orcamento : orcamentos) {
+            if (orcamento.isAtivo()
+                    && orcamento.isEditavel()
+                    && orcamento.getAgregado().isAtivo()
+                    && participacaoNoAgregado(atuais, orcamento.getAgregado().getId()) != null) {
+                resultado.add(copiarOrcamento(orcamento));
+            }
+        }
+        return List.copyOf(resultado);
+    }
+
+    public synchronized List<ObjetivoPoupanca> listarObjetivos(
+            Sessao sessao,
+            Long agregadoFiltroId,
+            boolean incluirInativos
+    ) {
+        List<Participacao> atuais = participacoesAtuais(sessao, "consultar objetivos de poupanca");
+        if (agregadoFiltroId != null && participacaoNoAgregado(atuais, agregadoFiltroId) == null) {
+            throw new SecurityException("Acesso negado: o utilizador nao tem participacao ativa no agregado "
+                    + agregadoFiltroId + " ao consultar objetivos de poupanca.");
+        }
+
+        List<ObjetivoPoupanca> resultado = new ArrayList<>();
+        for (ObjetivoPoupanca objetivo : objetivos) {
+            OrcamentoAnual orcamento = exigirOrcamentoExistente(objetivo.getOrcamentoAnual());
+            if (!orcamento.isAtivo()) {
+                continue;
+            }
+            Agregado agregado = orcamento.getAgregado();
+            if (!agregado.isAtivo() || participacaoNoAgregado(atuais, agregado.getId()) == null) {
+                continue;
+            }
+            if (agregadoFiltroId != null && !agregadoFiltroId.equals(agregado.getId())) {
+                continue;
+            }
+            if (!incluirInativos && !objetivo.isAtivo()) {
+                continue;
+            }
+            resultado.add(copiarObjetivo(objetivo, objetivo.getId()));
+        }
+        return List.copyOf(resultado);
+    }
+
+    // ------------------------------------------------------------------ escrita (só Gestor)
+
+    /**
+     * Cria um objetivo (UC36). Só o Gestor do agregado do orçamento pode criar.
+     * Devolve uma cópia; o estado interno só muda aqui, depois de tudo validado.
+     */
+    public synchronized ObjetivoPoupanca criar(
+            Sessao sessao,
+            OrcamentoAnual orcamento,
+            String descricao,
+            BigDecimal valorAlvo,
+            LocalDate prazo
+    ) {
+        List<Participacao> atuais = participacoesAtuais(sessao, "criar objetivos de poupanca");
+        OrcamentoAnual orcamentoInterno = exigirOrcamentoValido(orcamento);
+        exigirGestor(atuais, orcamentoInterno.getAgregado(), "criar objetivos de poupanca");
+
+        String descricaoLimpa = validarDescricao(descricao);
+        BigDecimal valorValidado = validarValorAlvo(valorAlvo);
+        LocalDate prazoValidado = validarPrazo(prazo);
+
+        ObjetivoPoupanca candidato = new ObjetivoPoupanca(
+                proximoIdObjetivo.getAndIncrement(),
+                orcamentoInterno,
+                descricaoLimpa,
+                valorValidado,
+                prazoValidado,
+                true
+        );
+        objetivos.add(candidato);
+        return copiarObjetivo(candidato, candidato.getId());
+    }
+
+    /**
+     * Edita um objetivo (UC37). Só o Gestor pode editar; se mudar de orçamento, tem de ser
+     * Gestor também do agregado de destino. Tudo é validado e construído antes de alterar
+     * o armazenado, por isso uma edição rejeitada não deixa nada parcialmente alterado.
+     */
+    public synchronized void editar(
+            Sessao sessao,
+            ObjetivoPoupanca objetivo,
+            OrcamentoAnual novoOrcamento,
+            String novaDescricao,
+            BigDecimal novoValorAlvo,
+            LocalDate novoPrazo
+    ) {
+        List<Participacao> atuais = participacoesAtuais(sessao, "editar objetivos de poupanca");
+        int indice = indiceObjetivo(objetivo);
+        ObjetivoPoupanca atual = objetivos.get(indice);
+
+        OrcamentoAnual orcamentoAtual = exigirOrcamentoExistente(atual.getOrcamentoAnual());
+        exigirGestor(atuais, orcamentoAtual.getAgregado(), "editar objetivos de poupanca");
+
+        OrcamentoAnual orcamentoDestino = exigirOrcamentoValido(novoOrcamento);
+        if (!mesmoAgregado(orcamentoDestino.getAgregado(), orcamentoAtual.getAgregado())) {
+            exigirGestor(atuais, orcamentoDestino.getAgregado(), "mover objetivos para outro agregado");
+        }
+
+        String descricaoLimpa = validarDescricao(novaDescricao);
+        BigDecimal valorValidado = validarValorAlvo(novoValorAlvo);
+        LocalDate prazoValidado = validarPrazo(novoPrazo);
+
+        ObjetivoPoupanca candidato = new ObjetivoPoupanca(
+                atual.getId(),
+                orcamentoDestino,
+                descricaoLimpa,
+                valorValidado,
+                prazoValidado,
+                atual.isAtivo()
+        );
+        objetivos.set(indice, candidato);
+    }
+
+    /** Ativa/desativa um objetivo (UC38). Só o Gestor. */
+    public synchronized void alternarAtivo(Sessao sessao, ObjetivoPoupanca objetivo) {
+        List<Participacao> atuais = participacoesAtuais(sessao, "alterar o estado de objetivos de poupanca");
+        int indice = indiceObjetivo(objetivo);
+        ObjetivoPoupanca atual = objetivos.get(indice);
+
+        OrcamentoAnual orcamento = exigirOrcamentoExistente(atual.getOrcamentoAnual());
+        exigirGestor(atuais, orcamento.getAgregado(), "alterar o estado de objetivos de poupanca");
+
+        ObjetivoPoupanca candidato = new ObjetivoPoupanca(
+                atual.getId(),
+                orcamento,
+                atual.getDescricao(),
+                atual.getValorAlvo(),
+                atual.getPrazo(),
+                !atual.isAtivo()
+        );
+        objetivos.set(indice, candidato);
+    }
+
+    /**
+     * Valida que a sessão é a sessão ativa do login e que a conta dela está ativa, não bloqueada e
+     * gravada (com id). Devolve o utilizador da sessão ativa.
+     */
+    public Utilizador validarSessao(Sessao sessao, String acao) {
+        Objects.requireNonNull(acao, "A acao e obrigatoria.");
+        Sessao ativa = sessaoAtiva.get().orElse(null);
+        if (sessao == null || ativa == null || ativa != sessao || !ativa.isAtiva()) {
+            throw new SecurityException(SESSAO_INVALIDA + acao + ".");
+        }
+        Utilizador utilizador = ativa.getUtilizador();
+        if (utilizador == null || utilizador.getId() == null) {
+            throw new SecurityException(SESSAO_INVALIDA + acao + ".");
+        }
+        if (!utilizador.isAtivo()) {
+            throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
+        }
+        if (utilizador.isBloqueado()) {
+            throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
+        }
+        return utilizador;
+    }
+
+    // ------------------------------------------------------------------ autorização
+
+    /**
+     * Valida a sessão e lê na fonte de confiança as participações ativas atuais do utilizador.
+     * É chamado uma vez no início de cada operação; nada fica guardado entre operações.
+     */
+    private List<Participacao> participacoesAtuais(Sessao sessao, String acao) {
+        Long utilizadorId = validarSessao(sessao, acao).getId();
+        List<Participacao> lidas = fonteParticipacoes.participacoesAtivasDe(utilizadorId);
+        if (lidas == null) {
+            throw new IllegalStateException("A fonte de participacoes nao devolveu dados.");
+        }
+        List<Participacao> doUtilizador = new ArrayList<>();
+        for (Participacao p : lidas) {
+            if (p != null && utilizadorId.equals(p.utilizadorId())) { // defesa: so as do proprio utilizador
+                doUtilizador.add(p);
+            }
+        }
+        return List.copyOf(doUtilizador);
+    }
+
+    /** Participação ativa num agregado ativo, ou {@code null}. */
+    private static Participacao participacaoNoAgregado(List<Participacao> atuais, Long agregadoId) {
+        for (Participacao p : atuais) {
+            if (p.agregadoAtivo() && p.agregadoId().equals(agregadoId)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    /** Gestor atual do agregado, segundo a fonte de confiança lida nesta operação. */
+    private static void exigirGestor(List<Participacao> atuais, Agregado agregado, String acao) {
+        Objects.requireNonNull(agregado, "O agregado e obrigatorio.");
+        if (!agregado.isAtivo()) {
+            throw new IllegalStateException("O agregado selecionado esta desativado.");
+        }
+        Participacao p = participacaoNoAgregado(atuais, agregado.getId());
+        if (p == null || !p.gestor()) {
+            throw new SecurityException("Acesso negado: apenas o Gestor do agregado pode " + acao + ".");
+        }
+    }
+
+    // ------------------------------------------------------------------ resolução interna
+
+    private int indiceObjetivo(ObjetivoPoupanca objetivo) {
+        if (objetivo == null || objetivo.getId() == null) {
+            throw new IllegalArgumentException("Seleciona um objetivo na tabela.");
+        }
+        for (int i = 0; i < objetivos.size(); i++) {
+            if (objetivos.get(i).getId().equals(objetivo.getId())) {
+                return i;
+            }
+        }
+        throw new IllegalArgumentException("Este objetivo de poupanca nao pertence a este servico.");
+    }
+
+    /** Devolve o orçamento INTERNO com este id (nunca a referência recebida de fora). */
+    private OrcamentoAnual exigirOrcamentoExistente(OrcamentoAnual orcamento) {
+        if (orcamento == null || orcamento.getId() == null) {
+            throw new IllegalArgumentException("Seleciona um orcamento anual valido.");
+        }
+        for (OrcamentoAnual interno : orcamentos) {
+            if (interno.getId().equals(orcamento.getId())) {
+                return interno;
+            }
+        }
+        throw new IllegalArgumentException("O orcamento anual indicado nao existe na fonte de dados.");
+    }
+
+    private OrcamentoAnual exigirOrcamentoValido(OrcamentoAnual orcamento) {
+        OrcamentoAnual interno = exigirOrcamentoExistente(orcamento);
+        if (!interno.isAtivo() || !interno.isEditavel()) {
+            throw new IllegalStateException("O orcamento anual selecionado esta inativo ou fechado.");
+        }
+        if (!interno.getAgregado().isAtivo()) {
+            throw new IllegalStateException("O agregado do orcamento anual selecionado esta desativado.");
+        }
+        return interno;
+    }
+
+    // ------------------------------------------------------------------ cópias defensivas
+
+    private static OrcamentoAnual copiarOrcamento(OrcamentoAnual o) {
+        if (o.getId() == null) {
+            throw new IllegalArgumentException("Os orcamentos anuais tem de ter identificador.");
+        }
+        return new OrcamentoAnual(
+                o.getId(),
+                copiarAgregado(o.getAgregado()),
+                o.getAno(),
+                o.getDataConfirmacao(),
+                o.getDataFecho(),
+                o.isAtivo()
+        );
+    }
+
+    private static Agregado copiarAgregado(Agregado a) {
+        return new Agregado(a.getId(), a.getNome(), a.getDataCriacao(), a.isAtivo());
+    }
+
+    private static ObjetivoPoupanca copiarObjetivo(ObjetivoPoupanca o, Long id) {
+        return new ObjetivoPoupanca(
+                id,
+                copiarOrcamento(o.getOrcamentoAnual()),
+                o.getDescricao(),
+                o.getValorAlvo(),
+                o.getPrazo(),
+                o.isAtivo()
+        );
+    }
+
+    // ------------------------------------------------------------------ validação dos campos
+
+    private static boolean mesmoAgregado(Agregado a, Agregado b) {
+        return a == b || (a != null && a.equals(b));
+    }
+
+    private static String validarDescricao(String descricao) {
+        if (descricao == null || descricao.isBlank()) {
+            throw new IllegalArgumentException("A descricao do objetivo e obrigatoria.");
+        }
+        String limpa = descricao.trim();
+        if (limpa.length() > DESCRICAO_MAX) {
+            throw new IllegalArgumentException("A descricao nao pode ter mais de " + DESCRICAO_MAX + " caracteres.");
+        }
+        return limpa;
+    }
+
+    /** Positivo, no máximo 2 casas decimais e até DECIMAL(12,2). Recusa 1.001 em vez de arredondar. */
+    private static BigDecimal validarValorAlvo(BigDecimal valor) {
+        if (valor == null) {
+            throw new IllegalArgumentException("O valor alvo e obrigatorio.");
+        }
+        BigDecimal normalizado;
+        try {
+            normalizado = valor.setScale(CASAS_DECIMAIS, RoundingMode.UNNECESSARY);
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("O valor alvo so pode ter " + CASAS_DECIMAIS + " casas decimais.", e);
+        }
+        if (normalizado.signum() <= 0) {
+            throw new IllegalArgumentException("O valor alvo tem de ser maior que zero.");
+        }
+        if (normalizado.compareTo(VALOR_MAXIMO) > 0) {
+            throw new IllegalArgumentException("O valor alvo nao pode ser superior a " + VALOR_MAXIMO + ".");
+        }
+        return normalizado;
+    }
+
+    private static LocalDate validarPrazo(LocalDate prazo) {
+        if (prazo == null) {
+            throw new IllegalArgumentException("O prazo do objetivo e obrigatorio.");
+        }
+        return prazo;
+    }
+}
