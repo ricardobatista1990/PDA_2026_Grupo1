@@ -1,6 +1,7 @@
 package com.gestaofinanceira.service;
 
 import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.movimentos.DespesaDividida;
@@ -83,11 +84,17 @@ public class DespesaDivididaService {
         }
 
         // Só o autor do movimento o pode dividir, com participação ativa no agregado
-        if (procurarMembroAtivo(movimento.getAgregado(), autenticado) == null) {
+        Membro autor = procurarMembroAtivo(movimento.getAgregado(), autenticado);
+        if (autor == null) {
             throw new IllegalArgumentException("O utilizador autenticado não tem participação ativa neste agregado.");
         }
         if (!autenticado.equals(movimento.getUtilizador())) {
             throw new IllegalArgumentException("Só o autor do movimento o pode dividir.");
+        }
+
+        // Só os adultos podem dividir despesas (RN-16)
+        if (PapelAgregado.CRIANCA.equalsIgnoreCase(autor.getPapelAgregado().getDesignacao())) {
+            throw new IllegalArgumentException("Só os adultos podem dividir despesas.");
         }
 
         // Só se dividem despesas
@@ -106,23 +113,12 @@ public class DespesaDivididaService {
 
         // Cria todas as partes primeiro; só no fim são guardadas (se uma falhar, nenhuma fica)
         EstadoDespesaDividida pendente = procurarEstado(ESTADO_PENDENTE);
-        BigDecimal total = movimento.getValor();
-        BigDecimal somaValores = BigDecimal.ZERO;
+        List<BigDecimal> valores = calcularValores(movimento.getValor(), new ArrayList<>(percentagens.values()));
         List<DespesaDividida> novas = new ArrayList<>();
         int posicao = 0;
         for (Map.Entry<Utilizador, BigDecimal> entrada : percentagens.entrySet()) {
+            novas.add(new DespesaDividida(movimento, entrada.getKey(), pendente, entrada.getValue(), valores.get(posicao)));
             posicao++;
-
-            // A última parte fica com o que sobra, para a soma dos valores ser igual ao movimento
-            BigDecimal valor;
-            if (posicao == percentagens.size()) {
-                valor = total.subtract(somaValores);
-            } else {
-                valor = total.multiply(entrada.getValue()).divide(CEM, 2, RoundingMode.HALF_UP);
-            }
-            somaValores = somaValores.add(valor);
-
-            novas.add(new DespesaDividida(movimento, entrada.getKey(), pendente, entrada.getValue(), valor));
         }
 
         partes.addAll(novas);
@@ -156,8 +152,90 @@ public class DespesaDivididaService {
 
         // O novo estado é procurado antes de alterar a parte
         EstadoDespesaDividida novoEstado = procurarEstado(aceitar ? ESTADO_APROVADA : ESTADO_RECUSADA);
+        if (!aceitar) {
+            passarParaAutor(movimento, parte);
+        }
         parte.setEstadoDespesaDividida(novoEstado);
         return parte;
+    }
+
+    // Na recusa, o valor da parte continua imputado ao autor do movimento (RN-17)
+    private void passarParaAutor(Movimento movimento, DespesaDividida recusada) {
+        Utilizador autor = movimento.getUtilizador();
+        if (autor.equals(recusada.getUtilizador())) {
+            throw new IllegalArgumentException("O autor do movimento não pode recusar a sua própria parte.");
+        }
+
+        // Soma a parte recusada à parte do autor (se o autor ainda não tiver parte, ela é criada Aprovada)
+        DespesaDividida parteDoAutor = procurarParte(movimento, autor);
+        BigDecimal percentagem = recusada.getPercentagem();
+        BigDecimal valor = recusada.getValor();
+        EstadoDespesaDividida estado = procurarEstado(ESTADO_APROVADA);
+        if (parteDoAutor != null) {
+            percentagem = percentagem.add(parteDoAutor.getPercentagem());
+            valor = valor.add(parteDoAutor.getValor());
+            estado = parteDoAutor.getEstadoDespesaDividida();
+        }
+
+        // Valida os novos valores numa cópia antes de alterar
+        DespesaDividida acumulada = new DespesaDividida(movimento, autor, estado, percentagem, valor);
+
+        if (parteDoAutor == null) {
+            partes.add(acumulada);
+        } else {
+            parteDoAutor.setPercentagem(percentagem);
+            parteDoAutor.setValor(valor);
+        }
+    }
+
+    // Calcula o valor de cada parte (pela ordem das percentagens); os valores somam sempre o total
+    private List<BigDecimal> calcularValores(BigDecimal total, List<BigDecimal> percentagens) {
+        BigDecimal centimo = new BigDecimal("0.01");
+        BigDecimal totalComDuasCasas = total.setScale(2);
+        List<BigDecimal> valores = new ArrayList<>();
+        List<BigDecimal> restos = new ArrayList<>();
+        BigDecimal soma = BigDecimal.ZERO;
+
+        // Cada parte começa com o valor arredondado para baixo; guarda-se o resto de cada uma
+        for (BigDecimal percentagem : percentagens) {
+            BigDecimal exato = totalComDuasCasas.multiply(percentagem).divide(CEM);
+            BigDecimal base = exato.setScale(2, RoundingMode.DOWN);
+            valores.add(base);
+            restos.add(exato.subtract(base));
+            soma = soma.add(base);
+        }
+
+        // Os cêntimos que faltam vão, um a um, para a parte com maior resto (em empate, a primeira)
+        int centimosEmFalta = totalComDuasCasas.subtract(soma).movePointRight(2).intValue();
+        for (int i = 0; i < centimosEmFalta; i++) {
+            int indice = indiceDoMaior(restos);
+            valores.set(indice, valores.get(indice).add(centimo));
+            restos.set(indice, BigDecimal.valueOf(-1));
+        }
+
+        // Nenhuma parte pode ficar a zero: se acontecer, tira-se um cêntimo à maior parte
+        for (int i = 0; i < valores.size(); i++) {
+            if (valores.get(i).signum() == 0) {
+                int maior = indiceDoMaior(valores);
+                if (valores.get(maior).compareTo(centimo) <= 0) {
+                    throw new IllegalArgumentException("O valor do movimento é demasiado pequeno para esta divisão.");
+                }
+                valores.set(maior, valores.get(maior).subtract(centimo));
+                valores.set(i, centimo);
+            }
+        }
+        return valores;
+    }
+
+    // Devolve a posição do maior valor da lista (a primeira, em caso de empate)
+    private int indiceDoMaior(List<BigDecimal> lista) {
+        int indice = 0;
+        for (int i = 1; i < lista.size(); i++) {
+            if (lista.get(i).compareTo(lista.get(indice)) > 0) {
+                indice = i;
+            }
+        }
+        return indice;
     }
 
     // Devolve o utilizador da sessão ativa (erro se não houver sessão)
