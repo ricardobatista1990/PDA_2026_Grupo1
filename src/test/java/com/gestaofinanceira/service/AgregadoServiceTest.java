@@ -1646,10 +1646,45 @@ class AgregadoServiceTest {
             assertEquals(TipoTrabalhador.DESIGNACAO_CONTA_OUTREM, detAdulto.getTipoTrabalhador().getDesignacao());
             assertEquals(EstadoParticipacao.DESIGNACAO_ATIVA, detAdulto.getEstadoParticipacao().getDesignacao());
 
-            // Cópias 2-hop continuam rastreadas no IdentityHashMap e são aceites como identidade confiável
+            // Cópias 2-hop de Agregado e Membro continuam rastreadas, exigindo a instância canónica viva como solicitante
             DetalheMembro segundaHop = servico.consultarDetalheMembro(
-                    proprioAdulto.getAgregado(), proprioAdulto.getMembro(), proprioAdulto.getUtilizador());
+                    proprioAdulto.getAgregado(), proprioAdulto.getMembro(), regAdulto.getUtilizador());
             assertEquals("Bruno", segundaHop.getUtilizador().getNome());
+
+            // Cópias de leitura de Utilizador extraídas de consultarDetalheMembro, listarMembrosAtivos e obterGestorAtivo
+            // são rejeitadas como solicitante nas operações de consulta da D07 (D05: copiasUtilizadorEmitidas)
+            Utilizador copiaAdultoDetalhe = proprioAdulto.getUtilizador();
+            Utilizador copiaGestorDetalhe = detInd.getUtilizador();
+            Utilizador copiaGestorObter = servico.obterGestorAtivo(ag, regGestor.getUtilizador()).getUtilizador();
+            Utilizador copiaGestorLista = servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "ana@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            Utilizador copiaAdultoLista = servico.listarMembrosAtivos(ag, regAdulto.getUtilizador()).stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "bruno@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            for (Utilizador copiaLeitura : List.of(copiaAdultoDetalhe, copiaAdultoLista)) {
+                assertThrows(IllegalStateException.class,
+                        () -> servico.consultarDetalheMembro(
+                                proprioAdulto.getAgregado(), proprioAdulto.getMembro(), copiaLeitura));
+                assertThrows(IllegalStateException.class,
+                        () -> servico.listarMembrosPorEstado(ag, estadoAtivo, copiaLeitura));
+            }
+            for (Utilizador copiaGestor : List.of(copiaGestorDetalhe, copiaGestorObter, copiaGestorLista)) {
+                assertThrows(IllegalStateException.class,
+                        () -> servico.consultarDetalheMembro(ag, mAdulto, copiaGestor));
+                assertThrows(IllegalStateException.class,
+                        () -> servico.listarMembros(ag, copiaGestor, false));
+                assertThrows(IllegalStateException.class,
+                        () -> servico.listarMembros(ag, copiaGestor, true));
+                assertThrows(IllegalStateException.class,
+                        () -> servico.listarMembrosPorEstado(ag, estadoAtivo, copiaGestor));
+                assertThrows(IllegalStateException.class,
+                        () -> servico.listarMembrosPorEstado(ag, estadoPendente, copiaGestor));
+            }
 
             // Construtor público de DetalheMembro valida nulo, sanitiza credenciais e preserva equals/hashCode com ID
             assertThrows(IllegalArgumentException.class, () -> new DetalheMembro(null, false, false));
@@ -1935,9 +1970,37 @@ class AgregadoServiceTest {
             Membro mPendente = servico.registarMembro(new Membro(602L, regPendente.getUtilizador(), ag, papelMembro,
                     estadoPendente, null, null, null, DATA_BASE, null));
 
-            // 1) Adulto Ativa sai usando cópia 2-hop vinda de DetalheMembro
+            // 1) Cópias de leitura de Utilizador (consultarDetalheMembro / listarMembrosAtivos / obterGestorAtivo)
+            //    são rejeitadas como solicitante em sairDoAgregado e removerMembro (D05: copiasUtilizadorEmitidas)
             DetalheMembro detProprio = servico.consultarDetalheMembro(ag, mAtivo, regAtivo.getUtilizador());
-            Membro saiuAtivo = servico.sairDoAgregado(detProprio.getAgregado(), detProprio.getUtilizador());
+            DetalheMembro detGestor = servico.consultarDetalheMembro(
+                    ag, criacao.getMembroGestor(), regGestor.getUtilizador());
+            Utilizador copiaAtivoLista = servico.listarMembrosAtivos(ag, regAtivo.getUtilizador()).stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "bruno@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            Utilizador copiaGestorObter = servico.obterGestorAtivo(ag, regGestor.getUtilizador()).getUtilizador();
+            Utilizador copiaGestorLista = servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "ana@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            assertThrows(IllegalStateException.class,
+                    () -> servico.sairDoAgregado(detProprio.getAgregado(), detProprio.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.sairDoAgregado(ag, copiaAtivoLista));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.sairDoAgregado(ag, copiaGestorObter));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mAtivo, detGestor.getUtilizador()));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mAtivo, copiaGestorObter));
+            assertThrows(IllegalStateException.class,
+                    () -> servico.removerMembro(ag, mAtivo, copiaGestorLista));
+
+            // Adulto Ativa sai usando cópia 2-hop de Agregado vinda de DetalheMembro e instância canónica viva
+            Membro saiuAtivo = servico.sairDoAgregado(detProprio.getAgregado(), regAtivo.getUtilizador());
             verificarSemCredenciais(saiuAtivo, regAtivo.getUtilizador().getPalavraPasse());
             assertEquals(EstadoParticipacao.DESIGNACAO_SAIU, saiuAtivo.getEstadoParticipacao().getDesignacao());
             assertEquals(dataSaidaEsperada, saiuAtivo.getDataSaida());
@@ -2165,9 +2228,25 @@ class AgregadoServiceTest {
             int totalAgregadosAntes = ((List<?>) campoAgregados.get(servico)).size();
             int totalMembrosAntes = ((List<?>) campoMembros.get(servico)).size();
 
-            // Eliminar usando cópia 2-hop vinda de DetalheAgregado
+            // Cópias de leitura de Utilizador emitidas pelo serviço são rejeitadas como solicitante em eliminarAgregado
             DetalheAgregado detAntes = servico.consultarAgregado(ag, regGestor.getUtilizador());
-            Agregado eliminado = servico.eliminarAgregado(detAntes.getAgregado(), detAntes.getGestorAtivo().getUtilizador());
+            Utilizador copiaGestorDetalheAg = detAntes.getGestorAtivo().getUtilizador();
+            Utilizador copiaGestorDetalheMembro = servico.consultarDetalheMembro(
+                    ag, detAntes.getGestorAtivo(), regGestor.getUtilizador()).getUtilizador();
+            Utilizador copiaGestorObter = servico.obterGestorAtivo(ag, regGestor.getUtilizador()).getUtilizador();
+            Utilizador copiaGestorLista = servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).stream()
+                    .map(Membro::getUtilizador)
+                    .filter(u -> "ana@exemplo.pt".equals(u.getEmail()))
+                    .findFirst()
+                    .orElseThrow();
+            for (Utilizador copiaGestor : List.of(
+                    copiaGestorDetalheAg, copiaGestorDetalheMembro, copiaGestorObter, copiaGestorLista)) {
+                assertThrows(IllegalStateException.class,
+                        () -> servico.eliminarAgregado(detAntes.getAgregado(), copiaGestor));
+            }
+
+            // Eliminar usando cópia 2-hop de Agregado vinda de DetalheAgregado e instância canónica viva do gestor
+            Agregado eliminado = servico.eliminarAgregado(detAntes.getAgregado(), regGestor.getUtilizador());
             assertFalse(eliminado.isAtivo());
             assertEquals(90L, eliminado.getId());
             assertEquals("Casa Partilhada", eliminado.getNome());
@@ -2275,9 +2354,12 @@ class AgregadoServiceTest {
             assertThrows(IllegalStateException.class, () -> servico.eliminarAgregado(ag, admin));
             assertThrows(IllegalStateException.class, () -> servico.eliminarAgregado(ag, regExterno.getUtilizador()));
 
-            // Spoofing por ID, cópia de outro AgregadoService e cópia de DTO público -> IllegalStateException
+            // Spoofing por ID, cópia de leitura do próprio serviço, cópia de outro AgregadoService e DTO público -> IllegalStateException
             assertThrows(IllegalStateException.class,
                     () -> servico.eliminarAgregado(ag, fabricarSpoofComMesmoId(regGestor.getUtilizador())));
+            Utilizador copiaProprioServico = servico.obterGestorAtivo(
+                    ag, regGestor.getUtilizador()).getUtilizador();
+            assertThrows(IllegalStateException.class, () -> servico.eliminarAgregado(ag, copiaProprioServico));
             Utilizador copiaOutroServico = outroServico.obterGestorAtivo(
                     regGestor.getAgregado(), regGestor.getUtilizador()).getUtilizador();
             assertThrows(IllegalStateException.class, () -> servico.eliminarAgregado(ag, copiaOutroServico));
@@ -2288,13 +2370,11 @@ class AgregadoServiceTest {
             Agregado naoRegistado = new Agregado(999L, "Fantasma", DATA_BASE, true);
             assertThrows(IllegalStateException.class, () -> servico.eliminarAgregado(naoRegistado, regGestor.getUtilizador()));
 
-            // Conta do gestor bloqueada/inativa -> IllegalStateException
-            regGestor.getUtilizador().bloquear(DATA_BASE);
+            // Tipo de utilizador do gestor inativo (via fluxo autorizado do AuthService) -> IllegalStateException
+            authService.atualizarCatalogoTipoAdulto(new TipoUtilizador(
+                    tipoAdulto.getId(), TipoUtilizador.DESIGNACAO_ADULTO, tipoAdulto.getDescricao(), false));
             assertThrows(IllegalStateException.class, () -> servico.eliminarAgregado(ag, regGestor.getUtilizador()));
-            regGestor.getUtilizador().desbloquear();
-            regGestor.getUtilizador().desativar();
-            assertThrows(IllegalStateException.class, () -> servico.eliminarAgregado(ag, regGestor.getUtilizador()));
-            regGestor.getUtilizador().ativar();
+            authService.atualizarCatalogoTipoAdulto(tipoAdulto);
 
             // Catálogo corrompido -> IllegalStateException
             removidoMutavel.setDesignacao("Corrompido");
@@ -2302,6 +2382,17 @@ class AgregadoServiceTest {
             removidoMutavel.setDesignacao(EstadoParticipacao.DESIGNACAO_REMOVIDO);
 
             // Após todas as rejeições, o agregado continua ativo e íntegro
+            assertTrue(servico.procurarPorId(91L, regGestor.getUtilizador()).isPresent());
+
+            // Conta do gestor bloqueada (em conta/agregado dedicados, sem invocar desbloquear() diretamente) -> IllegalStateException
+            ResultadoRegisto regGestorBloqueado = authService.registarConta(
+                    "Gestor Bloqueado", "gestor.bloqueado@exemplo.pt", "SenhaForte6!");
+            ResultadoCriacaoAgregado criacaoBloqueada = servico.criarAgregado(
+                    regGestorBloqueado.getUtilizador(), "Casa Bloqueada");
+            Agregado agBloqueado = servico.atribuirIdAgregado(criacaoBloqueada.getAgregado(), 95L);
+            regGestorBloqueado.getUtilizador().bloquear(DATA_BASE);
+            assertThrows(IllegalStateException.class,
+                    () -> servico.eliminarAgregado(agBloqueado, regGestorBloqueado.getUtilizador()));
             assertTrue(servico.procurarPorId(91L, regGestor.getUtilizador()).isPresent());
         }
 
