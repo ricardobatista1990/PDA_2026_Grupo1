@@ -11,8 +11,9 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -53,8 +54,11 @@ public class RecuperacaoPasswordService {
     public static final String MARCADOR_CODIGO = "codigo";
     public static final String MARCADOR_MINUTOS = "minutos";
 
-    private static final String PREFIXO_HASH = "sha256";
-    private static final int TAMANHO_SALT_BYTES = 16;
+    private static final String PREFIXO_HASH = "hmac-sha256";
+    private static final String PROPRIEDADE_SEGREDO_HMAC = "recuperacao.otp.hmac.secret";
+    private static final String VARIAVEL_SEGREDO_HMAC = "RECUPERACAO_OTP_HMAC_SECRET";
+    private static final String CONTEXTO_HMAC = "gestao-financeira:recuperacao-password:v1:";
+    private static final int TAMANHO_MINIMO_SEGREDO_BYTES = 32;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final NotificacaoService notificacaoService;
@@ -62,6 +66,7 @@ public class RecuperacaoPasswordService {
     private final ArmazenamentoCodigos armazenamento;
     private final int validadeMinutos;
     private final Clock relogio;
+    private final SecretKeySpec chaveHmac;
 
     /**
      * Construtor com validade padrão (15 minutos) e relógio do sistema.
@@ -70,7 +75,7 @@ public class RecuperacaoPasswordService {
                                       TemplateNotificacao templateRecuperacao,
                                       ArmazenamentoCodigos armazenamento) {
         this(notificacaoService, templateRecuperacao, armazenamento, VALIDADE_MINUTOS_PADRAO,
-                Clock.systemDefaultZone());
+                Clock.systemDefaultZone(), obterSegredoHmacConfigurado());
     }
 
     /**
@@ -86,6 +91,15 @@ public class RecuperacaoPasswordService {
                                       TemplateNotificacao templateRecuperacao,
                                       ArmazenamentoCodigos armazenamento,
                                       int validadeMinutos, Clock relogio) {
+        this(notificacaoService, templateRecuperacao, armazenamento, validadeMinutos, relogio,
+                obterSegredoHmacConfigurado());
+    }
+
+    /** Construtor com segredo HMAC fornecido por configuração externa, nunca pela BD. */
+    public RecuperacaoPasswordService(NotificacaoService notificacaoService,
+                                      TemplateNotificacao templateRecuperacao,
+                                      ArmazenamentoCodigos armazenamento,
+                                      int validadeMinutos, Clock relogio, String segredoHmac) {
         if (notificacaoService == null) {
             throw new IllegalArgumentException("O serviço de notificações é obrigatório.");
         }
@@ -105,6 +119,7 @@ public class RecuperacaoPasswordService {
         if (relogio == null) {
             throw new IllegalArgumentException("O relógio é obrigatório.");
         }
+        this.chaveHmac = criarChaveHmac(segredoHmac);
         this.notificacaoService = notificacaoService;
         this.templateRecuperacao = templateRecuperacao;
         this.armazenamento = armazenamento;
@@ -258,6 +273,11 @@ public class RecuperacaoPasswordService {
         if (gestor == null || crianca == null) {
             throw new IllegalArgumentException("O gestor e a criança são obrigatórios.");
         }
+        Utilizador contaGestor = gestor.getUtilizador();
+        if (contaGestor == null || !contaGestor.isAtivo() || contaGestor.isBloqueado()) {
+            throw new IllegalStateException(
+                    "A conta do Gestor tem de estar ativa e não pode estar bloqueada.");
+        }
         if (!gestor.isAtivo() || gestor.getPapelAgregado() == null
                 || !PapelAgregado.GESTOR.equalsIgnoreCase(gestor.getPapelAgregado().getDesignacao())) {
             throw new IllegalStateException("Só o Gestor ativo do agregado pode recuperar a palavra-passe de uma criança.");
@@ -280,45 +300,79 @@ public class RecuperacaoPasswordService {
     // ---------------------------------------------------------------- hash do código
 
     /**
-     * Calcula o hash de um código (SHA-256 com salt aleatório). Formato: {@code sha256$salt$hash}.
-     * O código em texto simples nunca é guardado.
+     * Calcula um verificador HMAC-SHA-256 do código.
+     * Formato: {@code hmac-sha256$<digest-base64>}. Sem o segredo externo à BD,
+     * a leitura da tabela não permite testar offline o espaço de um milhão de códigos.
      */
-    static String gerarHashCodigo(String codigoTexto) {
-        byte[] salt = new byte[TAMANHO_SALT_BYTES];
-        RANDOM.nextBytes(salt);
-        byte[] hash = sha256(salt, codigoTexto);
-        return PREFIXO_HASH + "$" + Base64.getEncoder().encodeToString(salt)
-                + "$" + Base64.getEncoder().encodeToString(hash);
+    private String gerarHashCodigo(String codigoTexto) {
+        return PREFIXO_HASH + "$" + Base64.getEncoder().encodeToString(calcularHmac(codigoTexto));
     }
 
-    /**
-     * Confirma se o código escrito corresponde ao hash guardado.
-     */
-    static boolean verificarCodigo(String codigoTexto, String hashGuardado) {
-        if (codigoTexto == null || hashGuardado == null) {
-            return false;
-        }
-        String[] partes = hashGuardado.split("\\$", -1);
-        if (partes.length != 3 || !PREFIXO_HASH.equals(partes[0])) {
+    /** Confirma o código com comparação em tempo constante. */
+    private boolean verificarCodigo(String codigoTexto, String hashGuardado) {
+        if (codigoTexto == null || !formatoHashSeguroValido(hashGuardado)) {
             return false;
         }
         try {
-            byte[] salt = Base64.getDecoder().decode(partes[1]);
-            byte[] esperado = Base64.getDecoder().decode(partes[2]);
-            return MessageDigest.isEqual(esperado, sha256(salt, codigoTexto));
+            byte[] esperado = Base64.getDecoder().decode(hashGuardado.substring(PREFIXO_HASH.length() + 1));
+            return MessageDigest.isEqual(esperado, calcularHmac(codigoTexto));
         } catch (IllegalArgumentException e) {
             return false;
         }
     }
 
-    private static byte[] sha256(byte[] salt, String texto) {
+    /**
+     * Validação estrutural do valor persistido: exige HMAC-SHA-256 com digest de 256 bits.
+     * O digest não permite verificar candidatos sem o segredo externo.
+     */
+    static boolean formatoHashSeguroValido(String hashGuardado) {
+        if (hashGuardado == null) return false;
+        String prefixo = PREFIXO_HASH + "$";
+        if (!hashGuardado.startsWith(prefixo)) return false;
         try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            digest.update(salt);
-            return digest.digest(texto.getBytes(StandardCharsets.UTF_8));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 não está disponível.", e);
+            return Base64.getDecoder().decode(hashGuardado.substring(prefixo.length())).length == 32;
+        } catch (IllegalArgumentException e) {
+            return false;
         }
+    }
+
+    private byte[] calcularHmac(String codigoTexto) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(chaveHmac);
+            mac.update(CONTEXTO_HMAC.getBytes(StandardCharsets.UTF_8));
+            return mac.doFinal(codigoTexto.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException("Não foi possível calcular o verificador HMAC do código.", e);
+        }
+    }
+
+    private static String obterSegredoHmacConfigurado() {
+        String segredo = System.getProperty(PROPRIEDADE_SEGREDO_HMAC);
+        if (segredo == null || segredo.isBlank()) segredo = System.getenv(VARIAVEL_SEGREDO_HMAC);
+        if (segredo == null || segredo.isBlank()) {
+            throw new IllegalStateException("Falta configurar o segredo OTP HMAC através de -D"
+                    + PROPRIEDADE_SEGREDO_HMAC + " ou da variável de ambiente " + VARIAVEL_SEGREDO_HMAC + ".");
+        }
+        return segredo;
+    }
+
+    private static SecretKeySpec criarChaveHmac(String segredo) {
+        if (segredo == null || segredo.isBlank()) {
+            throw new IllegalArgumentException("O segredo OTP HMAC é obrigatório.");
+        }
+        final byte[] chave;
+        try {
+            chave = Base64.getDecoder().decode(segredo.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "O segredo OTP HMAC tem de ser uma chave aleatória codificada em Base64.", e);
+        }
+        if (chave.length < TAMANHO_MINIMO_SEGREDO_BYTES) {
+            throw new IllegalArgumentException(
+                    "O segredo OTP HMAC tem de representar pelo menos 32 bytes aleatórios.");
+        }
+        return new SecretKeySpec(chave, "HmacSHA256");
     }
 
     // ---------------------------------------------------------------- auxiliares
