@@ -69,11 +69,12 @@ public class PropostaOrcamentoService {
 
     /**
      * Opção 2: distribui uma percentagem do rendimento em <b>partes iguais</b> pelas rubricas de
-     * gasto escolhidas. O que sobra na divisão (cêntimos nos valores, centésimas nas
-     * percentagens) vai para as primeiras, para <b>as duas somas</b> darem certo.
+     * gasto escolhidas. As percentagens são repartidas primeiro; os valores monetários
+     * são calculados a partir das percentagens acumuladas, com arredondamento a cêntimos.
      *
-     * <p>Exemplo: rendimento 18 000 €, distribuir 80% = 14 400 € por 3 rubricas = 4 800 € cada,
-     * com 26,67% + 26,67% + 26,66% = 80%. Com 100% por 3: 33,34% + 33,33% + 33,33% = 100%.</p>
+     * <p>Exemplo: rendimento 18 000 €, distribuir 80% por 3 rubricas:
+     * 26,67% → 4 800,60 €, 26,67% → 4 800,60 € e 26,66% → 4 798,80 €.
+     * Assim, cada valor corresponde à percentagem guardada e os totais fecham.</p>
      */
     public List<LinhaOrcamento> gerarEmPartesIguais(OrcamentoAnual orcamento, List<LinhaOrcamento> linhasExistentes,
             BigDecimal percentagemADistribuir, List<Rubrica> rubricas) {
@@ -89,14 +90,25 @@ public class PropostaOrcamentoService {
             verificadas.add(rubrica);
         }
 
-        BigDecimal total = rendimento.multiply(percentagem).divide(CEM, CASAS, RoundingMode.HALF_UP);
         int n = verificadas.size();
-        List<BigDecimal> valores = repartirEmPartesIguais(total, n);
+
+        // A percentagem é a base da distribuição. Os valores são calculados a partir
+        // das percentagens acumuladas, evitando divergências entre os dois campos.
         List<BigDecimal> percentagens = repartirEmPartesIguais(percentagem, n);
+        BigDecimal percentagemAcumulada = BigDecimal.ZERO;
+        BigDecimal valorAtribuido = BigDecimal.ZERO;
 
         List<LinhaOrcamento> proposta = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            proposta.add(new LinhaOrcamento(orcamento, verificadas.get(i), valores.get(i), percentagens.get(i)));
+            BigDecimal p = percentagens.get(i);
+            percentagemAcumulada = percentagemAcumulada.add(p);
+
+            BigDecimal novoTotal = rendimento.multiply(percentagemAcumulada)
+                    .divide(CEM, CASAS, RoundingMode.HALF_UP);
+            BigDecimal valorLinha = novoTotal.subtract(valorAtribuido);
+
+            proposta.add(new LinhaOrcamento(orcamento, verificadas.get(i), valorLinha, p));
+            valorAtribuido = novoTotal;
         }
         return proposta;
     }
