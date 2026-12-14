@@ -1,4 +1,4 @@
-package com.gestaofinanceira.service.validarNIF;
+package com.gestaofinanceira.service.validarnif;
 
 /**
  * Peça que pergunta a uma API externa (nif.pt) os dados de uma empresa portuguesa.

@@ -1,4 +1,4 @@
-package com.gestaofinanceira.service.lerPDF;
+package com.gestaofinanceira.service.lerpdf;
 
 import java.nio.file.Path;
 

@@ -1,6 +1,7 @@
-package com.gestaofinanceira.service.validarNIF;
+package com.gestaofinanceira.service.validarnif;
 
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
+import com.gestaofinanceira.model.integracao.ValidacaoException;
 
 import java.util.List;
 import java.util.Locale;
@@ -64,6 +65,9 @@ public class NifService {
         if (limpo == null) {
             throw new IllegalArgumentException("O NIF é obrigatório.");
         }
+        if (limpo.length() > Fornecedor.MAX_NIF) {
+            throw new IllegalArgumentException("O NIF não pode ter mais de " + Fornecedor.MAX_NIF + " carateres.");
+        }
         if (pareceNifPortugues(limpo) && !isNifPortuguesValido(limpo)) {
             throw new IllegalArgumentException("O NIF " + limpo + " não é válido (dígito de controlo incorreto).");
         }
@@ -87,6 +91,11 @@ public class NifService {
         }
         Fornecedor novo = new Fornecedor(limpo, dados.getDenominacao().trim(), dados.getCae().trim());
         novo.validarPelaApi();
+        try {
+            novo.validar();
+        } catch (ValidacaoException e) {
+            return null; // resposta da API fora dos limites do modelo/SQL: continua manual
+        }
         fornecedores.add(novo);
         return novo;
     }
@@ -94,8 +103,12 @@ public class NifService {
     /**
      * Cria um fornecedor com os dados escritos pelo utilizador, <b>por validar</b>
      * (estrangeiro ou quando a API não respondeu). Se o NIF já existir, devolve o existente.
+     * <p>
+     * Valida todos os campos (incluindo {@link Fornecedor#validar()} e os limites 20/255/10 do SQL)
+     * <b>antes</b> de alterar a lista (operação atómica).
      *
-     * @throws IllegalArgumentException se faltar algum dado ou um NIF português tiver o dígito errado
+     * @throws IllegalArgumentException se faltar algum dado, se exceder os limites do modelo/SQL
+     *                                  ou se um NIF português tiver o dígito errado
      */
     public Fornecedor criarManual(String nif, String denominacao, String cae, List<Fornecedor> fornecedores) {
         if (fornecedores == null) {
@@ -108,13 +121,20 @@ public class NifService {
         if (pareceNifPortugues(limpo) && !isNifPortuguesValido(limpo)) {
             throw new IllegalArgumentException("O NIF " + limpo + " não é válido (dígito de controlo incorreto).");
         }
+
+        Fornecedor candidato = new Fornecedor(limpo, denominacao.trim(), cae.trim()); // fica validado = false
+        try {
+            candidato.validar();
+        } catch (ValidacaoException e) {
+            throw new IllegalArgumentException(e.getMessage(), e);
+        }
+
         Fornecedor existente = procurar(limpo, fornecedores);
         if (existente != null) {
             return reutilizar(existente);   // não cria um 2.º com o mesmo NIF (UNIQUE no SQL)
         }
-        Fornecedor novo = new Fornecedor(limpo, denominacao.trim(), cae.trim()); // fica validado = false
-        fornecedores.add(novo);
-        return novo;
+        fornecedores.add(candidato);
+        return candidato;
     }
 
     /**
@@ -147,13 +167,13 @@ public class NifService {
         return existente;
     }
 
-    /** Tira espaços e o prefixo "PT" (ex.: "PT 501 964 843" → "501964843"). */
+    /** Tira espaços e o prefixo "PT" de NIFs portugueses (ex.: "PT 501 964 843" → "501964843"). */
     public static String limpar(String nif) {
         if (nif == null) {
             return null;
         }
-        String limpo = nif.replace(" ", "").trim().toUpperCase(Locale.ROOT);
-        if (limpo.startsWith("PT") && limpo.length() == 11) {
+        String limpo = nif.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+        if (limpo.startsWith("PT") && limpo.length() == 11 && limpo.substring(2).matches("\\d{9}")) {
             limpo = limpo.substring(2);
         }
         return limpo.isEmpty() ? null : limpo;

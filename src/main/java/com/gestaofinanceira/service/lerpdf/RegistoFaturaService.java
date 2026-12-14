@@ -1,14 +1,16 @@
-package com.gestaofinanceira.service.lerPDF;
+package com.gestaofinanceira.service.lerpdf;
 
-import com.gestaofinanceira.service.validarNIF.NifService;
+import com.gestaofinanceira.service.validarnif.NifService;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.documentopdf.DocumentoPdf;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
+import com.gestaofinanceira.model.integracao.ValidacaoException;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Confirmar e gravar o movimento lido de uma fatura (PK3 · UC18 com UC19 · RF-DOC-06 e RF-DOC-07).
@@ -42,6 +44,7 @@ public class RegistoFaturaService {
         Movimento ultimo = null;
         for (Movimento movimento : movimentos) {
             if (movimento == null || !Boolean.TRUE.equals(movimento.getAtivo())
+                    || movimento.getDataDocumento() == null
                     || !mesmoFornecedor(movimento.getFornecedor(), fornecedor)) {
                 continue;
             }
@@ -76,9 +79,21 @@ public class RegistoFaturaService {
         if (!leitura.isCompleta()) {
             throw new IllegalArgumentException("Falta preencher: " + String.join(", ", leitura.camposEmFalta()) + ".");
         }
-        if (fornecedor != null && leitura.getNif() != null
-                && !NifService.limpar(leitura.getNif()).equals(NifService.limpar(fornecedor.getNif()))) {
-            throw new IllegalArgumentException("O fornecedor escolhido não tem o NIF da fatura.");
+        if (fornecedor != null) {
+            try {
+                fornecedor.validar();
+            } catch (ValidacaoException e) {
+                throw new IllegalArgumentException(e.getMessage(), e);
+            }
+            String nifFornecedor = NifService.limpar(fornecedor.getNif());
+            if (NifService.pareceNifPortugues(nifFornecedor) && !NifService.isNifPortuguesValido(nifFornecedor)) {
+                throw new IllegalArgumentException(
+                        "O NIF " + nifFornecedor + " não é válido (dígito de controlo incorreto).");
+            }
+            if (leitura.getNif() != null
+                    && !Objects.equals(NifService.limpar(leitura.getNif()), nifFornecedor)) {
+                throw new IllegalArgumentException("O fornecedor escolhido não tem o NIF da fatura.");
+            }
         }
 
         // 1) Criar os objetos (validam-se a si próprios; nada guardado ainda)
