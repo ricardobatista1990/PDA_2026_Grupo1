@@ -1,6 +1,5 @@
 package com.gestaofinanceira.service.gerirConvites;
 
-import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
@@ -19,17 +18,27 @@ public class EmailConvite {
     public static final String MARCADOR_GESTOR = "gestor";
     public static final String MARCADOR_EMAIL = "email";
 
-    private final NotificacaoService notificacaoService;
+    /**
+     * Contrato mínimo para envio do e-mail de convite.
+     * A implementação concreta pode ser ligada ao NotificacaoService quando essa
+     * integração estiver disponível, através de uma referência a método.
+     */
+    @FunctionalInterface
+    public interface EnvioEmail {
+        void enviarEmail(String destinatario, TemplateNotificacao template, Map<String, String> valores);
+    }
+
+    private final EnvioEmail envioEmail;
     private final TemplateNotificacao templateConvite;
 
-    public EmailConvite(NotificacaoService notificacaoService, TemplateNotificacao templateConvite) {
-        if (notificacaoService == null) {
-            throw new IllegalArgumentException("O serviço de notificações é obrigatório.");
+    public EmailConvite(EnvioEmail envioEmail, TemplateNotificacao templateConvite) {
+        if (envioEmail == null) {
+            throw new IllegalArgumentException("O serviço de envio de e-mail é obrigatório.");
         }
         if (templateConvite == null) {
             throw new IllegalArgumentException("O template do e-mail de convite é obrigatório.");
         }
-        this.notificacaoService = notificacaoService;
+        this.envioEmail = envioEmail;
         this.templateConvite = templateConvite;
     }
 
@@ -43,6 +52,6 @@ public class EmailConvite {
         valores.put(MARCADOR_AGREGADO, gestor.getAgregado().getNome());
         valores.put(MARCADOR_GESTOR, gestor.getUtilizador() == null ? "" : gestor.getUtilizador().getNome());
         valores.put(MARCADOR_EMAIL, convite.getEmail());
-        notificacaoService.enviarEmail(convite.getEmail(), templateConvite, valores);
+        envioEmail.enviarEmail(convite.getEmail(), templateConvite, valores);
     }
 }

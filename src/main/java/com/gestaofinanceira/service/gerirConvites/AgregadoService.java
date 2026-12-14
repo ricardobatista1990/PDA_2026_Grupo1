@@ -1,7 +1,6 @@
 package com.gestaofinanceira.service.gerirConvites;
 
 import com.gestaofinanceira.service.ConviteService;
-import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.convite.Convite;
@@ -20,7 +19,7 @@ import java.util.List;
  * <ul>
  *   <li>{@link PermissoesConvite}: quem pode convidar, a quem, e quem pode responder;</li>
  *   <li>{@link ConviteService}: estados do convite e expiração (já existia);</li>
- *   <li>{@link EmailConvite}: envio do e-mail (usa o {@link NotificacaoService});</li>
+ *   <li>{@link EmailConvite}: envio do e-mail (usa o contrato {@link EmailConvite.EnvioEmail});</li>
  *   <li>{@link CatalogoConvites}: valores das tabelas de catálogo.</li>
  * </ul>
  * Regras (relatório RF-AGR-02, RF-AGR-03, RF-CRI-01 e SQL M05):
@@ -51,15 +50,22 @@ public class AgregadoService {
     private final CatalogoConvites catalogo;
     private final Clock relogio;
 
-    public AgregadoService(ConviteService conviteService, NotificacaoService notificacaoService,
+    public AgregadoService(ConviteService conviteService, AuthService authService,
+                           com.gestaofinanceira.service.AgregadoService agregadoService,
+                           EmailConvite.EnvioEmail envioEmail,
                            TemplateNotificacao templateConvite, CatalogoConvites catalogo) {
-        this(conviteService, notificacaoService, templateConvite, catalogo, Clock.systemDefaultZone());
+        this(conviteService, authService, agregadoService, envioEmail,
+                templateConvite, catalogo, Clock.systemDefaultZone());
     }
 
-    public AgregadoService(ConviteService conviteService, NotificacaoService notificacaoService,
-                           TemplateNotificacao templateConvite, CatalogoConvites catalogo, Clock relogio) {
-        if (conviteService == null) {
-            throw new IllegalArgumentException("O serviço de convites é obrigatório.");
+    public AgregadoService(ConviteService conviteService, AuthService authService,
+                           com.gestaofinanceira.service.AgregadoService agregadoService,
+                           EmailConvite.EnvioEmail envioEmail,
+                           TemplateNotificacao templateConvite, CatalogoConvites catalogo,
+                           Clock relogio) {
+        if (conviteService == null || authService == null || agregadoService == null) {
+            throw new IllegalArgumentException(
+                    "Os serviços de convites, autenticação e agregados são obrigatórios.");
         }
         if (catalogo == null) {
             throw new IllegalArgumentException("O catálogo é obrigatório.");
@@ -68,8 +74,8 @@ public class AgregadoService {
             throw new IllegalArgumentException("O relógio é obrigatório.");
         }
         this.conviteService = conviteService;
-        this.permissoes = new PermissoesConvite(conviteService);
-        this.email = new EmailConvite(notificacaoService, templateConvite);
+        this.permissoes = new PermissoesConvite(conviteService, authService, agregadoService);
+        this.email = new EmailConvite(envioEmail, templateConvite);
         this.catalogo = catalogo;
         this.relogio = relogio;
     }

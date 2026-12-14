@@ -1,6 +1,9 @@
 package com.gestaofinanceira.service.gerirConvites;
 
 import com.gestaofinanceira.service.ConviteService;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
+import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.convite.Convite;
@@ -18,15 +21,23 @@ import java.util.Locale;
 public class PermissoesConvite {
 
     private final ConviteService conviteService;
+    private final AuthService authService;
+    private final AgregadoService agregadoService;
 
     /**
-     * @param conviteService usado para pôr como Expirado um convite pendente fora do prazo
+     * @param conviteService serviço responsável pelos estados e validade dos convites
+     * @param authService fonte da sessão autenticada
+     * @param agregadoService fonte de verdade das participações atuais
      */
-    public PermissoesConvite(ConviteService conviteService) {
-        if (conviteService == null) {
-            throw new IllegalArgumentException("O serviço de convites é obrigatório.");
+    public PermissoesConvite(ConviteService conviteService, AuthService authService,
+                             AgregadoService agregadoService) {
+        if (conviteService == null || authService == null || agregadoService == null) {
+            throw new IllegalArgumentException(
+                    "Os serviços de convites, autenticação e agregados são obrigatórios.");
         }
         this.conviteService = conviteService;
+        this.authService = authService;
+        this.agregadoService = agregadoService;
     }
 
     /**
@@ -40,20 +51,39 @@ public class PermissoesConvite {
         if (gestor == null) {
             throw new IllegalArgumentException("O gestor é obrigatório.");
         }
-        if (!gestor.isAtivo() || gestor.getPapelAgregado() == null
-                || !PapelAgregado.GESTOR.equalsIgnoreCase(gestor.getPapelAgregado().getDesignacao())) {
-            throw new IllegalStateException("Só o Gestor ativo do agregado pode gerir convites.");
+        if (gestor.getUtilizador() == null || gestor.getAgregado() == null) {
+            throw new IllegalStateException("O gestor tem de estar associado a um utilizador e agregado.");
         }
+
+        Utilizador autenticado = exigirAtorAutenticado(gestor.getUtilizador());
         Agregado agregado = gestor.getAgregado();
-        if (agregado == null || !agregado.isAtivo()) {
-            throw new IllegalStateException("O agregado tem de estar ativo.");
+        if (agregado.getId() == null || !agregado.isAtivo()) {
+            throw new IllegalStateException("O agregado tem de estar ativo e identificado.");
         }
-        if (agregado.getId() == null) {
-            throw new IllegalStateException("O agregado ainda não tem identificador.");
+
+        // A participação recebida como argumento não é fonte de autorização.
+        // Consultamos o serviço de agregados, que valida a identidade confiável
+        // e devolve apenas as participações atualmente ativas.
+        List<Membro> participacoesAtivas =
+                agregadoService.listarMembrosAtivos(agregado, autenticado);
+
+        boolean gestorAtual = participacoesAtivas.stream().anyMatch(membro ->
+                membro != null
+                        && membro.getUtilizador() != null
+                        && mesmoUtilizador(membro.getUtilizador(), autenticado)
+                        && membro.getPapelAgregado() != null
+                        && PapelAgregado.GESTOR.equalsIgnoreCase(
+                                membro.getPapelAgregado().getDesignacao())
+                        && membro.isAtivo()
+                        && membro.getDataSaida() == null);
+
+        if (!gestorAtual) {
+            throw new IllegalStateException(
+                    "Só o Gestor atualmente ativo e autenticado deste agregado pode gerir convites.");
         }
+
         return agregado;
     }
-
     /**
      * Confirma que o gestor pode mexer neste convite (é do agregado dele).
      *
@@ -118,6 +148,7 @@ public class PermissoesConvite {
         if (convite == null || convidado == null || agregado == null || membros == null) {
             throw new IllegalArgumentException("O convite, o convidado, o agregado e a lista de membros são obrigatórios.");
         }
+        exigirAtorAutenticado(convidado);
         if (agregado.getId() == null || convite.getAgregadoId() != agregado.getId().longValue()) {
             throw new IllegalArgumentException("O convite não é deste agregado.");
         }
@@ -133,6 +164,53 @@ public class PermissoesConvite {
             throw new IllegalArgumentException("O tipo de conta não corresponde ao convite: um convite de Adulto "
                     + "só serve uma conta de Adulto e um de Criança só serve uma conta de Criança.");
         }
+        // No convite de Criança já existe uma participação Pendente.
+        // Confirmamos que continua aberta e associada à mesma conta/agregado.
+        for (Membro membro : membros) {
+            if (membro != null && membro.getConvite() != null
+                    && (membro.getConvite() == convite
+                        || (convite.getId() != null && convite.getId().equals(membro.getConvite().getId())))) {
+                if (membro.getUtilizador() == null
+                        || !mesmoUtilizador(membro.getUtilizador(), convidado)
+                        || membro.getAgregado() == null
+                        || membro.getAgregado().getId() == null
+                        || !membro.getAgregado().getId().equals(agregado.getId())
+                        || membro.getDataSaida() != null
+                        || membro.getEstadoParticipacao() == null
+                        || !com.gestaofinanceira.model.membro.EstadoParticipacao.DESIGNACAO_PENDENTE
+                                .equalsIgnoreCase(membro.getEstadoParticipacao().getDesignacao())) {
+                    throw new IllegalStateException(
+                            "A participação associada ao convite já não está pendente ou não corresponde ao convidado.");
+                }
+            }
+        }
+    }
+
+    private Utilizador exigirAtorAutenticado(Utilizador utilizadorRecebido) {
+        Sessao sessao = authService.obterSessaoAtiva()
+                .orElseThrow(() -> new IllegalStateException("É necessária uma sessão autenticada ativa."));
+        Utilizador autenticado = sessao.getUtilizador();
+        if (autenticado == null || !autenticado.isAtivo() || autenticado.isBloqueado()) {
+            throw new IllegalStateException("A conta autenticada não está ativa ou encontra-se bloqueada.");
+        }
+        if (utilizadorRecebido != autenticado) {
+            throw new IllegalStateException("A operação só pode ser realizada pelo utilizador da sessão ativa.");
+        }
+        return autenticado;
+    }
+
+    private static boolean mesmoUtilizador(Utilizador a, Utilizador b) {
+        if (a == b) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+        if (a.getId() != null && b.getId() != null) {
+            return a.getId().equals(b.getId());
+        }
+        return normalizarOuNull(a.getEmail()) != null
+                && normalizarOuNull(a.getEmail()).equals(normalizarOuNull(b.getEmail()));
     }
 
     /**
