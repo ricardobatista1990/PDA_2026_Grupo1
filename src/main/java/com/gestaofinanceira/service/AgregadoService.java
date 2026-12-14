@@ -762,7 +762,8 @@ public final class AgregadoService {
      * @param utilizador conta canónica registada em {@link AuthService}
      * @param estadoRemovido estado carregado do catálogo
      * @param agora instante comum de encerramento
-     * @throws IllegalStateException se houver uma participação inconsistente ou num estado inesperado
+     * @throws IllegalStateException se houver uma participação inconsistente, num estado inesperado,
+     *                               ou se a conta for o único gestor ativo de um agregado partilhado
      */
     void encerrarParticipacoesDaConta(Utilizador utilizador, EstadoParticipacao estadoRemovido,
                                       LocalDateTime agora) {
@@ -792,6 +793,17 @@ public final class AgregadoService {
                     && !EstadoParticipacao.DESIGNACAO_REMOVIDO.equalsIgnoreCase(designacao)) {
                 throw new IllegalStateException(
                         "Uma participação da conta tem um estado que não pode ser encerrado com segurança.");
+            }
+        }
+
+        for (MembroGerido membro : participacoesAEncerrar) {
+            if (membro.isAtivo() && isPapelGestor(membro.getPapelAgregado())
+                    && membro.getAgregado().isAtivo()
+                    && !isAgregadoIndividualInterno(membro.getAgregado())
+                    && contarGestoresAtivos(membro.getAgregado()) == 1) {
+                throw new IllegalStateException(
+                        "Não é possível eliminar esta conta enquanto for o único gestor ativo de um agregado partilhado. "
+                                + "A gestão tem de ser transferida antes da eliminação.");
             }
         }
 
@@ -1869,6 +1881,19 @@ public final class AgregadoService {
                     "Invariante violada: o gestor ativo do agregado não cumpre os requisitos de utilizador adulto ativo.");
         }
         return gestorEncontrado;
+    }
+
+    private int contarGestoresAtivos(Agregado agregado) {
+        int quantidade = 0;
+        for (MembroGerido membro : membros) {
+            if (membro.getAgregado() != null
+                    && mesmoAgregado(membro.getAgregado(), agregado)
+                    && membro.isAtivo()
+                    && isPapelGestor(membro.getPapelAgregado())) {
+                quantidade++;
+            }
+        }
+        return quantidade;
     }
 
     private List<Membro> obterMembrosAtivosInterno(Agregado agregado) {
