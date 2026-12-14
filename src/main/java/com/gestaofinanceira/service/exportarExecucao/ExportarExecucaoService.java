@@ -8,6 +8,7 @@ import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.service.AgregadoService;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -38,16 +39,21 @@ import java.util.Locale;
 public class ExportarExecucaoService {
 
     private final AnaliseService analise;
+    private final AgregadoService agregadoService;
 
-    public ExportarExecucaoService() {
-        this(new AnaliseService());
+    public ExportarExecucaoService(AgregadoService agregadoService) {
+        this(new AnaliseService(), agregadoService);
     }
 
-    public ExportarExecucaoService(AnaliseService analise) {
+    public ExportarExecucaoService(AnaliseService analise, AgregadoService agregadoService) {
         if (analise == null) {
             throw new IllegalArgumentException("Indica o serviço de análise (D20).");
         }
+        if (agregadoService == null) {
+            throw new IllegalArgumentException("Indica o serviço de agregados para validar a participação.");
+        }
         this.analise = analise;
+        this.agregadoService = agregadoService;
     }
 
     /**
@@ -133,15 +139,19 @@ public class ExportarExecucaoService {
 
     // ------------------------------------------------------------------ auxiliares
 
-    /** Mesmas condições do histórico (D17): participação ativa, conta ativa e não bloqueada. */
-    private static void validarMembro(Membro membro, Agregado agregado) {
-        if (membro == null || !membro.isAtivo() || membro.getUtilizador() == null
-                || !membro.getUtilizador().isAtivo() || membro.getUtilizador().isBloqueado()
-                || membro.getAgregado() == null || !membro.getAgregado().isAtivo()) {
+    /**
+     * Valida a participação junto da fonte de autoridade ({@link AgregadoService}), confirmando
+     * por identidade canónica que o membro pertence efetivamente ao agregado do orçamento e que
+     * participação, conta, tipo de utilizador e agregado se encontram ativos e desbloqueados.
+     */
+    private void validarMembro(Membro membro, Agregado agregado) {
+        if (membro == null || agregado == null) {
             throw new SecurityException("É necessária uma participação ativa no agregado.");
         }
-        if (agregado == null || !(membro.getAgregado() == agregado || membro.getAgregado().equals(agregado))) {
-            throw new SecurityException("Este orçamento pertence a outro agregado.");
+        try {
+            agregadoService.validarParticipacaoAtiva(membro, agregado);
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            throw new SecurityException(e.getMessage(), e);
         }
     }
 
