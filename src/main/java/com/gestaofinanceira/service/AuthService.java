@@ -27,7 +27,7 @@ import javax.crypto.spec.PBEKeySpec;
 
 /**
  * Serviço de autenticação, registo de contas, edição de perfil e gestão de sessão em memória
- * (PK1 · UC01, UC02, UC03 e UC04).
+ * (PK1 · UC01, UC02, UC03, UC04 e UC06).
  * Nesta fase opera em memória, sem persistência JDBC/MySQL.
  * <p>
  * As contas registadas geridas por este serviço protegem os dados de perfil (nome, e-mail e NIF),
@@ -72,6 +72,7 @@ public final class AuthService {
     private final TipoUtilizador tipoAdulto;
     private final PapelAgregado papelGestor;
     private final EstadoParticipacao estadoAtivo;
+    private final EstadoParticipacao estadoRemovido;
     private final Clock relogio;
     private final int maxTentativasFalhadas;
     private final Duration duracaoBloqueio;
@@ -110,6 +111,24 @@ public final class AuthService {
     }
 
     /**
+     * Construtor com o estado {@code Removido} do catálogo, necessário para a eliminação lógica (UC06).
+     * O catálogo é copiado para que alterações externas não mudem o estado usado pelo serviço.
+     *
+     * @param tipoAdulto tipo ativo {@code Adulto} do catálogo
+     * @param papelGestor papel {@code Gestor} do catálogo
+     * @param estadoAtivo estado {@code Ativa} do catálogo
+     * @param relogio relógio utilizado pelo serviço
+     * @param estadoRemovido estado {@code Removido} do catálogo
+     * @throws IllegalArgumentException se o estado for nulo, não for {@code Removido} ou não tiver ID de catálogo
+     */
+    public AuthService(TipoUtilizador tipoAdulto, PapelAgregado papelGestor,
+                       EstadoParticipacao estadoAtivo, Clock relogio,
+                       EstadoParticipacao estadoRemovido) {
+        this(tipoAdulto, papelGestor, estadoAtivo, relogio, validarEstadoRemovidoObrigatorio(estadoRemovido),
+                MAX_TENTATIVAS_FALHADAS_PADRAO, DURACAO_BLOQUEIO_PADRAO);
+    }
+
+    /**
      * Construtor completo com relógio e política de bloqueio configuráveis.
      * <p>
      * O serviço mantém um catálogo interno isolado por cópia defensiva: alterações posteriores às
@@ -127,7 +146,27 @@ public final class AuthService {
     public AuthService(TipoUtilizador tipoAdulto, PapelAgregado papelGestor,
                        EstadoParticipacao estadoAtivo, Clock relogio,
                        int maxTentativasFalhadas, Duration duracaoBloqueio) {
+        this(tipoAdulto, papelGestor, estadoAtivo, relogio, null,
+                maxTentativasFalhadas, duracaoBloqueio);
+    }
+
+    /**
+     * Construtor completo com os estados necessários aos fluxos de registo e eliminação lógica.
+     *
+     * @param tipoAdulto tipo ativo {@code Adulto} do catálogo
+     * @param papelGestor papel {@code Gestor} do catálogo
+     * @param estadoAtivo estado {@code Ativa} do catálogo
+     * @param relogio relógio utilizado pelo serviço
+     * @param estadoRemovido estado {@code Removido} do catálogo; pode ser {@code null} nos usos que não incluem UC06
+     * @param maxTentativasFalhadas limite de tentativas falhadas
+     * @param duracaoBloqueio duração do bloqueio temporário
+     */
+    public AuthService(TipoUtilizador tipoAdulto, PapelAgregado papelGestor,
+                       EstadoParticipacao estadoAtivo, Clock relogio,
+                       EstadoParticipacao estadoRemovido,
+                       int maxTentativasFalhadas, Duration duracaoBloqueio) {
         validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, false);
+        validarCatalogoEstadoRemovidoSeDefinido(estadoRemovido);
         if (relogio == null) {
             throw new IllegalArgumentException("O relógio é obrigatório.");
         }
@@ -141,6 +180,11 @@ public final class AuthService {
         this.tipoAdulto = copiarTipoUtilizador(tipoAdulto);
         this.papelGestor = copiarPapel(papelGestor);
         this.estadoAtivo = copiarEstado(estadoAtivo);
+        if (estadoRemovido == null) {
+            this.estadoRemovido = null;
+        } else {
+            this.estadoRemovido = copiarEstado(estadoRemovido);
+        }
         this.relogio = relogio;
         this.maxTentativasFalhadas = maxTentativasFalhadas;
         this.duracaoBloqueio = duracaoBloqueio;
@@ -483,6 +527,53 @@ public final class AuthService {
         encerrada.terminar(agora);
         this.sessaoAtual = null;
         return encerrada;
+    }
+
+    /**
+     * Desativa logicamente a conta autenticada e encerra todas as suas participações ainda pendentes
+     * ou ativas como {@code Removido}. Os agregados e os respetivos dados financeiros são preservados.
+     * Uma reativação administrativa posterior da conta não reabre estas participações; será necessária
+     * uma nova associação. Esta operação só altera o estado em memória nesta fase, sem acesso à BD.
+     *
+     * @param confirmada confirmação explícita da operação apresentada ao utilizador
+     * @return o utilizador cuja conta foi desativada
+     * @throws IllegalStateException se não existir sessão válida, faltar o estado Removido do catálogo,
+     *                                alguma participação estiver inconsistente ou a operação não for confirmada
+     */
+    public Utilizador eliminarConta(boolean confirmada, AgregadoService agregadoService) {
+        if (!confirmada) {
+            throw new IllegalStateException("A eliminação da conta tem de ser confirmada.");
+        }
+        if (agregadoService == null || !agregadoService.pertenceA(this)) {
+            throw new IllegalArgumentException(
+                    "O serviço de agregados ligado a esta autenticação é obrigatório para encerrar todas as participações.");
+        }
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        limparSessaoInvalidaSeNecessario(agora);
+        if (sessaoAtual == null) {
+            throw new IllegalStateException("É necessário ter uma sessão ativa para eliminar a própria conta.");
+        }
+        if (estadoRemovido == null) {
+            throw new IllegalStateException(
+                    "O estado 'Removido' do catálogo é obrigatório para eliminar a conta.");
+        }
+        if (agora.isBefore(sessaoAtual.getDataHoraInicio())) {
+            throw new IllegalStateException("A hora atual não pode ser anterior ao início da sessão.");
+        }
+
+        UtilizadorRegistado utilizador = procurarInstanciaRegistada(sessaoAtual.getUtilizador());
+        if (utilizador == null || !utilizador.isAtivo()) {
+            throw new IllegalStateException("A sessão não está associada a uma conta registada ativa.");
+        }
+
+        // O AgregadoService mantém a fonte de verdade de todas as participações, incluindo as partilhadas.
+        // Valida todas antes de fechar qualquer uma, para evitar alterações parciais.
+        agregadoService.encerrarParticipacoesDaConta(utilizador, copiarEstado(estadoRemovido), agora);
+        utilizador.desativarInterno();
+        Sessao sessaoEncerrada = sessaoAtual;
+        sessaoEncerrada.terminar(agora);
+        sessaoAtual = null;
+        return utilizador;
     }
 
     /**
@@ -912,6 +1003,39 @@ public final class AuthService {
         }
     }
 
+    private static void validarCatalogoEstadoRemovidoSeDefinido(EstadoParticipacao estadoRemovido) {
+        if (estadoRemovido == null) {
+            return;
+        }
+        if (!EstadoParticipacao.DESIGNACAO_REMOVIDO.equalsIgnoreCase(estadoRemovido.getDesignacao())) {
+            throw new IllegalArgumentException("O estado de participação tem de ser 'Removido'.");
+        }
+        if (estadoRemovido.getId() == null) {
+            throw new IllegalArgumentException(
+                    "O estado 'Removido' tem de ter o ID do catálogo carregado.");
+        }
+    }
+
+    private static EstadoParticipacao validarEstadoRemovidoObrigatorio(EstadoParticipacao estadoRemovido) {
+        if (estadoRemovido == null) {
+            throw new IllegalArgumentException("O estado 'Removido' do catálogo é obrigatório para UC06.");
+        }
+        validarCatalogoEstadoRemovidoSeDefinido(estadoRemovido);
+        return estadoRemovido;
+    }
+
+    static void validarParticipacaoParaRemocao(Membro membro, LocalDateTime agora) {
+        if (membro.getAgregado() == null || membro.getPapelAgregado() == null
+                || membro.getDataEntrada() == null || membro.getDataSaida() != null) {
+            throw new IllegalStateException(
+                    "Uma participação da conta tem dados inconsistentes e não pode ser removida com segurança.");
+        }
+        if (membro.getDataEntrada().isAfter(agora)) {
+            throw new IllegalStateException(
+                    "A data de entrada de uma participação é posterior à data de remoção.");
+        }
+    }
+
     private static void lancarErroCatalogo(String mensagem, boolean erroComoEstado) {
         if (erroComoEstado) {
             throw new IllegalStateException(mensagem);
@@ -1116,6 +1240,15 @@ public final class AuthService {
             this.alteracaoInternaEstado = true;
             try {
                 super.setPalavraPasse(hashPalavraPasse);
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void desativarInterno() {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.desativar();
             } finally {
                 this.alteracaoInternaEstado = false;
             }
