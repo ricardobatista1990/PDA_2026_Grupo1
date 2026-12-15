@@ -365,10 +365,7 @@ public final class AuthService {
      * @return hash PBKDF2 com salt aleatório e parâmetros atuais do serviço
      * @throws IllegalArgumentException se a palavra-passe não cumprir os requisitos
      */
-    public static String criarHashPalavraPasse(String palavraPasse) {
-        validarPalavraPasseTexto(palavraPasse);
-        return gerarHashPalavraPasse(palavraPasse);
-    }
+    
 
     public static boolean verificarPalavraPasse(String palavraPasseTexto, String hashGuardado) {
         if (palavraPasseTexto == null || hashGuardado == null || hashGuardado.isEmpty()) {
@@ -398,6 +395,19 @@ public final class AuthService {
         } catch (IllegalArgumentException e) {
             return false;
         }
+    }
+
+    /**
+     * Valida uma nova palavra-passe em texto simples e devolve o respetivo hash,
+     * no mesmo formato usado no registo (UC01). Usado também na recuperação (UC05).
+     *
+     * @param palavraPasseTexto palavra-passe em texto simples (entre 8 e 128 caracteres)
+     * @return hash pronto a guardar em {@code Utilizador.setPalavraPasse}
+     * @throws IllegalArgumentException se a palavra-passe for nula, vazia ou tiver tamanho inválido
+     */
+    public static String criarHashPalavraPasse(String palavraPasseTexto) {
+        validarPalavraPasseTexto(palavraPasseTexto);
+        return gerarHashPalavraPasse(palavraPasseTexto);
     }
 
     /**
