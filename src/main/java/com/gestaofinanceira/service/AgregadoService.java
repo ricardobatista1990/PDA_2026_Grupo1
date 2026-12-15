@@ -1176,6 +1176,55 @@ public final class AgregadoService {
         return Optional.empty();
     }
 
+    /**
+     * Valida, junto da fonte de autoridade de participações deste serviço, que o {@link Membro}
+     * indicado corresponde a uma participação confiável e ativa ({@code Ativa}, sem data de saída)
+     * no {@link Agregado} especificado, com agregado, utilizador e tipo de utilizador ativos e conta
+     * não bloqueada.
+     * <p>
+     * Rejeita participações fabricadas externamente (com ou sem identificador, mesmo que tenham estado
+     * {@code Ativa} ou copiem o identificador de um membro real), participações de outros agregados,
+     * participações pendentes ou encerradas ({@code Saiu}/{@code Removido}), agregados inativos e
+     * contas inativas ou bloqueadas.
+     *
+     * @param membro   participação a validar (instância canónica ou cópia emitida por este serviço)
+     * @param agregado agregado ativo ao qual a participação deve pertencer
+     * @return cópia profunda defensiva da participação ativa validada (sem palavra-passe)
+     * @throws IllegalArgumentException se {@code membro} ou {@code agregado} forem nulos
+     * @throws IllegalStateException    se o catálogo estiver inválido, se o agregado não existir ou estiver
+     *                                  inativo, se o membro não corresponder a uma participação confiável
+     *                                  registada, não pertencer ao agregado, não estiver ativo, ou se a
+     *                                  conta ou tipo do utilizador estiverem inativos ou bloqueados
+     */
+    public Membro validarParticipacaoAtiva(Membro membro, Agregado agregado) {
+        validarCatalogo(true);
+        sincronizarRegistosAuth();
+        if (membro == null) {
+            throw new IllegalArgumentException("O membro é obrigatório.");
+        }
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+
+        Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
+        validarEObterGestorAtivo(agregadoRegistado);
+
+        MembroGerido membroCanonico = procurarMembroConfiavel(membro);
+        if (membroCanonico == null) {
+            throw new IllegalStateException(
+                    "O membro indicado não corresponde a uma participação confiável registada neste serviço.");
+        }
+        if (membroCanonico.getAgregado() == null
+                || !mesmoAgregado(membroCanonico.getAgregado(), agregadoRegistado)) {
+            throw new IllegalStateException("O membro indicado não pertence ao agregado especificado.");
+        }
+        if (!membroCanonico.isAtivo()) {
+            throw new IllegalStateException("A participação do membro neste agregado não está ativa.");
+        }
+        validarUtilizadorAtivo(membroCanonico.getUtilizador());
+        return copiarMembro(membroCanonico);
+    }
+
     // =========================================================================
     // Auxiliares internos e validações
     // =========================================================================
