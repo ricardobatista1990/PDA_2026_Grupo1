@@ -3,12 +3,18 @@ package com.gestaofinanceira.service.exportarExecucao;
 import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.analise.IndicadorRubrica;
 import com.gestaofinanceira.controller.analise.Indicadores;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.service.AgregadoService;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,10 +23,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.text.Collator;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Exportar a execução do orçamento (PK5 · D23 · UC41): orçamento, real e desvio por rubrica.
@@ -34,12 +42,13 @@ import java.util.Locale;
  *       próprias: assim o Excel dá sempre o mesmo que o dashboard.</li>
  *   <li>{@link #guardar} grava <b>tudo ou nada</b> (temporário + mover).</li>
  * </ul>
- * Não altera orçamentos, linhas nem movimentos. Sem base de dados nesta fase.
+ * A exportação calcula a execução a partir de listas recebidas ou de registos lidos do MySQL.
  */
 public class ExportarExecucaoService {
 
     private final AnaliseService analise;
     private final AgregadoService agregadoService;
+    private final AuthService autenticacao;
 
     public ExportarExecucaoService(AgregadoService agregadoService) {
         this(new AnaliseService(), agregadoService);
@@ -54,6 +63,48 @@ public class ExportarExecucaoService {
         }
         this.analise = analise;
         this.agregadoService = agregadoService;
+        this.autenticacao = null;
+    }
+
+    private ExportarExecucaoService(AuthService autenticacao, AnaliseService analise) {
+        this.analise = analise;
+        this.agregadoService = null;
+        this.autenticacao = Objects.requireNonNull(autenticacao, "Indica a autenticação.");
+    }
+
+    /** Cria um exportador que lê o orçamento e os movimentos na base de dados. */
+    public static ExportarExecucaoService comMySql(AuthService autenticacao) {
+        return new ExportarExecucaoService(autenticacao, new AnaliseService());
+    }
+
+    /** Exporta apenas um orçamento de um agregado a que a conta guardada tem acesso. */
+    public ResultadoExecucao exportar(Long orcamentoId, boolean detalheMensal) {
+        if (autenticacao == null) {
+            throw new IllegalStateException("Usa o exportador ligado ao MySQL.");
+        }
+        Sessao sessao = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão para exportar a execução."));
+        Long utilizadorId = sessao.getUtilizador().getId();
+        if (utilizadorId == null) {
+            throw new SecurityException("É necessária uma conta guardada.");
+        }
+
+        OrcamentoAnual orcamento = new OrcamentoAnualDaoImpl()
+                .procurarPorId(Objects.requireNonNull(orcamentoId, "Indica o orçamento."))
+                .orElseThrow(() -> new SecurityException("Orçamento indisponível para exportação."));
+        Long agregadoId = orcamento.getAgregado().getId();
+        Membro membro = new MembroDaoImpl().procurarAtivoPorUtilizadorEAgregado(utilizadorId, agregadoId)
+                .orElseThrow(() -> new SecurityException("Orçamento indisponível para exportação."));
+        if (!membro.getAgregado().isAtivo() || !membro.getUtilizador().isAtivo()
+                || membro.getUtilizador().isBloqueado() || !orcamento.isAtivo()) {
+            throw new SecurityException("Orçamento indisponível para exportação.");
+        }
+
+        int ano = orcamento.getAno();
+        List<LinhaOrcamento> linhas = new LinhaOrcamentoDaoImpl().listarPorOrcamento(orcamentoId);
+        List<Movimento> movimentos = new MovimentoDaoImpl().listarPorAgregadoEPeriodo(agregadoId,
+                LocalDate.of(ano, 1, 1), LocalDate.of(ano, 12, 31));
+        return montarResultado(orcamento, linhas, movimentos, detalheMensal);
     }
 
     /**
@@ -77,7 +128,11 @@ public class ExportarExecucaoService {
             throw new IllegalArgumentException("O orçamento foi eliminado e não pode ser exportado.");
         }
         validarMembro(membro, orcamento.getAgregado());
+        return montarResultado(orcamento, linhas, movimentos, detalheMensal);
+    }
 
+    private ResultadoExecucao montarResultado(OrcamentoAnual orcamento, List<LinhaOrcamento> linhas,
+                                               List<Movimento> movimentos, boolean detalheMensal) {
         Agregado agregado = orcamento.getAgregado();
         int ano = orcamento.getAno();
         Indicadores doAno = analise.doAno(agregado, ano, movimentos, linhas);

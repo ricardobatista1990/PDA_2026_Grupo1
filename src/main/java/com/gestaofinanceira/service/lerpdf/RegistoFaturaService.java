@@ -180,6 +180,20 @@ public class RegistoFaturaService {
         return documento;
     }
 
+    /** Anexa um único PDF a um movimento gravado, respeitando as permissões e o fecho do movimento. */
+    public DocumentoPdf anexarDocumento(Movimento movimento, String nomeFicheiro, String caminho) {
+        if (movimentos == null) {
+            throw new IllegalStateException("Usa o serviço de faturas ligado ao MySQL.");
+        }
+        return DatabaseConnection.inTransaction(() -> {
+            Movimento guardado = movimentos.procurarMovimentoEditavel(movimento);
+            if (documentoDao.procurarPorMovimento(guardado.getId()).isPresent()) {
+                throw new IllegalStateException("Este movimento já tem um documento PDF.");
+            }
+            return documentoDao.inserir(new DocumentoPdf(guardado, nomeFicheiro, caminho));
+        });
+    }
+
     private static void validarLeituraEFornecedor(LeituraFatura leitura, Fornecedor fornecedor) {
         if (leitura == null) {
             throw new IllegalArgumentException("A leitura é obrigatória.");

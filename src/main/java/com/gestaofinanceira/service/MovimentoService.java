@@ -351,6 +351,14 @@ public class MovimentoService {
         movimento.setAtivo(false);
     }
 
+    /** Lê e valida o movimento para uma edição ligada, como anexar um documento na mesma transação. */
+    public Movimento procurarMovimentoEditavel(Movimento movimento) {
+        exigirPersistencia();
+        Movimento guardado = procurarMovimentoGuardado(movimento);
+        validarAlteravel(guardado);
+        return guardado;
+    }
+
     private Movimento procurarMovimentoGuardado(Movimento movimento) {
         if (movimento == null || movimento.getId() == null) {
             throw new IllegalArgumentException("Seleciona um movimento guardado.");

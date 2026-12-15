@@ -23,6 +23,7 @@ Os DAOs já implementavam grande parte das consultas e escritas simples em JDBC.
 | Fechos | O fecho mensal guarda o registo, a associação dos movimentos e a visibilidade das ocorrências recorrentes na mesma transação. O fecho anual grava a data de fecho. | O fecho mensal segue o mês da data do documento. A proposta do ano seguinte continua a ser devolvida para confirmação posterior. |
 | Faturas e justificações | A confirmação de fatura guarda fornecedor, movimento e referência ao PDF juntos. A justificação guarda o motivo e a nota sem mudar valores do movimento. | O SQL permite um PDF por movimento, fornecedor opcional e nota opcional. O NIF continua no fornecedor e o nome comercial no movimento. |
 | Consultas e ajuda | O histórico de movimentos e justificações, a consulta administrativa de utilizadores e as FAQs têm um caminho JDBC. | Os filtros e as permissões anteriores são reutilizados. Os dados administrativos devolvidos não incluem palavras-passe nem hashes. A ajuda continua pública para as perguntas ativas nas categorias ativas. |
+| Exportações | A exportação de movimentos consulta os mesmos filtros e permissões do histórico. A exportação da execução lê orçamento, linhas e movimentos do ano. | D19b e D23. Os cálculos, os ficheiros CSV e os caminhos locais são os mesmos dos serviços existentes. Os valores mensais continuam a ser calculados a partir da previsão anual. |
 
 ## Limites aprovados e validações pendentes
 
@@ -30,7 +31,7 @@ Os serviços ligados ao MySQL precisam de uma sessão de uma conta já guardada,
 
 - A View e os controladores de ecrã não foram alterados. Os novos caminhos JDBC ficam disponíveis nos serviços. Ainda falta ligar os ecrãs a esses caminhos e verificar a experiência completa com uma sessão de conta guardada.
 - Registo, recuperação, gestão de contas, agregados e convites continuam a usar os fluxos existentes. A substituição integral do catálogo de categorias de ajuda fica limitada ao modo local. O caminho JDBC lê as categorias guardadas e permite criar, editar e desativar as FAQs. O contacto de suporte conserva o canal e o histórico local existentes.
-- A confirmação da fatura grava a referência ao ficheiro. A existência do PDF e os direitos de leitura do ficheiro continuam a depender do fluxo de ficheiros. Anexar um PDF a um movimento existente conserva o caminho anterior.
+- A confirmação da fatura grava a referência ao ficheiro. A existência do PDF e os direitos de leitura do ficheiro continuam a depender do fluxo de ficheiros. O serviço também permite anexar um único PDF a um movimento gravado, com as permissões e os limites de fecho da edição de movimentos. A restrição de unicidade no SQL protege contra anexos duplicados.
 
 ## Deduções para conferir
 

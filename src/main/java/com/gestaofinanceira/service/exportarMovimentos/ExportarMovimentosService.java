@@ -27,7 +27,7 @@ import java.util.List;
  *   <li>{@link #guardar} grava <b>tudo ou nada</b>: escreve num ficheiro temporário e só no fim o
  *       põe no sítio. Se falhar, o ficheiro de destino fica como estava.</li>
  * </ol>
- * Não altera movimentos nem listas recebidas. Sem base de dados nesta fase.
+ * Usa a mesma consulta para exportar movimentos recebidos em listas ou guardados no MySQL.
  */
 public class ExportarMovimentosService {
 
@@ -64,6 +64,18 @@ public class ExportarMovimentosService {
                 f.getInicio(), f.getFim(), f.getRubrica(), f.getFornecedor(), f.getAutor(),
                 f.getTipo(), f.getNecessario(), f.getPesquisa());
 
+        return montarResultado(filtrados);
+    }
+
+    /** Exporta os movimentos do agregado que a conta da sessão pode consultar. */
+    public ResultadoExportacao exportar(Long agregadoId, FiltroMovimentos filtro) {
+        FiltroMovimentos f = filtro == null ? new FiltroMovimentos() : filtro;
+        List<Movimento> filtrados = consulta.consultar(agregadoId, f.getInicio(), f.getFim(), f.getRubrica(),
+                f.getFornecedor(), f.getAutor(), f.getTipo(), f.getNecessario(), f.getPesquisa());
+        return montarResultado(filtrados);
+    }
+
+    private ResultadoExportacao montarResultado(List<Movimento> filtrados) {
         StringBuilder csv = new StringBuilder(CelulaCsv.BOM_UTF8);
         csv.append(LinhaMovimentoCsv.cabecalho());
         BigDecimal gastos = BigDecimal.ZERO;
