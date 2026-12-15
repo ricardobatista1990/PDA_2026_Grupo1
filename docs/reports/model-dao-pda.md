@@ -33,6 +33,7 @@ Os serviços ligados ao MySQL precisam de uma sessão de uma conta já guardada,
 
 - A View e os controladores de ecrã não foram alterados. Os novos caminhos JDBC ficam disponíveis nos serviços. Ainda falta ligar os ecrãs a esses caminhos e verificar a experiência completa com uma sessão de conta guardada.
 - Registo, recuperação, gestão de contas, agregados e convites continuam a usar os fluxos existentes. A substituição integral do catálogo de categorias de ajuda fica limitada ao modo local. O caminho JDBC lê as categorias guardadas e permite criar, editar e desativar as FAQs. O contacto de suporte conserva o canal e o histórico local existentes.
+- As alterações administrativas de contas continuam a usar `AuthService` para criar contas, mudar o perfil ou tipo e gerir bloqueios. A gestão de agregados exige que se consiga identificar a conta registada e o seu agregado pessoal. Estes serviços mantêm as regras atuais enquanto estiverem pendentes as decisões de autenticação e identificação do agregado pessoal.
 - A confirmação da fatura grava a referência ao ficheiro. A existência do PDF e os direitos de leitura do ficheiro continuam a depender do fluxo de ficheiros. O serviço também permite anexar um único PDF a um movimento gravado, com as permissões e os limites de fecho da edição de movimentos. A restrição de unicidade no SQL protege contra anexos duplicados.
 
 ## Deduções para conferir
@@ -56,7 +57,7 @@ Os serviços ligados ao MySQL precisam de uma sessão de uma conta já guardada,
 
 - Foram lidos os exemplos dos 15 PDFs de `Materia.zip`, incluindo encapsulamento (aula 04), dependências (aula 05), listas (aula 13), interfaces (aula 17) e exceções (aula 23).
 - A revisão verificou as operações modificadas, os estados e as restrições do dump. A verificação de espaços passou com `git -c core.whitespace=cr-at-eol diff --check`. A compilação limpa com o JDK 17 e `mvn -B -Dmaven.test.skip=true clean compile` compilou 179 fontes. O Maven avisou que a dependência MySQL preexistente mudou de coordenadas.
-- A ligação JDBC autenticada pela VPN executou `SELECT 1` e leu os catálogos de participação e divisão em modo de leitura. `Rejeitada` está nos dois catálogos. A ligação e a leitura foram verificadas. As escritas da aplicação, as reversões de transações, os ecrãs e a revisão pela equipa continuam por validar.
+- A ligação JDBC autenticada pela VPN executou `SELECT 1` e leu os catálogos de participação e divisão em modo de leitura. `Rejeitada` está nos dois catálogos. A ligação e a leitura foram verificadas. Esta verificação confirma a ligação e as leituras efetuadas. A aplicação completa, as escritas e as reversões das transações ficam para a validação posterior.
 - Não foram criados, alterados ou executados testes. A base partilhada recebeu apenas consultas de leitura. A configuração local da View foi consultada sem a publicar ou alterar.
 
 ## Para a defesa académica
@@ -78,4 +79,4 @@ Os serviços ligados ao MySQL precisam de uma sessão de uma conta já guardada,
 - Branch de destino: `develop`. Branch de trabalho: `bugfix/model-dao-persistencia`. A verificação da base remota confirmou que `4457781` continua a ser a versão de `develop` usada neste PR.
 - O diff completo foi conferido contra `develop`. Contém apenas Java do âmbito Model/DAO e serviços associados e este relatório. Não há ficheiros de View, testes, configuração local ou SQL no PR.
 - Commits iniciais: `ac49fbd` para a integração de serviços e DAOs e `9c55c35` para o relatório inicial. Os commits seguintes no PR completam as consultas, FAQs, exportações e anexos, e registam as decisões confirmadas e os ajustamentos encontrados na revisão.
-- O PR está aberto para revisão da equipa. A abertura do PR e a compilação não validam a execução funcional das operações JDBC nem integram as alterações em `develop`.
+- O PR está aberto para revisão da equipa. O commit de código `bdf0a1d` passou novamente a compilação limpa em Java 17 no fecho da revisão. Esta entrega fica concluída no âmbito autorizado. A validação funcional das escritas, a aprovação e a integração em `develop` ficam para a equipa.
