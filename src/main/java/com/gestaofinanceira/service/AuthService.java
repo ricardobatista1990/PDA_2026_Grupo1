@@ -365,10 +365,7 @@ public final class AuthService {
      * @return hash PBKDF2 com salt aleatório e parâmetros atuais do serviço
      * @throws IllegalArgumentException se a palavra-passe não cumprir os requisitos
      */
-    public static String criarHashPalavraPasse(String palavraPasse) {
-        validarPalavraPasseTexto(palavraPasse);
-        return gerarHashPalavraPasse(palavraPasse);
-    }
+    
 
     public static boolean verificarPalavraPasse(String palavraPasseTexto, String hashGuardado) {
         if (palavraPasseTexto == null || hashGuardado == null || hashGuardado.isEmpty()) {
@@ -950,7 +947,7 @@ public final class AuthService {
             limparSessaoInvalidaSeNecessario(agora);
             return true;
         }
-        return (Boolean) null;
+        return false;
     }
 
     private void limparTentativasFalhadas(UtilizadorRegistado utilizador) {
