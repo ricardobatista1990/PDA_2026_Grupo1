@@ -45,6 +45,9 @@ Os serviços ligados ao MySQL precisam de uma sessão de uma conta já guardada,
 | Fecho e edição em simultâneo | Ambos dependem dos mesmos movimentos e podem correr por ligações diferentes. | D18/D21 e referência `fecho_mensal_id`. | Usar a transação existente e bloquear o registo do agregado antes das escritas relacionadas. | A validação consulta o estado depois da operação anterior terminar. |
 | Participação rejeitada no histórico | Uma recusa da proposta não equivale a uma participação que esteve ativa. | Estado `Rejeitada` sem data de saída. | Excluir esse estado da validação de vigência no histórico. | Impede que uma participação nunca aceite dê visibilidade a movimentos. |
 | Categorias de ajuda ligadas em ciclo | A chave estrangeira não impede loops de vários registos. | Relação reflexiva em `categoria_ajuda`. | Guardar os IDs já visitados e indicar o erro de dados. | Evita uma consulta recursiva sem fim e mantém a regra de visibilidade das categorias superiores. |
+| Remoção de uma participação já encerrada | A remoção não pode apagar a distinção entre saída, recusa e remoção. | Estados do catálogo e `data_saida` no Model. | Atualizar apenas participações ativas ou pendentes, sem data de saída. | Mantém o histórico, em particular quando se repete um pedido. |
+| Movimento ligado a um registo inexistente | Uma chave estrangeira preenchida não deve ser interpretada como uma associação opcional em branco. | Relações SQL para fornecedor, série e fecho mensal. | Assinalar a inconsistência no DAO. | Evita interpretar, por exemplo, um movimento como se nunca tivesse sido fechado. |
+| Fecho durante a confirmação de uma fatura | A primeira leitura podia usar um estado anterior ao fecho, se a fatura ainda estivesse à espera do agregado. | O fecho e a criação do movimento pertencem ao mesmo agregado. | Obter o bloqueio do agregado antes de ler o fornecedor e validar o movimento. | A criação da despesa não usa o estado anterior a um fecho concorrente. |
 | Chave gerada em falta | Um objeto sem ID não pode ser usado como referência de outro inserido a seguir. | `AUTO_INCREMENT` e chaves estrangeiras do MySQL. | Interromper a operação se o driver não devolver o ID. | Permite desfazer a transação sem deixar metade de uma operação composta. |
 
 ## Verificação
@@ -62,8 +65,14 @@ Os serviços ligados ao MySQL precisam de uma sessão de uma conta já guardada,
 - **Porque é que não se usa `double` para dinheiro?** `BigDecimal` representa os decimais usados pela aplicação de forma exata. Os DAO lêem e escrevem esses montantes pelas operações decimais do JDBC.
 - **Quem fecha cada recurso?** Cada DAO usa try-with-resources para fechar as instruções e os resultados. A ligação física de uma operação composta pertence ao gestor de transações. A aula 23 ajuda a explicar o fluxo quando ocorre uma exceção. JDBC, transações, chaves geradas e `FOR UPDATE` são matéria adicional necessária por causa da base de dados.
 
+## Balanço da revisão
+
+- Em condições de revisão no GitHub: rubricas, objetivos, orçamentos, respostas a propostas, movimentos, recorrências, divisão, fechos, referências a PDFs, justificações, consultas, exportações e FAQs. Os caminhos JDBC foram comparados com o esquema, as chaves geradas e as regras de estado.
+- Mantidos por decisão da equipa: login, registo com agregado pessoal, recuperação de palavra-passe, configuração local das credenciais e templates de notificação. A ligação dos ecrãs e a integração do fluxo de contas, agregados e convites com o MySQL ficam pendentes. A consulta de alertas continua a apresentar dados calculados, sem tabela de registos de alertas no esquema atual.
+- Verificação por realizar numa fase própria: gravar e reler dados num ambiente de validação, executar os fluxos com uma conta autenticada e verificar reversões sem afetar a base partilhada. A aprovação independente e a integração em `develop` cabem à equipa.
+
 ## Estado da entrega
 
 - Branch de destino: `develop`. Branch de trabalho: `bugfix/model-dao-persistencia`.
-- Commits iniciais: `ac49fbd` para a integração de serviços e DAOs e `9c55c35` para o relatório inicial. A revisão do histórico, consultas administrativas e FAQs está no commit seguinte do PR.
+- Commits iniciais: `ac49fbd` para a integração de serviços e DAOs e `9c55c35` para o relatório inicial. Os commits seguintes no PR completam as consultas, FAQs, exportações e anexos, e registam as decisões confirmadas e os ajustamentos encontrados na revisão.
 - O PR está aberto para revisão da equipa. A abertura do PR e a compilação não validam a execução funcional das operações JDBC nem integram as alterações em `develop`.

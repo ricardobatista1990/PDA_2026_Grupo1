@@ -160,13 +160,17 @@ public class MembroDaoImpl implements MembroDao {
         // A tabela membro não tem coluna ativo. Preserva-se o histórico através do estado Removido.
         String sql = "UPDATE membro SET estado_participacao_id = " +
                 "(SELECT id FROM estado_participacao WHERE designacao = ?), " +
-                "data_saida = COALESCE(data_saida, CURRENT_TIMESTAMP) " +
-                "WHERE id = ? AND EXISTS (SELECT 1 FROM estado_participacao WHERE designacao = ?)";
+                "data_saida = CURRENT_TIMESTAMP " +
+                "WHERE id = ? AND data_saida IS NULL " +
+                "AND estado_participacao_id IN (SELECT id FROM estado_participacao WHERE designacao IN (?, ?)) " +
+                "AND EXISTS (SELECT 1 FROM estado_participacao WHERE designacao = ?)";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, EstadoParticipacao.DESIGNACAO_REMOVIDO);
             ps.setLong(2, id);
-            ps.setString(3, EstadoParticipacao.DESIGNACAO_REMOVIDO);
+            ps.setString(3, EstadoParticipacao.DESIGNACAO_ATIVA);
+            ps.setString(4, EstadoParticipacao.DESIGNACAO_PENDENTE);
+            ps.setString(5, EstadoParticipacao.DESIGNACAO_REMOVIDO);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao marcar Membro como removido", e);

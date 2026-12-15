@@ -219,13 +219,13 @@ public class MovimentoDaoImpl implements MovimentoDao {
                 .orElseThrow(() -> new DaoException("Rubrica não encontrada"));
 
         long fId = rs.getLong("fornecedor_id");
-        Fornecedor fornecedor = rs.wasNull() ? null : fornecedorDao.procurarPorId(fId).orElse(null);
+        Fornecedor fornecedor = rs.wasNull() ? null : fornecedorDao.procurarPorId(fId).orElseThrow(() -> new DaoException("O movimento aponta para um registo de fornecedor inexistente."));
 
         long drId = rs.getLong("despesa_recorrente_id");
-        DespesaRecorrente recorrente = rs.wasNull() ? null : recorrenteDao.procurarPorId(drId).orElse(null);
+        DespesaRecorrente recorrente = rs.wasNull() ? null : recorrenteDao.procurarPorId(drId).orElseThrow(() -> new DaoException("O movimento aponta para um registo de série recorrente inexistente."));
 
         long fmId = rs.getLong("fecho_mensal_id");
-        FechoMensal fecho = rs.wasNull() ? null : fechoMensalDao.procurarPorId(fmId).orElse(null);
+        FechoMensal fecho = rs.wasNull() ? null : fechoMensalDao.procurarPorId(fmId).orElseThrow(() -> new DaoException("O movimento aponta para um registo de fecho mensal inexistente."));
 
         return new Movimento(
                 rs.getLong("id"),
