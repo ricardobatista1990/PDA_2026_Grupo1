@@ -33,7 +33,10 @@ public class DespesaDivididaDaoImpl implements DespesaDivididaDao {
             ps.setBigDecimal(5, d.getValor());
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) d.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID da parcela.");
+                }
+                d.setId(rs.getLong(1));
             }
             return d;
         } catch (SQLException e) {
@@ -67,6 +70,20 @@ public class DespesaDivididaDaoImpl implements DespesaDivididaDao {
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar DespesaDividida por ID", e);
+        }
+    }
+
+    @Override
+    public boolean existePorMovimento(Long movimentoId) {
+        String sql = "SELECT 1 FROM despesa_dividida WHERE movimento_id = ? LIMIT 1";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, movimentoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao verificar se o movimento já foi dividido", e);
         }
     }
 

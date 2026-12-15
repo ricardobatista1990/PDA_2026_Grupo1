@@ -31,7 +31,10 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
 
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) l.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do linha de orçamento.");
+                }
+                l.setId(rs.getLong(1));
             }
             return l;
         } catch (SQLException e) {

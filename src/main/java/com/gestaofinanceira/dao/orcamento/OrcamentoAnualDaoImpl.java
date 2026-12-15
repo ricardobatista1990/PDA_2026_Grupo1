@@ -30,7 +30,10 @@ public class OrcamentoAnualDaoImpl implements OrcamentoAnualDao {
             ps.setBoolean(5, o.isAtivo());
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) o.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do orçamento.");
+                }
+                o.setId(rs.getLong(1));
             }
             return o;
         } catch (SQLException e) {
@@ -55,8 +58,17 @@ public class OrcamentoAnualDaoImpl implements OrcamentoAnualDao {
 
     @Override
     public Optional<OrcamentoAnual> procurarPorId(Long id) {
+        return procurarPorId(id, BASE_SELECT + "WHERE o.id = ?");
+    }
+
+    @Override
+    public Optional<OrcamentoAnual> procurarParaAlterar(Long id) {
+        return procurarPorId(id, BASE_SELECT + "WHERE o.id = ? FOR UPDATE OF o");
+    }
+
+    private Optional<OrcamentoAnual> procurarPorId(Long id, String sql) {
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE o.id = ?")) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();

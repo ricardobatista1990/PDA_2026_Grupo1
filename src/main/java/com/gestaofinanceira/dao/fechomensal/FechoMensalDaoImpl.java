@@ -30,7 +30,10 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
             if (f.getDataReabertura() == null) ps.setNull(5, Types.TIMESTAMP); else ps.setTimestamp(5, Timestamp.valueOf(f.getDataReabertura()));
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) f.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do fecho.");
+                }
+                f.setId(rs.getLong(1));
             }
             return f;
         } catch (SQLException e) {

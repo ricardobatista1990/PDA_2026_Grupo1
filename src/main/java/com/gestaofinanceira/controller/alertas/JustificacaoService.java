@@ -1,5 +1,14 @@
 package com.gestaofinanceira.controller.alertas;
 
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.Justificacao_e_Motivo.MotivoJustificacaoDaoImpl;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.justificacaoemotivo.Justificacao;
@@ -13,6 +22,7 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Justificação de movimentos (cartão D14, UC22, RF-DES-03, RF-DES-04, RF-DES-05, RN-06).
@@ -31,19 +41,63 @@ import java.util.List;
 public class JustificacaoService {
 
     private final AlertaService alertas;
+    private final AuthService autenticacao;
+    private final MovimentoDaoImpl movimentoDao = new MovimentoDaoImpl();
+    private final JustificacaoDaoImpl justificacaoDao = new JustificacaoDaoImpl();
+    private final MotivoJustificacaoDaoImpl motivoDao = new MotivoJustificacaoDaoImpl();
+    private final MembroDaoImpl membroDao = new MembroDaoImpl();
+    private final AgregadoDaoImpl agregadoDao = new AgregadoDaoImpl();
 
     public JustificacaoService() {
         this(new AlertaService());
     }
 
     public JustificacaoService(AlertaService alertas) {
+        this(alertas, null);
+    }
+
+    /** Permite ao membro da sessão justificar movimentos do seu agregado. */
+    public JustificacaoService(AlertaService alertas, AuthService autenticacao) {
         if (alertas == null) {
             throw new IllegalArgumentException("O serviço de alertas é obrigatório.");
         }
         this.alertas = alertas;
+        this.autenticacao = autenticacao;
     }
 
     // ------------------------------------------------------------------ UC22 · justificar
+
+    /** Guarda uma justificação sem alterar os valores do movimento. */
+    public Justificacao justificar(Long agregadoId, Long movimentoId, Long motivoId, String nota) {
+        if (autenticacao == null) {
+            throw new IllegalStateException("Usa o serviço de justificações ligado ao MySQL.");
+        }
+        Sessao sessao = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão para justificar o movimento."));
+        if (sessao.getUtilizador().getId() == null) {
+            throw new SecurityException("A conta da sessão ainda não está guardada.");
+        }
+        Objects.requireNonNull(agregadoId, "Indica o agregado.");
+        Objects.requireNonNull(movimentoId, "Indica o movimento.");
+        Objects.requireNonNull(motivoId, "Escolhe um motivo da lista.");
+        return DatabaseConnection.inTransaction(() -> {
+            Agregado agregado = agregadoDao.procurarParaAlterar(agregadoId)
+                    .orElseThrow(() -> new IllegalArgumentException("O agregado não existe."));
+            Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(sessao.getUtilizador().getId(), agregadoId)
+                    .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
+            if (!agregado.isAtivo() || !membro.getUtilizador().isAtivo() || membro.getUtilizador().isBloqueado()) {
+                throw new SecurityException("O agregado ou a conta não permite esta operação.");
+            }
+            Movimento movimento = movimentoDao.procurarParaAlterar(movimentoId)
+                    .orElseThrow(() -> new IllegalArgumentException("O movimento não existe."));
+            if (!agregadoId.equals(movimento.getAgregado().getId())) {
+                throw new SecurityException("O movimento não pertence a este agregado.");
+            }
+            MotivoJustificacao motivo = motivoDao.procurarPorId(motivoId)
+                    .orElseThrow(() -> new IllegalArgumentException("O motivo não existe."));
+            return justificacaoDao.inserir(justificar(movimento, motivo, nota));
+        });
+    }
 
     /**
      * Cria a justificação de um movimento (não grava: devolve-a para o DAO gravar).

@@ -1,9 +1,29 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.movimentos.DespesaRecorrenteDaoImpl;
+import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
+import com.gestaofinanceira.model.movimentos.Periodicidade;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
+import com.gestaofinanceira.dao.fechomensal.FechoMensalDao;
+import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDao;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.movimentos.DespesaDivididaDao;
+import com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl;
+import com.gestaofinanceira.dao.movimentos.MovimentoDao;
+import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
+import com.gestaofinanceira.dao.rubrica.RubricaDao;
+import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.fornecedor.Fornecedor;
+import com.gestaofinanceira.model.movimentos.DespesaDividida;
 import com.gestaofinanceira.model.movimentos.DespesaRecorrente;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
@@ -13,7 +33,10 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 // Serviço responsável pelo registo, alteração e eliminação de movimentos financeiros
 public class MovimentoService {
@@ -29,10 +52,46 @@ public class MovimentoService {
     // Fechos mensais conhecidos (enquanto não há repository, são indicados ao criar o serviço)
     private final List<FechoMensal> fechos;
 
+    private final MovimentoDao movimentoDao;
+    private final AgregadoDaoImpl agregadoDao = new AgregadoDaoImpl();
+    private final OrcamentoAnualDaoImpl orcamentoDao = new OrcamentoAnualDaoImpl();
+    private final MembroDao membroDao;
+    private final FechoMensalDao fechoDao;
+    private final RubricaDao rubricaDao;
+    private final DespesaDivididaDao despesaDivididaDao;
+    private final List<DespesaDividida> partes;
+    private final DespesaRecorrenteDaoImpl recorrenteDao = new DespesaRecorrenteDaoImpl();
+    private final PeriodicidadeDaoImpl periodicidadeDao = new PeriodicidadeDaoImpl();
+
     // -- Construtores --
+
+    /** Usa os registos guardados para validar e gravar movimentos. */
+    public MovimentoService(AuthService authService) {
+        this(authService, new MovimentoDaoImpl(), new MembroDaoImpl(), new FechoMensalDaoImpl(),
+                new RubricaDaoImpl(), new DespesaDivididaDaoImpl());
+    }
+
+    public MovimentoService(AuthService authService, MovimentoDao movimentoDao, MembroDao membroDao,
+                            FechoMensalDao fechoDao, RubricaDao rubricaDao, DespesaDivididaDao despesaDivididaDao) {
+        this.authService = Objects.requireNonNull(authService, "Indica o serviço de autenticação.");
+        this.movimentoDao = Objects.requireNonNull(movimentoDao, "Indica o DAO dos movimentos.");
+        this.membroDao = Objects.requireNonNull(membroDao, "Indica o DAO dos membros.");
+        this.fechoDao = Objects.requireNonNull(fechoDao, "Indica o DAO dos fechos.");
+        this.rubricaDao = Objects.requireNonNull(rubricaDao, "Indica o DAO das rubricas.");
+        this.membros = null;
+        this.fechos = null;
+        this.despesaDivididaDao = Objects.requireNonNull(despesaDivididaDao, "Indica o DAO das despesas divididas.");
+        this.partes = null;
+    }
 
     // Cria o serviço com a autenticação e as fontes de membros e de fechos mensais
     public MovimentoService(AuthService authService, List<Membro> membros, List<FechoMensal> fechos) {
+        this(authService, membros, fechos, List.of());
+    }
+
+    /** As partes devem vir da mesma lista usada pelo serviço de divisão. */
+    public MovimentoService(AuthService authService, List<Membro> membros, List<FechoMensal> fechos,
+                            List<DespesaDividida> partes) {
         if (authService == null) {
             throw new IllegalArgumentException("Indica o serviço de autenticação.");
         }
@@ -45,6 +104,12 @@ public class MovimentoService {
         this.authService = authService;
         this.membros = membros;
         this.fechos = fechos;
+        this.movimentoDao = null;
+        this.membroDao = null;
+        this.fechoDao = null;
+        this.rubricaDao = null;
+        this.despesaDivididaDao = null;
+        this.partes = Objects.requireNonNull(partes, "Indica as partes das despesas divididas.");
     }
 
     // -- Métodos --
@@ -59,7 +124,148 @@ public class MovimentoService {
             String nomeComercial,
             boolean necessario) {
 
+        return registarMovimento(agregado, rubrica, valor, dataDocumento, descricao, nomeComercial, necessario, null);
+    }
+
+    /** Regista o movimento de uma fatura, com o fornecedor opcional já guardado. */
+    public Movimento registarMovimento(Agregado agregado, Rubrica rubrica, BigDecimal valor, LocalDate dataDocumento,
+                                       String descricao, String nomeComercial, boolean necessario, Fornecedor fornecedor) {
+        if (movimentoDao != null) {
+            return DatabaseConnection.inTransaction(() -> {
+                bloquearAgregado(agregado);
+                Membro membro = procurarMembroAutenticado(agregado);
+                Agregado guardado = membro.getAgregado();
+                Rubrica atual = procurarRubricaGuardada(rubrica);
+                Movimento movimento = criarMovimento(guardado, membro, atual, valor, dataDocumento,
+                        descricao, nomeComercial, necessario);
+                movimento.setFornecedor(fornecedor);
+                return movimentoDao.inserir(movimento);
+            });
+        }
         Membro membro = procurarMembroAutenticado(agregado);
+        Movimento movimento = criarMovimento(agregado, membro, rubrica, valor, dataDocumento,
+                descricao, nomeComercial, necessario);
+        movimento.setFornecedor(fornecedor);
+        return movimento;
+    }
+
+    /** Guarda uma nova série e todas as ocorrências calculadas pelo serviço de recorrência. */
+    public List<Movimento> registarSerie(Agregado agregado, Rubrica rubrica, BigDecimal valor, String descricao,
+                                        String nomeComercial, boolean necessario, Long periodicidadeId,
+                                        LocalDate inicio, LocalDate fim, LocalDate hoje,
+                                        DespesaRecorrenteService recorrencias) {
+        exigirPersistencia();
+        Objects.requireNonNull(recorrencias, "Indica como calcular as ocorrências da série.");
+        return DatabaseConnection.inTransaction(() -> {
+            bloquearAgregado(agregado);
+            Membro membro = procurarMembroAutenticado(agregado);
+            Agregado atual = membro.getAgregado();
+            Rubrica atualRubrica = procurarRubricaGuardada(rubrica);
+            Movimento modelo = criarMovimento(atual, membro, atualRubrica, valor, inicio, descricao,
+                    nomeComercial, necessario);
+            Periodicidade periodicidade = periodicidadeDao.procurarPorId(
+                    Objects.requireNonNull(periodicidadeId, "Indica a periodicidade."))
+                    .orElseThrow(() -> new IllegalArgumentException("A periodicidade não existe."));
+            DespesaRecorrente serie = new DespesaRecorrente(periodicidade, inicio, fim);
+            List<Movimento> novos = recorrencias.gerarMovimentos(modelo, serie, hoje, List.of());
+            for (Movimento movimento : novos) {
+                validarDados(atual, membro, atualRubrica, valor, movimento.getDataDocumento(), descricao);
+            }
+            recorrenteDao.inserir(serie);
+            for (Movimento movimento : novos) {
+                movimentoDao.inserir(movimento);
+            }
+            return novos;
+        });
+    }
+
+    /** Altera esta ocorrência e as seguintes na mesma transação, respeitando fechos e divisões. */
+    public List<Movimento> alterarEsteESeguintes(Movimento movimento, BigDecimal valor, String descricao) {
+        exigirPersistencia();
+        if (valor == null && descricao == null) {
+            throw new IllegalArgumentException("Indica o valor ou a descrição.");
+        }
+        return DatabaseConnection.inTransaction(() -> {
+            Movimento atual = procurarMovimentoGuardado(movimento);
+            validarAlteravel(atual);
+            DespesaRecorrente serie = exigirSerie(atual);
+            List<Movimento> alterados = new ArrayList<>();
+            for (Movimento ocorrencia : movimentoDao.listarPorAgregado(atual.getAgregado().getId())) {
+                if (serie.equals(ocorrencia.getDespesaRecorrente())
+                        && !ocorrencia.getDataDocumento().isBefore(atual.getDataDocumento())) {
+                    Membro autor = procurarMembroAtivo(ocorrencia.getAgregado(), ocorrencia.getUtilizador());
+                    Rubrica rubrica = ocorrencia.getRubrica();
+                    BigDecimal novoValor = valor == null ? ocorrencia.getValor() : valor;
+                    String novaDescricao = descricao == null ? ocorrencia.getDescricao() : descricao;
+                    validarAlteravel(ocorrencia);
+                    validarDados(ocorrencia.getAgregado(), autor, rubrica, novoValor,
+                            ocorrencia.getDataDocumento(), novaDescricao);
+                    validarValorDaDivisao(ocorrencia, novoValor);
+                    ocorrencia.setValor(novoValor);
+                    ocorrencia.setDescricao(novaDescricao);
+                    alterados.add(ocorrencia);
+                }
+            }
+            for (Movimento ocorrencia : alterados) {
+                if (!movimentoDao.atualizar(ocorrencia)) {
+                    throw new DaoException("Uma ocorrência da série deixou de existir.");
+                }
+            }
+            return alterados;
+        });
+    }
+
+    public List<Movimento> terminarSerie(Movimento movimento, LocalDate desde, DespesaRecorrenteService recorrencias) {
+        exigirPersistencia();
+        Objects.requireNonNull(recorrencias, "Indica o serviço de recorrência.");
+        Objects.requireNonNull(desde, "Indica a data a partir da qual a série termina.");
+        return DatabaseConnection.inTransaction(() -> {
+            Movimento atual = procurarMovimentoGuardado(movimento);
+            validarAlteravel(atual);
+            DespesaRecorrente serie = exigirSerie(atual);
+            List<Movimento> ocorrencias = movimentoDao.listarPorAgregado(atual.getAgregado().getId());
+            for (Movimento ocorrencia : ocorrencias) {
+                if (serie.equals(ocorrencia.getDespesaRecorrente())
+                        && !ocorrencia.getDataDocumento().isBefore(desde)) {
+                    validarAlteravel(ocorrencia);
+                }
+            }
+            List<Movimento> eliminados = recorrencias.terminarSerie(serie, ocorrencias, desde);
+            for (Movimento eliminado : eliminados) {
+                if (!movimentoDao.eliminar(eliminado.getId())) {
+                    throw new DaoException("Uma ocorrência da série deixou de existir.");
+                }
+            }
+            if (!recorrenteDao.atualizar(serie)) {
+                throw new DaoException("A série deixou de existir.");
+            }
+            return eliminados;
+        });
+    }
+
+    private DespesaRecorrente exigirSerie(Movimento movimento) {
+        if (movimento.getDespesaRecorrente() == null) {
+            throw new IllegalArgumentException("O movimento não pertence a uma série.");
+        }
+        return movimento.getDespesaRecorrente();
+    }
+
+    private void exigirPersistencia() {
+        if (movimentoDao == null) {
+            throw new IllegalStateException("Usa o serviço de movimentos ligado ao MySQL.");
+        }
+    }
+
+    private void bloquearAgregado(Agregado agregado) {
+        if (agregado == null || agregado.getId() == null
+                || agregadoDao.procurarParaAlterar(agregado.getId()).isEmpty()) {
+            throw new IllegalArgumentException("Seleciona um agregado guardado.");
+        }
+    }
+
+    private Movimento criarMovimento(Agregado agregado, Membro membro, Rubrica rubrica, BigDecimal valor,
+                                    LocalDate dataDocumento, String descricao, String nomeComercial,
+                                    boolean necessario) {
         validarDados(agregado, membro, rubrica, valor, dataDocumento, descricao);
 
         // Cria o movimento com a data de registo atual, ativo e visível
@@ -78,9 +284,37 @@ public class MovimentoService {
             String nomeComercial,
             boolean necessario) {
 
+        if (movimentoDao != null) {
+            return DatabaseConnection.inTransaction(() -> {
+                Movimento atual = procurarMovimentoGuardado(movimento);
+                Movimento candidato = prepararAlteracao(atual, procurarRubricaGuardada(rubrica), valor,
+                        dataDocumento, descricao, nomeComercial, necessario);
+                if (!movimentoDao.atualizar(candidato)) {
+                    throw new DaoException("O movimento deixou de existir.");
+                }
+                return candidato;
+            });
+        }
+
+        Movimento candidato = prepararAlteracao(movimento, rubrica, valor, dataDocumento,
+                descricao, nomeComercial, necessario);
+        movimento.setRubrica(candidato.getRubrica());
+        movimento.setValor(candidato.getValor());
+        movimento.setFechoMensal(candidato.getFechoMensal());
+        movimento.setDataDocumento(candidato.getDataDocumento());
+        movimento.setDescricao(candidato.getDescricao());
+        movimento.setNomeComercial(candidato.getNomeComercial());
+        movimento.setNecessario(candidato.isNecessario());
+        return movimento;
+    }
+
+    private Movimento prepararAlteracao(Movimento movimento, Rubrica rubrica, BigDecimal valor,
+                                       LocalDate dataDocumento, String descricao, String nomeComercial,
+                                       boolean necessario) {
         validarAlteravel(movimento);
         Membro autor = procurarMembroAtivo(movimento.getAgregado(), movimento.getUtilizador());
         validarDados(movimento.getAgregado(), autor, rubrica, valor, dataDocumento, descricao);
+        validarValorDaDivisao(movimento, valor);
 
         // Num movimento recorrente, a data tem de ficar dentro do período da série
         DespesaRecorrente serie = movimento.getDespesaRecorrente();
@@ -88,26 +322,73 @@ public class MovimentoService {
             throw new IllegalArgumentException("A data do documento tem de estar dentro do período da despesa recorrente.");
         }
 
+        // Um fecho reaberto só pode continuar ligado se a data ficar no mesmo mês.
+        FechoMensal fecho = movimento.getFechoMensal();
+        if (!YearMonth.from(dataDocumento).equals(YearMonth.from(movimento.getDataDocumento()))) {
+            fecho = null;
+        }
         // Valida todos os campos novos numa cópia: se o modelo os rejeitar, o original não é alterado
-        new Movimento(movimento.getId(), movimento.getUtilizador(), movimento.getAgregado(), rubrica,
-                movimento.getFornecedor(), serie, movimento.getFechoMensal(), valor, dataDocumento,
+        return new Movimento(movimento.getId(), movimento.getUtilizador(), movimento.getAgregado(), rubrica,
+                movimento.getFornecedor(), serie, fecho, valor, dataDocumento,
                 movimento.getDataRegisto(), descricao, nomeComercial, necessario,
                 movimento.isVisivel(), movimento.isAtivo());
-
-        // Só depois de tudo validado é que o original é alterado
-        movimento.setRubrica(rubrica);
-        movimento.setValor(valor);
-        movimento.setDataDocumento(dataDocumento);
-        movimento.setDescricao(descricao);
-        movimento.setNomeComercial(nomeComercial);
-        movimento.setNecessario(necessario);
-        return movimento;
     }
 
     // Elimina logicamente um movimento: fica inativo, mas não é apagado
     public void eliminarMovimento(Movimento movimento) {
-        validarAlteravel(movimento);
+        if (movimentoDao != null) {
+            DatabaseConnection.inTransaction(() -> {
+                Movimento guardado = procurarMovimentoGuardado(movimento);
+                validarAlteravel(guardado);
+                if (!movimentoDao.eliminar(guardado.getId())) {
+                    throw new DaoException("O movimento deixou de existir.");
+                }
+                return null;
+            });
+        } else {
+            validarAlteravel(movimento);
+        }
         movimento.setAtivo(false);
+    }
+
+    private Movimento procurarMovimentoGuardado(Movimento movimento) {
+        if (movimento == null || movimento.getId() == null) {
+            throw new IllegalArgumentException("Seleciona um movimento guardado.");
+        }
+        Long agregadoId = movimento.getAgregado().getId();
+        bloquearAgregado(movimento.getAgregado());
+        Movimento guardado = movimentoDao.procurarParaAlterar(movimento.getId())
+                .orElseThrow(() -> new IllegalArgumentException("O movimento não existe."));
+        if (!agregadoId.equals(guardado.getAgregado().getId())) {
+            throw new IllegalArgumentException("O movimento não pertence a este agregado.");
+        }
+        return guardado;
+    }
+
+    private void validarValorDaDivisao(Movimento movimento, BigDecimal valor) {
+        if (movimento.getValor().compareTo(valor) != 0 && estaDividido(movimento)) {
+            throw new IllegalArgumentException("Não é possível alterar o valor de uma despesa já dividida.");
+        }
+    }
+
+    private boolean estaDividido(Movimento movimento) {
+        if (despesaDivididaDao != null) {
+            return despesaDivididaDao.existePorMovimento(movimento.getId());
+        }
+        for (DespesaDividida parte : partes) {
+            if (movimento.equals(parte.getMovimento())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Rubrica procurarRubricaGuardada(Rubrica rubrica) {
+        if (rubrica == null || rubrica.getId() == null) {
+            throw new IllegalArgumentException("Seleciona uma rubrica guardada.");
+        }
+        return rubricaDao.procurarPorId(rubrica.getId())
+                .orElseThrow(() -> new IllegalArgumentException("A rubrica não existe."));
     }
 
     // Procura a participação ativa do utilizador da sessão no agregado indicado
@@ -127,6 +408,18 @@ public class MovimentoService {
 
     // Procura a participação ativa de um utilizador no agregado (null se não existir)
     private Membro procurarMembroAtivo(Agregado agregado, Utilizador utilizador) {
+        if (membroDao != null) {
+            if (agregado.getId() == null || utilizador.getId() == null) {
+                return null;
+            }
+            Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(utilizador.getId(), agregado.getId())
+                    .orElse(null);
+            if (membro != null && membro.getAgregado().isAtivo() && membro.getUtilizador().isAtivo()
+                    && !membro.getUtilizador().isBloqueado()) {
+                return membro;
+            }
+            return null;
+        }
         for (Membro membro : membros) {
             if (utilizador.equals(membro.getUtilizador()) && agregado.equals(membro.getAgregado()) && membro.isAtivo()) {
                 return membro;
@@ -180,6 +473,14 @@ public class MovimentoService {
 
     // Procura o fecho do agregado no ano e mês da data (null se esse mês nunca foi fechado)
     private FechoMensal procurarFecho(Agregado agregado, LocalDate data) {
+        if (fechoDao != null) {
+            if (orcamentoDao.procurarPorAgregadoEAno(agregado.getId(), data.getYear())
+                    .filter(orcamento -> orcamento.isAtivo() && orcamento.isFechado()).isPresent()) {
+                throw new IllegalArgumentException("Não é possível alterar movimentos num ano fechado.");
+            }
+            return fechoDao.procurarPorAgregadoAnoMes(agregado.getId(), data.getYear(), data.getMonthValue())
+                    .orElse(null);
+        }
         for (FechoMensal fecho : fechos) {
             if (agregado.equals(fecho.getAgregado()) && fecho.getAno() == data.getYear() && fecho.getMes() == data.getMonthValue()) {
                 return fecho;

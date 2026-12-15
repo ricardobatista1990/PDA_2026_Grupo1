@@ -8,5 +8,8 @@ import java.util.Optional;
 public interface MembroDao extends GenericDao<Membro> {
     List<Membro> listarPorAgregado(Long agregadoId);
     List<Membro> listarPorUtilizador(Long utilizadorId);
+    /** Muda o estado apenas se a participação ainda estiver pendente e sem saída. */
+    boolean responderProposta(Long membroId, Long novoEstadoId);
+
     Optional<Membro> procurarAtivoPorUtilizadorEAgregado(Long utilizadorId, Long agregadoId);
 }

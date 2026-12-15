@@ -11,6 +11,8 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 import com.gestaofinanceira.dao.rubrica.RubricaDao;
+import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
+import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
@@ -54,9 +56,14 @@ public class CatalogoRubricasService {
     private final RubricaDao rubricaDao;
     private final List<TipoRubrica> tiposCatalogo;
 
+    /** Cria o serviço com as rubricas e os tipos guardados no MySQL. */
+    public CatalogoRubricasService(AuthService autenticacao) {
+        this(autenticacao, new RubricaDaoImpl(), new TipoRubricaDaoImpl().listarTodos());
+    }
+
     /**
      * @param autenticacao  o {@code AuthService} do login (PK1), a mesma instância usada no ecrã de login
-     * @param rubricaDao    acesso às rubricas; nesta fase sem SQL, {@link RubricaDaoEmMemoria}
+     * @param rubricaDao    acesso às rubricas
      * @param tiposCatalogo tipos de rubrica do catálogo, com id (no SQL: 1 = Rendimento, 2 = Despesa)
      */
     public CatalogoRubricasService(AuthService autenticacao, RubricaDao rubricaDao, List<TipoRubrica> tiposCatalogo) {

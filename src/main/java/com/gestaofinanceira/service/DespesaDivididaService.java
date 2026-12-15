@@ -1,5 +1,19 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
+import com.gestaofinanceira.dao.fechomensal.FechoMensalDao;
+import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDao;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.movimentos.DespesaDivididaDao;
+import com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl;
+import com.gestaofinanceira.dao.movimentos.EstadoDespesaDivididaDao;
+import com.gestaofinanceira.dao.movimentos.EstadoDespesaDivididaDaoImpl;
+import com.gestaofinanceira.dao.movimentos.MovimentoDao;
+import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
@@ -15,7 +29,9 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 // Serviço responsável por dividir uma despesa entre membros e por registar a resposta de cada um
 public class DespesaDivididaService {
@@ -26,6 +42,7 @@ public class DespesaDivididaService {
     private static final String ESTADO_PENDENTE = "Pendente";
     private static final String ESTADO_APROVADA = "Aprovada";
     private static final String ESTADO_RECUSADA = "Recusada";
+    private static final String ESTADO_REJEITADA_SQL = "Rejeitada";
 
     // Valor usado para converter percentagens e validar que somam 100
     private static final BigDecimal CEM = new BigDecimal("100");
@@ -45,7 +62,29 @@ public class DespesaDivididaService {
     // Partes já criadas; as novas partes são acrescentadas aqui (enquanto não há repository)
     private final List<DespesaDividida> partes;
 
+    private final MovimentoDao movimentoDao;
+    private final AgregadoDaoImpl agregadoDao = new AgregadoDaoImpl();
+    private final OrcamentoAnualDaoImpl orcamentoDao = new OrcamentoAnualDaoImpl();
+    private final DespesaDivididaDao parteDao;
+    private final MembroDao membroDao;
+    private final FechoMensalDao fechoDao;
+    private final EstadoDespesaDivididaDao estadoDao;
+
     // -- Construtores --
+
+    /** Usa os registos guardados para validar e realizar a divisão. */
+    public DespesaDivididaService(AuthService authService) {
+        this.authService = Objects.requireNonNull(authService, "Indica o serviço de autenticação.");
+        this.movimentoDao = new MovimentoDaoImpl();
+        this.parteDao = new DespesaDivididaDaoImpl();
+        this.membroDao = new MembroDaoImpl();
+        this.fechoDao = new FechoMensalDaoImpl();
+        this.estadoDao = new EstadoDespesaDivididaDaoImpl();
+        this.membros = null;
+        this.fechos = null;
+        this.estados = null;
+        this.partes = null;
+    }
 
     // Cria o serviço com a autenticação e as fontes de dados
     public DespesaDivididaService(AuthService authService, List<Membro> membros, List<FechoMensal> fechos,
@@ -70,14 +109,55 @@ public class DespesaDivididaService {
         this.fechos = fechos;
         this.estados = estados;
         this.partes = partes;
+        this.movimentoDao = null;
+        this.parteDao = null;
+        this.membroDao = null;
+        this.fechoDao = null;
+        this.estadoDao = null;
     }
 
     // -- Métodos --
 
     // Divide um movimento pelos membros indicados (utilizador -> percentagem); cada parte fica Pendente
     public List<DespesaDividida> dividirDespesa(Movimento movimento, Map<Utilizador, BigDecimal> percentagens) {
-        Utilizador autenticado = obterUtilizadorAutenticado();
+        return dividirDespesa(movimento, percentagens, false);
+    }
 
+    /** Divide automaticamente entre as pessoas selecionadas, pela ordem recebida. */
+    public List<DespesaDividida> dividirPorIgual(Movimento movimento, List<Utilizador> utilizadores) {
+        if (utilizadores == null || utilizadores.isEmpty() || utilizadores.size() > 10_000) {
+            throw new IllegalArgumentException("Indica um grupo válido de pessoas para dividir a despesa.");
+        }
+        Map<Utilizador, BigDecimal> percentagens = new LinkedHashMap<>();
+        int quantidade = utilizadores.size();
+        int pontosPorPessoa = 10_000 / quantidade;
+        int pontosEmFalta = 10_000 % quantidade;
+        for (Utilizador utilizador : utilizadores) {
+            if (utilizador == null || percentagens.containsKey(utilizador)) {
+                throw new IllegalArgumentException("Escolhe pessoas diferentes para dividir a despesa.");
+            }
+            int pontos = pontosPorPessoa;
+            if (pontosEmFalta > 0) {
+                pontos++;
+                pontosEmFalta--;
+            }
+            percentagens.put(utilizador, BigDecimal.valueOf(pontos, 2));
+        }
+        return dividirDespesa(movimento, percentagens, true);
+    }
+
+    private List<DespesaDividida> dividirDespesa(Movimento movimento, Map<Utilizador, BigDecimal> percentagens,
+                                                 boolean porIgual) {
+        Utilizador autenticado = obterUtilizadorAutenticado();
+        if (parteDao != null) {
+            return DatabaseConnection.inTransaction(() ->
+                    dividirDespesa(procurarMovimentoGuardado(movimento), percentagens, autenticado, porIgual));
+        }
+        return dividirDespesa(movimento, percentagens, autenticado, porIgual);
+    }
+
+    private List<DespesaDividida> dividirDespesa(Movimento movimento, Map<Utilizador, BigDecimal> percentagens,
+                                                 Utilizador autenticado, boolean porIgual) {
         // O movimento tem de existir e estar ativo
         if (movimento == null || !movimento.isAtivo()) {
             throw new IllegalArgumentException("O movimento tem de existir e estar ativo.");
@@ -85,7 +165,7 @@ public class DespesaDivididaService {
 
         // Só o autor do movimento o pode dividir, com participação ativa no agregado
         Membro autor = procurarMembroAtivo(movimento.getAgregado(), autenticado);
-        if (autor == null) {
+        if (autor == null || (membroDao != null && autor.getUtilizador().isBloqueado())) {
             throw new IllegalArgumentException("O utilizador autenticado não tem participação ativa neste agregado.");
         }
         if (!autenticado.equals(movimento.getUtilizador())) {
@@ -105,7 +185,9 @@ public class DespesaDivididaService {
         validarMesAberto(movimento);
 
         // Um movimento só pode ser dividido uma vez
-        if (!procurarPartes(movimento).isEmpty()) {
+        boolean jaDividido = parteDao == null ? !procurarPartes(movimento).isEmpty()
+                : parteDao.existePorMovimento(movimento.getId());
+        if (jaDividido) {
             throw new IllegalArgumentException("Este movimento já está dividido.");
         }
 
@@ -113,7 +195,12 @@ public class DespesaDivididaService {
 
         // Cria todas as partes primeiro; só no fim são guardadas (se uma falhar, nenhuma fica)
         EstadoDespesaDividida pendente = procurarEstado(ESTADO_PENDENTE);
-        List<BigDecimal> valores = calcularValores(movimento.getValor(), new ArrayList<>(percentagens.values()));
+        List<BigDecimal> valores;
+        if (porIgual) {
+            valores = calcularValoresIguais(movimento.getValor(), percentagens.size());
+        } else {
+            valores = calcularValores(movimento.getValor(), new ArrayList<>(percentagens.values()));
+        }
         List<DespesaDividida> novas = new ArrayList<>();
         int posicao = 0;
         for (Map.Entry<Utilizador, BigDecimal> entrada : percentagens.entrySet()) {
@@ -121,21 +208,35 @@ public class DespesaDivididaService {
             posicao++;
         }
 
-        partes.addAll(novas);
+        if (parteDao == null) {
+            partes.addAll(novas);
+        } else {
+            for (DespesaDividida parte : novas) {
+                parteDao.inserir(parte);
+            }
+        }
         return novas;
     }
 
     // Regista a resposta do utilizador autenticado à sua parte do movimento (aceitar ou recusar)
     public DespesaDividida responder(Movimento movimento, boolean aceitar) {
         Utilizador autenticado = obterUtilizadorAutenticado();
+        if (parteDao != null) {
+            return DatabaseConnection.inTransaction(() ->
+                    responder(procurarMovimentoGuardado(movimento), aceitar, autenticado));
+        }
+        return responder(movimento, aceitar, autenticado);
+    }
 
+    private DespesaDividida responder(Movimento movimento, boolean aceitar, Utilizador autenticado) {
         // O movimento tem de existir e estar ativo
         if (movimento == null || !movimento.isAtivo()) {
             throw new IllegalArgumentException("O movimento tem de existir e estar ativo.");
         }
 
         // Cada membro só responde à sua própria parte, com participação ativa
-        if (procurarMembroAtivo(movimento.getAgregado(), autenticado) == null) {
+        Membro membro = procurarMembroAtivo(movimento.getAgregado(), autenticado);
+        if (membro == null || (membroDao != null && membro.getUtilizador().isBloqueado())) {
             throw new IllegalArgumentException("O utilizador autenticado não tem participação ativa neste agregado.");
         }
         DespesaDividida parte = procurarParte(movimento, autenticado);
@@ -156,6 +257,9 @@ public class DespesaDivididaService {
             passarParaAutor(movimento, parte);
         }
         parte.setEstadoDespesaDividida(novoEstado);
+        if (parteDao != null) {
+            atualizarParte(parte);
+        }
         return parte;
     }
 
@@ -181,11 +285,59 @@ public class DespesaDivididaService {
         DespesaDividida acumulada = new DespesaDividida(movimento, autor, estado, percentagem, valor);
 
         if (parteDoAutor == null) {
-            partes.add(acumulada);
+            if (parteDao == null) {
+                partes.add(acumulada);
+            } else {
+                parteDao.inserir(acumulada);
+            }
         } else {
             parteDoAutor.setPercentagem(percentagem);
             parteDoAutor.setValor(valor);
+            if (parteDao != null) {
+                atualizarParte(parteDoAutor);
+            }
         }
+    }
+
+    private void atualizarParte(DespesaDividida parte) {
+        if (!parteDao.atualizar(parte)) {
+            throw new DaoException("A parcela da despesa deixou de existir.");
+        }
+    }
+
+    private Movimento procurarMovimentoGuardado(Movimento movimento) {
+        if (movimento == null || movimento.getId() == null) {
+            throw new IllegalArgumentException("Seleciona um movimento guardado.");
+        }
+        Long agregadoId = movimento.getAgregado().getId();
+        if (agregadoId == null || agregadoDao.procurarParaAlterar(agregadoId).isEmpty()) {
+            throw new IllegalArgumentException("O agregado não existe.");
+        }
+        Movimento guardado = movimentoDao.procurarParaAlterar(movimento.getId())
+                .orElseThrow(() -> new IllegalArgumentException("O movimento não existe."));
+        if (!agregadoId.equals(guardado.getAgregado().getId())) {
+            throw new IllegalArgumentException("O movimento não pertence a este agregado.");
+        }
+        return guardado;
+    }
+
+    /** Reparte os cêntimos diretamente, porque arredondar a percentagem não deve alterar o valor da parcela. */
+    private List<BigDecimal> calcularValoresIguais(BigDecimal total, int quantidade) {
+        long centimos = total.movePointRight(2).longValueExact();
+        long base = centimos / quantidade;
+        long resto = centimos % quantidade;
+        if (base == 0) {
+            throw new IllegalArgumentException("O valor do movimento é demasiado pequeno para esta divisão.");
+        }
+        List<BigDecimal> valores = new ArrayList<>();
+        for (int i = 0; i < quantidade; i++) {
+            long valor = base;
+            if (i < resto) {
+                valor++;
+            }
+            valores.add(BigDecimal.valueOf(valor, 2));
+        }
+        return valores;
     }
 
     // Calcula o valor de cada parte (pela ordem das percentagens); os valores somam sempre o total
@@ -286,6 +438,17 @@ public class DespesaDivididaService {
 
     // Procura a participação ativa do utilizador no agregado (null se não existir)
     private Membro procurarMembroAtivo(Agregado agregado, Utilizador utilizador) {
+        if (membroDao != null) {
+            if (agregado.getId() == null || utilizador.getId() == null) {
+                return null;
+            }
+            Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(utilizador.getId(), agregado.getId())
+                    .orElse(null);
+            if (membro != null && membro.getAgregado().isAtivo() && membro.getUtilizador().isAtivo()) {
+                return membro;
+            }
+            return null;
+        }
         for (Membro membro : membros) {
             if (utilizador.equals(membro.getUtilizador()) && agregado.equals(membro.getAgregado()) && membro.isAtivo()) {
                 return membro;
@@ -296,6 +459,14 @@ public class DespesaDivididaService {
 
     // Procura o fecho do agregado no ano e mês da data (null se esse mês nunca foi fechado)
     private FechoMensal procurarFecho(Agregado agregado, LocalDate data) {
+        if (fechoDao != null) {
+            if (orcamentoDao.procurarPorAgregadoEAno(agregado.getId(), data.getYear())
+                    .filter(orcamento -> orcamento.isAtivo() && orcamento.isFechado()).isPresent()) {
+                throw new IllegalArgumentException("Não é possível alterar despesas num ano fechado.");
+            }
+            return fechoDao.procurarPorAgregadoAnoMes(agregado.getId(), data.getYear(), data.getMonthValue())
+                    .orElse(null);
+        }
         for (FechoMensal fecho : fechos) {
             if (agregado.equals(fecho.getAgregado()) && fecho.getAno() == data.getYear() && fecho.getMes() == data.getMonthValue()) {
                 return fecho;
@@ -306,6 +477,11 @@ public class DespesaDivididaService {
 
     // Procura o estado do catálogo pela designação (erro se não existir)
     private EstadoDespesaDividida procurarEstado(String designacao) {
+        if (estadoDao != null) {
+            String nomeSql = ESTADO_RECUSADA.equals(designacao) ? ESTADO_REJEITADA_SQL : designacao;
+            return estadoDao.procurarPorDesignacao(nomeSql)
+                    .orElseThrow(() -> new DaoException("O estado '" + nomeSql + "' não existe no catálogo."));
+        }
         for (EstadoDespesaDividida estado : estados) {
             if (designacao.equalsIgnoreCase(estado.getDesignacao())) {
                 return estado;
@@ -316,6 +492,9 @@ public class DespesaDivididaService {
 
     // Procura todas as partes de um movimento
     private List<DespesaDividida> procurarPartes(Movimento movimento) {
+        if (parteDao != null) {
+            return parteDao.listarPorMovimento(movimento.getId());
+        }
         List<DespesaDividida> encontradas = new ArrayList<>();
         for (DespesaDividida parte : partes) {
             if (movimento.equals(parte.getMovimento())) {

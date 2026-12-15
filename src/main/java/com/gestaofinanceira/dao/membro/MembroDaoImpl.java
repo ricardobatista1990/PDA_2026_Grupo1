@@ -125,11 +125,14 @@ public class MembroDaoImpl implements MembroDao {
 
     @Override
     public Optional<Membro> procurarAtivoPorUtilizadorEAgregado(Long utilizadorId, Long agregadoId) {
-        String sql = "SELECT * FROM membro WHERE utilizador_id = ? AND agregado_id = ? AND data_saida IS NULL";
+        String sql = "SELECT m.* FROM membro m " +
+                "JOIN estado_participacao e ON e.id = m.estado_participacao_id " +
+                "WHERE m.utilizador_id = ? AND m.agregado_id = ? AND m.data_saida IS NULL AND e.designacao = ?";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, utilizadorId);
             ps.setLong(2, agregadoId);
+            ps.setString(3, EstadoParticipacao.DESIGNACAO_ATIVA);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
             }
@@ -167,6 +170,21 @@ public class MembroDaoImpl implements MembroDao {
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao marcar Membro como removido", e);
+        }
+    }
+
+    @Override
+    public boolean responderProposta(Long membroId, Long novoEstadoId) {
+        String sql = "UPDATE membro SET estado_participacao_id = ? WHERE id = ? AND data_saida IS NULL " +
+                "AND estado_participacao_id = (SELECT id FROM estado_participacao WHERE designacao = ?)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, novoEstadoId);
+            ps.setLong(2, membroId);
+            ps.setString(3, EstadoParticipacao.DESIGNACAO_PENDENTE);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao guardar a resposta à proposta", e);
         }
     }
 

@@ -1,5 +1,18 @@
 package com.gestaofinanceira.controller.orcamento;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.membro.MembroDao;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDao;
+import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDao;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
+import com.gestaofinanceira.dao.rubrica.RubricaDao;
+import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.membro.Membro;
@@ -32,6 +45,154 @@ import java.util.Objects;
  * @author Ricardo Batista
  */
 public final class OrcamentoService {
+
+    private final AuthService autenticacao;
+    private final OrcamentoAnualDao orcamentoDao;
+    private final LinhaOrcamentoDao linhaDao;
+    private final MembroDao membroDao;
+    private final RubricaDao rubricaDao;
+
+    public OrcamentoService() {
+        this.autenticacao = null;
+        this.orcamentoDao = null;
+        this.linhaDao = null;
+        this.membroDao = null;
+        this.rubricaDao = null;
+    }
+
+    /** Permite ler e gravar os orçamentos a partir da sessão ativa. */
+    public OrcamentoService(AuthService autenticacao) {
+        this.autenticacao = Objects.requireNonNull(autenticacao, "Indica a autenticação.");
+        this.orcamentoDao = new OrcamentoAnualDaoImpl();
+        this.linhaDao = new LinhaOrcamentoDaoImpl();
+        this.membroDao = new MembroDaoImpl();
+        this.rubricaDao = new RubricaDaoImpl();
+    }
+
+    public OrcamentoAnual criarOrcamento(Long agregadoId, int ano) {
+        return DatabaseConnection.inTransaction(() -> {
+            Membro gestor = exigirParticipacao(agregadoId, true);
+            return orcamentoDao.inserir(criarOrcamento(gestor.getAgregado(), ano,
+                    orcamentoDao.listarPorAgregado(agregadoId)));
+        });
+    }
+
+    public LinhaOrcamento adicionarLinha(Long orcamentoId, Long rubricaId, BigDecimal valorAnual) {
+        return DatabaseConnection.inTransaction(() -> {
+            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+            Rubrica rubrica = rubricaDao.procurarPorId(Objects.requireNonNull(rubricaId, "Indica a rubrica."))
+                    .orElseThrow(() -> new IllegalArgumentException("A rubrica não existe."));
+            return linhaDao.inserir(adicionarLinha(orcamento, linhaDao.listarPorOrcamento(orcamentoId),
+                    rubrica, valorAnual));
+        });
+    }
+
+    public ResumoOrcamento confirmarOrcamento(Long orcamentoId) {
+        return DatabaseConnection.inTransaction(() -> {
+            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+            ResumoOrcamento resumo = confirmarOrcamento(orcamento, linhaDao.listarPorOrcamento(orcamentoId));
+            if (!orcamentoDao.atualizar(orcamento)) {
+                throw new DaoException("O orçamento deixou de existir.");
+            }
+            return resumo;
+        });
+    }
+
+    public List<OrcamentoAnual> consultarOrcamentos(Long agregadoId) {
+        Membro membro = exigirParticipacao(agregadoId, false);
+        return consultarOrcamentos(membro, orcamentoDao.listarPorAgregado(agregadoId));
+    }
+
+    public List<LinhaOrcamento> consultarDetalhe(Long orcamentoId) {
+        OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, false);
+        Membro membro = exigirParticipacao(orcamento.getAgregado().getId(), false);
+        return consultarDetalhe(membro, orcamento, linhaDao.listarPorOrcamento(orcamentoId));
+    }
+
+    public ResumoOrcamento alterarValor(Long orcamentoId, Long linhaId, BigDecimal novoValorAnual) {
+        return DatabaseConnection.inTransaction(() -> {
+            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+            List<LinhaOrcamento> linhas = linhaDao.listarPorOrcamento(orcamentoId);
+            LinhaOrcamento linha = exigirLinhaGuardada(linhas, linhaId);
+            ResumoOrcamento resumo = alterarValor(orcamento, linhas, linha, novoValorAnual);
+            if (!linhaDao.atualizar(linha)) {
+                throw new DaoException("A linha do orçamento deixou de existir.");
+            }
+            return resumo;
+        });
+    }
+
+    public List<LinhaOrcamento> removerLinha(Long orcamentoId, Long linhaId) {
+        return DatabaseConnection.inTransaction(() -> {
+            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+            List<LinhaOrcamento> linhas = linhaDao.listarPorOrcamento(orcamentoId);
+            List<LinhaOrcamento> restantes = removerLinha(orcamento, linhas, exigirLinhaGuardada(linhas, linhaId));
+            if (!linhaDao.eliminar(linhaId)) {
+                throw new DaoException("A linha do orçamento deixou de existir.");
+            }
+            return restantes;
+        });
+    }
+
+    public void eliminarOrcamentoGuardado(Long orcamentoId) {
+        DatabaseConnection.inTransaction(() -> {
+            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+            eliminarOrcamento(orcamento);
+            if (!orcamentoDao.eliminar(orcamentoId)) {
+                throw new DaoException("O orçamento deixou de existir.");
+            }
+            return null;
+        });
+    }
+
+    private OrcamentoAnual carregarOrcamento(Long id, boolean paraEscrever) {
+        exigirAutenticacao();
+        Objects.requireNonNull(id, "Indica o orçamento.");
+        OrcamentoAnual orcamento = (paraEscrever ? orcamentoDao.procurarParaAlterar(id) : orcamentoDao.procurarPorId(id))
+                .orElseThrow(() -> new IllegalArgumentException("O orçamento não existe."));
+        if (paraEscrever) {
+            exigirParticipacao(orcamento.getAgregado().getId(), true);
+        }
+        return orcamento;
+    }
+
+    private Membro exigirParticipacao(Long agregadoId, boolean gestor) {
+        Sessao sessao = exigirAutenticacao();
+        Objects.requireNonNull(agregadoId, "Indica o agregado.");
+        Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(sessao.getUtilizador().getId(), agregadoId)
+                .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
+        if (!membro.getAgregado().isAtivo() || !membro.getUtilizador().isAtivo()
+                || membro.getUtilizador().isBloqueado()) {
+            throw new SecurityException("O agregado ou a conta não permite esta operação.");
+        }
+        if (gestor && !PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
+            throw new SecurityException("Apenas o Gestor pode alterar o orçamento.");
+        }
+        return membro;
+    }
+
+    private Sessao exigirAutenticacao() {
+        if (autenticacao == null) {
+            throw new IllegalStateException("Usa o serviço de orçamentos ligado ao MySQL.");
+        }
+        Sessao sessao = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão para aceder ao orçamento."));
+        if (sessao.getUtilizador().getId() == null) {
+            throw new SecurityException("A conta da sessão ainda não está guardada.");
+        }
+        return sessao;
+    }
+
+    private static LinhaOrcamento exigirLinhaGuardada(List<LinhaOrcamento> linhas, Long id) {
+        if (id != null) {
+            for (LinhaOrcamento linha : linhas) {
+                if (id.equals(linha.getId())) {
+                    return linha;
+                }
+            }
+        }
+        throw new IllegalArgumentException("A linha não pertence a este orçamento.");
+    }
 
     // ================================================================ UC07 · Definir orçamento
 

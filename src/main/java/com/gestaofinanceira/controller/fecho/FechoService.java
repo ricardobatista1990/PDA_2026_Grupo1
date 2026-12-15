@@ -5,6 +5,20 @@ import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.analise.Indicadores;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
+import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
@@ -18,6 +32,7 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Fecho do mês e fecho do ano (cartão D21, UC34, UC35, RN-10, M20).
@@ -50,6 +65,21 @@ public class FechoService {
     private final JustificacaoService justificacoes;
     private final AnaliseService analise;
     private final OrcamentoService orcamentos;
+    private final AuthService autenticacao;
+
+    private final AgregadoDaoImpl agregadoDao = new AgregadoDaoImpl();
+    private final MembroDaoImpl membroDao = new MembroDaoImpl();
+    private final FechoMensalDaoImpl fechoDao = new FechoMensalDaoImpl();
+    private final OrcamentoAnualDaoImpl orcamentoDao = new OrcamentoAnualDaoImpl();
+    private final LinhaOrcamentoDaoImpl linhaDao = new LinhaOrcamentoDaoImpl();
+    private final MovimentoDaoImpl movimentoDao = new MovimentoDaoImpl();
+    private final ConfiguracaoAlertasDaoImpl configuracaoDao = new ConfiguracaoAlertasDaoImpl();
+    private final JustificacaoDaoImpl justificacaoDao = new JustificacaoDaoImpl();
+
+    public FechoService(DespesaRecorrenteService recorrentes, AuthService autenticacao) {
+        this(recorrentes, new JustificacaoService(), new AnaliseService(), new OrcamentoService(),
+                Objects.requireNonNull(autenticacao, "Indica a autenticação."));
+    }
 
     /**
      * @param recorrentes serviço do D15 (o grupo escolhe aí o modo calendário / dias fixos)
@@ -60,6 +90,11 @@ public class FechoService {
 
     public FechoService(DespesaRecorrenteService recorrentes, JustificacaoService justificacoes,
             AnaliseService analise, OrcamentoService orcamentos) {
+        this(recorrentes, justificacoes, analise, orcamentos, null);
+    }
+
+    private FechoService(DespesaRecorrenteService recorrentes, JustificacaoService justificacoes,
+            AnaliseService analise, OrcamentoService orcamentos, AuthService autenticacao) {
         if (recorrentes == null || justificacoes == null || analise == null || orcamentos == null) {
             throw new IllegalArgumentException("Os serviços são obrigatórios.");
         }
@@ -67,6 +102,108 @@ public class FechoService {
         this.justificacoes = justificacoes;
         this.analise = analise;
         this.orcamentos = orcamentos;
+        this.autenticacao = autenticacao;
+    }
+
+    /** Fecha o mês e guarda também as associações e as ocorrências que ficaram visíveis. */
+    public ResultadoFechoMes fecharMes(Long agregadoId, YearMonth mes, LocalDateTime agora) {
+        return DatabaseConnection.inTransaction(() -> {
+            Membro gestor = bloquearAgregadoEValidarGestor(agregadoId);
+            Agregado agregado = gestor.getAgregado();
+            List<OrcamentoAnual> anuais = orcamentoDao.listarPorAgregado(agregadoId);
+            List<Movimento> movimentos = movimentoDao.listarPorAgregado(agregadoId);
+            List<Justificacao> gravadas = new ArrayList<>();
+            for (Movimento movimento : movimentos) {
+                if (YearMonth.from(movimento.getDataDocumento()).equals(mes)) {
+                    gravadas.addAll(justificacaoDao.listarPorMovimento(movimento.getId()));
+                }
+            }
+            ConfiguracaoAlertas configuracao = configuracaoDao.procurarPorMembro(gestor.getId())
+                    .orElse(null);
+            if (configuracao == null || !configuracao.isAtivo()) {
+                configuracao = new ConfiguracaoAlertas(gestor);
+            }
+            ResultadoFechoMes resultado = fecharMes(agregado, mes, agora, fechoDao.listarPorAgregado(agregadoId),
+                    anuais, movimentos, lerLinhas(anuais), configuracao, gravadas);
+            if (resultado.novo()) {
+                fechoDao.inserir(resultado.fecho());
+            } else {
+                guardarFecho(resultado.fecho());
+            }
+            guardarMovimentos(resultado.movimentosAssociados());
+            guardarMovimentos(resultado.recorrentesVisiveis());
+            return resultado;
+        });
+    }
+
+    public FechoMensal reabrirMes(Long agregadoId, YearMonth mes, LocalDateTime agora) {
+        return DatabaseConnection.inTransaction(() -> {
+            Membro gestor = bloquearAgregadoEValidarGestor(agregadoId);
+            FechoMensal fecho = reabrirMes(gestor.getAgregado(), mes, agora, fechoDao.listarPorAgregado(agregadoId),
+                    orcamentoDao.listarPorAgregado(agregadoId));
+            guardarFecho(fecho);
+            return fecho;
+        });
+    }
+
+    public ResultadoFechoAno fecharAno(Long agregadoId, int ano, LocalDateTime agora) {
+        return DatabaseConnection.inTransaction(() -> {
+            bloquearAgregadoEValidarGestor(agregadoId);
+            OrcamentoAnual orcamento = orcamentoDao.procurarPorAgregadoEAno(agregadoId, ano)
+                    .orElseThrow(() -> new IllegalArgumentException("Não existe orçamento para este ano."));
+            orcamento = orcamentoDao.procurarParaAlterar(orcamento.getId())
+                    .orElseThrow(() -> new IllegalArgumentException("O orçamento deixou de existir."));
+            List<OrcamentoAnual> anuais = orcamentoDao.listarPorAgregado(agregadoId);
+            ResultadoFechoAno resultado = fecharAno(orcamento, agora, linhaDao.listarPorOrcamento(orcamento.getId()),
+                    lerLinhas(anuais), anuais, fechoDao.listarPorAgregado(agregadoId),
+                    movimentoDao.listarPorAgregado(agregadoId));
+            if (!orcamentoDao.atualizar(orcamento)) {
+                throw new DaoException("O orçamento a fechar deixou de existir.");
+            }
+            return resultado;
+        });
+    }
+
+    private Membro bloquearAgregadoEValidarGestor(Long agregadoId) {
+        if (autenticacao == null) {
+            throw new IllegalStateException("Usa o serviço de fechos ligado ao MySQL.");
+        }
+        Sessao sessao = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão para gerir os fechos."));
+        if (agregadoId == null || sessao.getUtilizador().getId() == null) {
+            throw new IllegalArgumentException("Indica o agregado e utiliza uma conta guardada.");
+        }
+        Agregado agregado = agregadoDao.procurarParaAlterar(agregadoId)
+                .orElseThrow(() -> new IllegalArgumentException("O agregado não existe."));
+        Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(sessao.getUtilizador().getId(), agregadoId)
+                .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
+        if (!agregado.isAtivo() || !membro.getUtilizador().isAtivo() || membro.getUtilizador().isBloqueado()
+                || !PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
+            throw new SecurityException("Apenas o Gestor ativo pode gerir os fechos.");
+        }
+        return membro;
+    }
+
+    private List<LinhaOrcamento> lerLinhas(List<OrcamentoAnual> anuais) {
+        List<LinhaOrcamento> linhas = new ArrayList<>();
+        for (OrcamentoAnual anual : anuais) {
+            linhas.addAll(linhaDao.listarPorOrcamento(anual.getId()));
+        }
+        return linhas;
+    }
+
+    private void guardarFecho(FechoMensal fecho) {
+        if (!fechoDao.atualizar(fecho)) {
+            throw new DaoException("O fecho mensal deixou de existir.");
+        }
+    }
+
+    private void guardarMovimentos(List<Movimento> movimentos) {
+        for (Movimento movimento : movimentos) {
+            if (!movimentoDao.atualizar(movimento)) {
+                throw new DaoException("Um movimento a atualizar deixou de existir.");
+            }
+        }
     }
 
     // ------------------------------------------------------------------ UC34 · fechar o mês

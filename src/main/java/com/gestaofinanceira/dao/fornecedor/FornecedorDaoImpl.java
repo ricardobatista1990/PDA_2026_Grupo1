@@ -24,7 +24,10 @@ public class FornecedorDaoImpl implements FornecedorDao {
             ps.setBoolean(6, f.isAtivo());
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) f.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do fornecedor.");
+                }
+                f.setId(rs.getLong(1));
             }
             return f;
         } catch (SQLException e) {

@@ -59,7 +59,10 @@ public class MovimentoDaoImpl implements MovimentoDao {
 
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) m.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do movimento.");
+                }
+                m.setId(rs.getLong(1));
             }
             return m;
         } catch (SQLException e) {
@@ -94,7 +97,15 @@ public class MovimentoDaoImpl implements MovimentoDao {
 
     @Override
     public Optional<Movimento> procurarPorId(Long id) {
-        String sql = "SELECT * FROM movimento WHERE id = ?";
+        return procurarPorId(id, "SELECT * FROM movimento WHERE id = ?");
+    }
+
+    @Override
+    public Optional<Movimento> procurarParaAlterar(Long id) {
+        return procurarPorId(id, "SELECT * FROM movimento WHERE id = ? FOR UPDATE");
+    }
+
+    private Optional<Movimento> procurarPorId(Long id, String sql) {
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
