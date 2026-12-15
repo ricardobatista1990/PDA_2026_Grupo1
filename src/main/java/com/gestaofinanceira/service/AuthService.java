@@ -357,6 +357,19 @@ public final class AuthService {
      * @param hashGuardado      hash gerado por {@link #registarConta}
      * @return {@code true} se corresponder; {@code false} caso contrário
      */
+    /**
+     * Cria um hash seguro de uma palavra-passe para fluxos que criam contas fora do registo
+     * padrão (por exemplo, criação de uma conta Criança pelo gestor).
+     *
+     * @param palavraPasse palavra-passe em texto simples
+     * @return hash PBKDF2 com salt aleatório e parâmetros atuais do serviço
+     * @throws IllegalArgumentException se a palavra-passe não cumprir os requisitos
+     */
+    public static String criarHashPalavraPasse(String palavraPasse) {
+        validarPalavraPasseTexto(palavraPasse);
+        return gerarHashPalavraPasse(palavraPasse);
+    }
+
     public static boolean verificarPalavraPasse(String palavraPasseTexto, String hashGuardado) {
         if (palavraPasseTexto == null || hashGuardado == null || hashGuardado.isEmpty()) {
             return false;
