@@ -754,6 +754,69 @@ public final class AgregadoService {
     // =========================================================================
 
     /**
+     * Encerra todas as participações pendentes ou ativas da conta indicada como {@code Removido}.
+     * As participações já encerradas permanecem no histórico. O método valida a lista inteira antes
+     * de alterar qualquer participação, e não desativa agregados nem elimina dados financeiros.
+     * É chamado pelo fluxo UC06 de {@link AuthService}.
+     *
+     * @param utilizador conta canónica registada em {@link AuthService}
+     * @param estadoRemovido estado carregado do catálogo
+     * @param agora instante comum de encerramento
+     * @throws IllegalStateException se houver uma participação inconsistente, num estado inesperado,
+     *                               ou se a conta for o único gestor ativo de um agregado partilhado
+     */
+    void encerrarParticipacoesDaConta(Utilizador utilizador, EstadoParticipacao estadoRemovido,
+                                      LocalDateTime agora) {
+        if (utilizador == null || estadoRemovido == null || agora == null) {
+            throw new IllegalArgumentException(
+                    "Utilizador, estado 'Removido' e instante de encerramento são obrigatórios.");
+        }
+        if (!EstadoParticipacao.DESIGNACAO_REMOVIDO.equalsIgnoreCase(estadoRemovido.getDesignacao())
+                || estadoRemovido.getId() == null) {
+            throw new IllegalArgumentException("O estado 'Removido' tem de vir carregado do catálogo.");
+        }
+
+        sincronizarRegistosAuth();
+        List<MembroGerido> participacoesAEncerrar = new ArrayList<>();
+        for (MembroGerido membro : membros) {
+            if (membro.getUtilizador() != utilizador) {
+                continue;
+            }
+
+            EstadoParticipacao estado = membro.getEstadoParticipacao();
+            String designacao = estado == null ? null : estado.getDesignacao();
+            if (EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(designacao)
+                    || EstadoParticipacao.DESIGNACAO_ATIVA.equalsIgnoreCase(designacao)) {
+                AuthService.validarParticipacaoParaRemocao(membro, agora);
+                participacoesAEncerrar.add(membro);
+            } else if (!EstadoParticipacao.DESIGNACAO_SAIU.equalsIgnoreCase(designacao)
+                    && !EstadoParticipacao.DESIGNACAO_REMOVIDO.equalsIgnoreCase(designacao)) {
+                throw new IllegalStateException(
+                        "Uma participação da conta tem um estado que não pode ser encerrado com segurança.");
+            }
+        }
+
+        for (MembroGerido membro : participacoesAEncerrar) {
+            if (membro.isAtivo() && isPapelGestor(membro.getPapelAgregado())
+                    && membro.getAgregado().isAtivo()
+                    && !isAgregadoIndividualInterno(membro.getAgregado())
+                    && contarGestoresAtivos(membro.getAgregado()) == 1) {
+                throw new IllegalStateException(
+                        "Não é possível eliminar esta conta enquanto for o único gestor ativo de um agregado partilhado. "
+                                + "A gestão tem de ser transferida antes da eliminação.");
+            }
+        }
+
+        for (MembroGerido membro : participacoesAEncerrar) {
+            membro.registarSaidaInterno(copiarEstadoParticipacao(estadoRemovido), agora);
+        }
+    }
+
+    boolean pertenceA(AuthService servicoAuth) {
+        return this.authService == servicoAuth;
+    }
+
+    /**
      * Remove um membro de um agregado partilhado ativo, encerrando a sua participação com o estado
      * {@code Removido} e {@code dataSaida} igual ao instante atual do relógio (UC50 · Remover membro).
      * <p>
@@ -1113,6 +1176,55 @@ public final class AgregadoService {
         return Optional.empty();
     }
 
+    /**
+     * Valida, junto da fonte de autoridade de participações deste serviço, que o {@link Membro}
+     * indicado corresponde a uma participação confiável e ativa ({@code Ativa}, sem data de saída)
+     * no {@link Agregado} especificado, com agregado, utilizador e tipo de utilizador ativos e conta
+     * não bloqueada.
+     * <p>
+     * Rejeita participações fabricadas externamente (com ou sem identificador, mesmo que tenham estado
+     * {@code Ativa} ou copiem o identificador de um membro real), participações de outros agregados,
+     * participações pendentes ou encerradas ({@code Saiu}/{@code Removido}), agregados inativos e
+     * contas inativas ou bloqueadas.
+     *
+     * @param membro   participação a validar (instância canónica ou cópia emitida por este serviço)
+     * @param agregado agregado ativo ao qual a participação deve pertencer
+     * @return cópia profunda defensiva da participação ativa validada (sem palavra-passe)
+     * @throws IllegalArgumentException se {@code membro} ou {@code agregado} forem nulos
+     * @throws IllegalStateException    se o catálogo estiver inválido, se o agregado não existir ou estiver
+     *                                  inativo, se o membro não corresponder a uma participação confiável
+     *                                  registada, não pertencer ao agregado, não estiver ativo, ou se a
+     *                                  conta ou tipo do utilizador estiverem inativos ou bloqueados
+     */
+    public Membro validarParticipacaoAtiva(Membro membro, Agregado agregado) {
+        validarCatalogo(true);
+        sincronizarRegistosAuth();
+        if (membro == null) {
+            throw new IllegalArgumentException("O membro é obrigatório.");
+        }
+        if (agregado == null) {
+            throw new IllegalArgumentException("O agregado é obrigatório.");
+        }
+
+        Agregado agregadoRegistado = exigirAgregadoAtivo(agregado);
+        validarEObterGestorAtivo(agregadoRegistado);
+
+        MembroGerido membroCanonico = procurarMembroConfiavel(membro);
+        if (membroCanonico == null) {
+            throw new IllegalStateException(
+                    "O membro indicado não corresponde a uma participação confiável registada neste serviço.");
+        }
+        if (membroCanonico.getAgregado() == null
+                || !mesmoAgregado(membroCanonico.getAgregado(), agregadoRegistado)) {
+            throw new IllegalStateException("O membro indicado não pertence ao agregado especificado.");
+        }
+        if (!membroCanonico.isAtivo()) {
+            throw new IllegalStateException("A participação do membro neste agregado não está ativa.");
+        }
+        validarUtilizadorAtivo(membroCanonico.getUtilizador());
+        return copiarMembro(membroCanonico);
+    }
+
     // =========================================================================
     // Auxiliares internos e validações
     // =========================================================================
@@ -1122,51 +1234,108 @@ public final class AgregadoService {
         List<Agregado> agregadosAuth = authService.listarAgregados();
         List<Membro> membrosAuth = authService.listarMembros();
 
-        int total = utilizadoresAuth.size();
-        if (total != agregadosAuth.size() || total != membrosAuth.size()) {
+        int totalMembros = membrosAuth.size();
+        if (indiceSincronizadoAuth > totalMembros) {
             throw new IllegalStateException(
-                    "Estado incoerente no AuthService: listas de utilizadores, agregados e membros desalinhadas.");
-        }
-        if (indiceSincronizadoAuth > total) {
-            throw new IllegalStateException(
-                    "Estado incoerente no AuthService: o número de registos diminuiu após sincronização anterior.");
+                    "Estado incoerente no AuthService: o número de participações diminuiu após sincronização anterior.");
         }
 
-        for (int i = indiceSincronizadoAuth; i < total; i++) {
-            Utilizador titular = utilizadoresAuth.get(i);
-            Agregado agregadoIndividual = agregadosAuth.get(i);
+        for (int i = indiceSincronizadoAuth; i < totalMembros; i++) {
             Membro membroOrigem = membrosAuth.get(i);
-
-            if (titular == null || agregadoIndividual == null || membroOrigem == null) {
+            if (membroOrigem == null) {
                 throw new IllegalStateException(
-                        "Estado incoerente no AuthService: registo de conta com elementos nulos.");
+                        "Estado incoerente no AuthService: participação individual nula.");
             }
             if (!(membroOrigem instanceof MembroGerido membroGestor) || !membroGestor.isGerido()) {
                 throw new IllegalStateException(
                         "Estado incoerente no AuthService: a participação inicial não corresponde a um MembroGerido protegido.");
             }
-            if (membroGestor.getUtilizador() != titular
-                    || !mesmoAgregado(membroGestor.getAgregado(), agregadoIndividual)) {
+
+            Utilizador titular = membroGestor.getUtilizador();
+            Agregado agregadoIndividual = membroGestor.getAgregado();
+            if (titular == null || agregadoIndividual == null) {
                 throw new IllegalStateException(
-                        "Estado incoerente no AuthService: a participação inicial não coincide com o titular ou agregado individual.");
+                        "Estado incoerente no AuthService: participação individual sem titular ou agregado associado.");
             }
-            if (!membroGestor.isAtivo() || !isPapelGestor(membroGestor.getPapelAgregado())) {
+            if (!contemPorIdentidade(utilizadoresAuth, titular)) {
                 throw new IllegalStateException(
-                        "Estado incoerente no AuthService: a participação inicial do agregado individual não está ativa como gestor.");
+                        "Estado incoerente no AuthService: o titular da participação individual não existe nas contas registadas.");
+            }
+            if (!contemPorIdentidade(agregadosAuth, agregadoIndividual)) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: o agregado individual da participação não existe nos agregados registados.");
+            }
+            if (membroGestor.getConvite() != null) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: a participação inicial do agregado individual não pode ter convite associado.");
+            }
+            EstadoParticipacao estadoIndividual = membroGestor.getEstadoParticipacao();
+            String designacaoEstadoIndividual = estadoIndividual == null
+                    ? null : estadoIndividual.getDesignacao();
+            boolean gestorIndividualAtivo = membroGestor.isAtivo();
+            boolean gestorIndividualRemovido = EstadoParticipacao.DESIGNACAO_REMOVIDO
+                    .equalsIgnoreCase(designacaoEstadoIndividual)
+                    && membroGestor.getDataSaida() != null;
+            if ((!gestorIndividualAtivo && !gestorIndividualRemovido)
+                    || !isPapelGestor(membroGestor.getPapelAgregado())) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: a participação individual não está ativa como gestor nem foi removida com histórico.");
             }
 
-            if (procurarRegistoIndividualPorUtilizador(titular) != null
-                    || procurarAgregadoRegistado(agregadoIndividual) != null
-                    || contemMembro(membroGestor)) {
-                indiceSincronizadoAuth = i + 1;
-                continue;
+            RegistoIndividual registoExistente = procurarRegistoIndividualPorUtilizador(titular);
+            if (registoExistente != null) {
+                if (registoExistente.agregado == agregadoIndividual
+                        && registoExistente.membroGestor == membroGestor) {
+                    indiceSincronizadoAuth = i + 1;
+                    continue;
+                }
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: o titular já possui outro agregado individual registado.");
+            }
+
+            for (Agregado existente : agregados) {
+                if (existente == agregadoIndividual) {
+                    throw new IllegalStateException(
+                            "Estado incoerente no AuthService: o agregado individual já se encontra registado.");
+                }
+                if (agregadoIndividual.getId() != null && agregadoIndividual.getId().equals(existente.getId())) {
+                    throw new IllegalStateException(
+                            "Estado incoerente no AuthService: colisão de identificador de agregado ("
+                                    + agregadoIndividual.getId() + ").");
+                }
+            }
+
+            if (membrosExternosRegistados.contains(membroGestor)) {
+                throw new IllegalStateException(
+                        "Estado incoerente no AuthService: a participação individual já se encontra registada.");
+            }
+            for (MembroGerido existente : membros) {
+                if (existente == membroGestor) {
+                    throw new IllegalStateException(
+                            "Estado incoerente no AuthService: a participação individual já se encontra registada.");
+                }
+                if (membroGestor.getId() != null && membroGestor.getId().equals(existente.getId())) {
+                    throw new IllegalStateException(
+                            "Estado incoerente no AuthService: colisão de identificador de membro ("
+                                    + membroGestor.getId() + ").");
+                }
             }
 
             agregados.add(agregadoIndividual);
             membros.add(membroGestor);
             agregadosIndividuais.add(new RegistoIndividual(titular, agregadoIndividual, membroGestor));
+            membrosExternosRegistados.add(membroGestor);
             indiceSincronizadoAuth = i + 1;
         }
+    }
+
+    private static <T> boolean contemPorIdentidade(List<T> lista, T alvo) {
+        for (T elemento : lista) {
+            if (elemento == alvo) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Utilizador exigirContaRegistadaComAgregadoIndividualAtivo(Utilizador gestor) {
@@ -1761,6 +1930,19 @@ public final class AgregadoService {
                     "Invariante violada: o gestor ativo do agregado não cumpre os requisitos de utilizador adulto ativo.");
         }
         return gestorEncontrado;
+    }
+
+    private int contarGestoresAtivos(Agregado agregado) {
+        int quantidade = 0;
+        for (MembroGerido membro : membros) {
+            if (membro.getAgregado() != null
+                    && mesmoAgregado(membro.getAgregado(), agregado)
+                    && membro.isAtivo()
+                    && isPapelGestor(membro.getPapelAgregado())) {
+                quantidade++;
+            }
+        }
+        return quantidade;
     }
 
     private List<Membro> obterMembrosAtivosInterno(Agregado agregado) {

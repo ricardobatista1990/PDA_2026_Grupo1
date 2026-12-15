@@ -27,7 +27,7 @@ import javax.crypto.spec.PBEKeySpec;
 
 /**
  * Serviço de autenticação, registo de contas, edição de perfil e gestão de sessão em memória
- * (PK1 · UC01, UC02, UC03 e UC04).
+ * (PK1 · UC01, UC02, UC03, UC04 e UC06).
  * Nesta fase opera em memória, sem persistência JDBC/MySQL.
  * <p>
  * As contas registadas geridas por este serviço protegem os dados de perfil (nome, e-mail e NIF),
@@ -72,6 +72,7 @@ public final class AuthService {
     private final TipoUtilizador tipoAdulto;
     private final PapelAgregado papelGestor;
     private final EstadoParticipacao estadoAtivo;
+    private final EstadoParticipacao estadoRemovido;
     private final Clock relogio;
     private final int maxTentativasFalhadas;
     private final Duration duracaoBloqueio;
@@ -110,6 +111,24 @@ public final class AuthService {
     }
 
     /**
+     * Construtor com o estado {@code Removido} do catálogo, necessário para a eliminação lógica (UC06).
+     * O catálogo é copiado para que alterações externas não mudem o estado usado pelo serviço.
+     *
+     * @param tipoAdulto tipo ativo {@code Adulto} do catálogo
+     * @param papelGestor papel {@code Gestor} do catálogo
+     * @param estadoAtivo estado {@code Ativa} do catálogo
+     * @param relogio relógio utilizado pelo serviço
+     * @param estadoRemovido estado {@code Removido} do catálogo
+     * @throws IllegalArgumentException se o estado for nulo, não for {@code Removido} ou não tiver ID de catálogo
+     */
+    public AuthService(TipoUtilizador tipoAdulto, PapelAgregado papelGestor,
+                       EstadoParticipacao estadoAtivo, Clock relogio,
+                       EstadoParticipacao estadoRemovido) {
+        this(tipoAdulto, papelGestor, estadoAtivo, relogio, validarEstadoRemovidoObrigatorio(estadoRemovido),
+                MAX_TENTATIVAS_FALHADAS_PADRAO, DURACAO_BLOQUEIO_PADRAO);
+    }
+
+    /**
      * Construtor completo com relógio e política de bloqueio configuráveis.
      * <p>
      * O serviço mantém um catálogo interno isolado por cópia defensiva: alterações posteriores às
@@ -127,7 +146,27 @@ public final class AuthService {
     public AuthService(TipoUtilizador tipoAdulto, PapelAgregado papelGestor,
                        EstadoParticipacao estadoAtivo, Clock relogio,
                        int maxTentativasFalhadas, Duration duracaoBloqueio) {
+        this(tipoAdulto, papelGestor, estadoAtivo, relogio, null,
+                maxTentativasFalhadas, duracaoBloqueio);
+    }
+
+    /**
+     * Construtor completo com os estados necessários aos fluxos de registo e eliminação lógica.
+     *
+     * @param tipoAdulto tipo ativo {@code Adulto} do catálogo
+     * @param papelGestor papel {@code Gestor} do catálogo
+     * @param estadoAtivo estado {@code Ativa} do catálogo
+     * @param relogio relógio utilizado pelo serviço
+     * @param estadoRemovido estado {@code Removido} do catálogo; pode ser {@code null} nos usos que não incluem UC06
+     * @param maxTentativasFalhadas limite de tentativas falhadas
+     * @param duracaoBloqueio duração do bloqueio temporário
+     */
+    public AuthService(TipoUtilizador tipoAdulto, PapelAgregado papelGestor,
+                       EstadoParticipacao estadoAtivo, Clock relogio,
+                       EstadoParticipacao estadoRemovido,
+                       int maxTentativasFalhadas, Duration duracaoBloqueio) {
         validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, false);
+        validarCatalogoEstadoRemovidoSeDefinido(estadoRemovido);
         if (relogio == null) {
             throw new IllegalArgumentException("O relógio é obrigatório.");
         }
@@ -141,6 +180,11 @@ public final class AuthService {
         this.tipoAdulto = copiarTipoUtilizador(tipoAdulto);
         this.papelGestor = copiarPapel(papelGestor);
         this.estadoAtivo = copiarEstado(estadoAtivo);
+        if (estadoRemovido == null) {
+            this.estadoRemovido = null;
+        } else {
+            this.estadoRemovido = copiarEstado(estadoRemovido);
+        }
         this.relogio = relogio;
         this.maxTentativasFalhadas = maxTentativasFalhadas;
         this.duracaoBloqueio = duracaoBloqueio;
@@ -313,6 +357,19 @@ public final class AuthService {
      * @param hashGuardado      hash gerado por {@link #registarConta}
      * @return {@code true} se corresponder; {@code false} caso contrário
      */
+    /**
+     * Cria um hash seguro de uma palavra-passe para fluxos que criam contas fora do registo
+     * padrão (por exemplo, criação de uma conta Criança pelo gestor).
+     *
+     * @param palavraPasse palavra-passe em texto simples
+     * @return hash PBKDF2 com salt aleatório e parâmetros atuais do serviço
+     * @throws IllegalArgumentException se a palavra-passe não cumprir os requisitos
+     */
+    public static String criarHashPalavraPasse(String palavraPasse) {
+        validarPalavraPasseTexto(palavraPasse);
+        return gerarHashPalavraPasse(palavraPasse);
+    }
+
     public static boolean verificarPalavraPasse(String palavraPasseTexto, String hashGuardado) {
         if (palavraPasseTexto == null || hashGuardado == null || hashGuardado.isEmpty()) {
             return false;
@@ -486,6 +543,53 @@ public final class AuthService {
     }
 
     /**
+     * Desativa logicamente a conta autenticada e encerra todas as suas participações ainda pendentes
+     * ou ativas como {@code Removido}. Os agregados e os respetivos dados financeiros são preservados.
+     * Uma reativação administrativa posterior da conta não reabre estas participações; será necessária
+     * uma nova associação. Esta operação só altera o estado em memória nesta fase, sem acesso à BD.
+     *
+     * @param confirmada confirmação explícita da operação apresentada ao utilizador
+     * @return o utilizador cuja conta foi desativada
+     * @throws IllegalStateException se não existir sessão válida, faltar o estado Removido do catálogo,
+     *                                alguma participação estiver inconsistente ou a operação não for confirmada
+     */
+    public Utilizador eliminarConta(boolean confirmada, AgregadoService agregadoService) {
+        if (!confirmada) {
+            throw new IllegalStateException("A eliminação da conta tem de ser confirmada.");
+        }
+        if (agregadoService == null || !agregadoService.pertenceA(this)) {
+            throw new IllegalArgumentException(
+                    "O serviço de agregados ligado a esta autenticação é obrigatório para encerrar todas as participações.");
+        }
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        limparSessaoInvalidaSeNecessario(agora);
+        if (sessaoAtual == null) {
+            throw new IllegalStateException("É necessário ter uma sessão ativa para eliminar a própria conta.");
+        }
+        if (estadoRemovido == null) {
+            throw new IllegalStateException(
+                    "O estado 'Removido' do catálogo é obrigatório para eliminar a conta.");
+        }
+        if (agora.isBefore(sessaoAtual.getDataHoraInicio())) {
+            throw new IllegalStateException("A hora atual não pode ser anterior ao início da sessão.");
+        }
+
+        UtilizadorRegistado utilizador = procurarInstanciaRegistada(sessaoAtual.getUtilizador());
+        if (utilizador == null || !utilizador.isAtivo()) {
+            throw new IllegalStateException("A sessão não está associada a uma conta registada ativa.");
+        }
+
+        // O AgregadoService mantém a fonte de verdade de todas as participações, incluindo as partilhadas.
+        // Valida todas antes de fechar qualquer uma, para evitar alterações parciais.
+        agregadoService.encerrarParticipacoesDaConta(utilizador, copiarEstado(estadoRemovido), agora);
+        utilizador.desativarInterno();
+        Sessao sessaoEncerrada = sessaoAtual;
+        sessaoEncerrada.terminar(agora);
+        sessaoAtual = null;
+        return utilizador;
+    }
+
+    /**
      * Devolve a sessão ativa atual em memória, caso exista e permaneça válida.
      *
      * @return {@link Optional} com a sessão ativa ou vazio se não existir sessão válida
@@ -551,7 +655,246 @@ public final class AuthService {
         }
     }
 
-    private static TipoUtilizador copiarTipoUtilizador(TipoUtilizador origem) {
+    /**
+     * Regista uma conta através de fluxo administrativo (PK8), com ou sem agregado individual.
+     */
+    Utilizador registarContaAdministrativa(TipoUtilizador tipo, String nome, String email,
+                                           String nif, String palavraPasse, boolean comAgregadoIndividual) {
+        if (tipo == null) {
+            throw new IllegalArgumentException("O tipo de utilizador é obrigatório.");
+        }
+        boolean isAdulto = TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao());
+        boolean isAdmin = TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
+        if (!isAdulto && !isAdmin) {
+            throw new IllegalArgumentException(
+                    "Apenas é permitido registar contas do tipo 'Administrador' ou 'Adulto'.");
+        }
+        if (!tipo.isAtivo()) {
+            throw new IllegalStateException("O tipo de utilizador encontra-se inativo.");
+        }
+        if (comAgregadoIndividual) {
+            if (!isAdulto) {
+                throw new IllegalArgumentException(
+                        "Apenas contas do tipo 'Adulto' podem criar agregado individual.");
+            }
+            validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
+        } else if (isAdulto && !this.tipoAdulto.isAtivo()) {
+            throw new IllegalStateException("Indica o tipo de utilizador 'Adulto' ativo do catálogo.");
+        }
+
+        validarPalavraPasseTexto(palavraPasse);
+
+        String emailNormalizado = normalizarEmail(email);
+        if (emailNormalizado == null) {
+            throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
+        }
+        if (utilizadoresPorEmail.containsKey(emailNormalizado)) {
+            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+        }
+
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        TipoUtilizador tipoAssociado = isAdulto ? this.tipoAdulto : copiarTipoUtilizador(tipo);
+
+        UtilizadorRegistado utilizador = new UtilizadorRegistado();
+        utilizador.setTipoUtilizador(tipoAssociado);
+        utilizador.setNome(nome);
+        utilizador.setEmail(emailNormalizado);
+        utilizador.setNif(nif);
+        utilizador.setDataRegisto(agora);
+
+        Agregado agregado = null;
+        if (comAgregadoIndividual) {
+            String nomeAgregadoFinal = gerarNomeAgregadoPadrao(utilizador.getNome());
+            agregado = new Agregado(null, nomeAgregadoFinal, agora, true);
+        }
+
+        String hashPalavraPasse = gerarHashPalavraPasse(palavraPasse);
+        utilizador.setPalavraPasse(hashPalavraPasse);
+
+        MembroGerido membro = null;
+        if (comAgregadoIndividual) {
+            membro = new MembroGerido(
+                    utilizador,
+                    agregado,
+                    copiarPapel(papelGestor),
+                    copiarEstado(estadoAtivo),
+                    agora
+            );
+        }
+
+        utilizadores.add(utilizador);
+        utilizadoresPorEmail.put(normalizarEmail(utilizador.getEmail()), utilizador);
+        utilizador.marcarComoRegistado();
+        if (comAgregadoIndividual) {
+            agregados.add(agregado);
+            membro.marcarComoGerido();
+            membros.add(membro);
+        }
+
+        return utilizador;
+    }
+
+    /**
+     * Localiza a instância canónica registada em memória pelo seu identificador.
+     */
+    Utilizador procurarPorIdRegistado(Long id) {
+        if (id == null) {
+            return null;
+        }
+        for (UtilizadorRegistado registado : utilizadores) {
+            if (id.equals(registado.getId())) {
+                return registado;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Atualiza nome, e-mail e NIF de uma conta registada por fluxo administrativo, sem exigir palavra-passe.
+     */
+    void aplicarPerfilAdministrativo(Utilizador alvo, String nome, String novoEmail, String nif) {
+        UtilizadorRegistado registado = exigirInstanciaRegistada(alvo);
+
+        Utilizador validacao = new Utilizador();
+        validacao.setNome(nome);
+        validacao.setEmail(novoEmail);
+        validacao.setNif(nif);
+        String emailNormalizado = normalizarEmail(validacao.getEmail());
+        UtilizadorRegistado existente = utilizadoresPorEmail.get(emailNormalizado);
+        if (existente != null && existente != registado) {
+            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+        }
+
+        atualizarEmailRegistado(registado, emailNormalizado);
+        registado.definirNomeInterno(validacao.getNome());
+        registado.definirNifInterno(validacao.getNif());
+        limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
+    }
+
+    /**
+     * Altera o tipo de utilizador de uma conta registada por fluxo administrativo, garantindo isolamento defensivo.
+     */
+    void aplicarTipoAdministrativo(Utilizador alvo, TipoUtilizador novoTipo) {
+        UtilizadorRegistado registado = exigirInstanciaRegistada(alvo);
+        if (novoTipo == null) {
+            throw new IllegalArgumentException("O tipo de utilizador é obrigatório.");
+        }
+        boolean isAdulto = TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(novoTipo.getDesignacao());
+        boolean isAdmin = TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(novoTipo.getDesignacao());
+        if (!isAdulto && !isAdmin) {
+            throw new IllegalArgumentException(
+                    "Apenas é permitido associar o tipo 'Administrador' ou 'Adulto'.");
+        }
+        if (!novoTipo.isAtivo()) {
+            throw new IllegalStateException("O tipo de utilizador encontra-se inativo.");
+        }
+        if (isAdulto && !this.tipoAdulto.isAtivo()) {
+            throw new IllegalStateException("Indica o tipo de utilizador 'Adulto' ativo do catálogo.");
+        }
+
+        TipoUtilizador tipoAssociado = isAdulto ? this.tipoAdulto : copiarTipoUtilizador(novoTipo);
+
+        TipoUtilizador tipoAnterior = registado.obterTipoUtilizadorInterno();
+        boolean eraAdministrador = tipoAnterior != null
+                && TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipoAnterior.getDesignacao());
+
+        if (isAdulto && eraAdministrador) {
+            // RN-18: um Adulto tem de possuir agregado individual; garante-o na transição (sem duplicar).
+            Membro existente = procurarParticipacaoIndividual(registado);
+            if (existente != null) {
+                if (!existente.isAtivo() || existente.getAgregado() == null
+                        || !existente.getAgregado().isAtivo()) {
+                    throw new IllegalStateException(
+                            "O agregado individual da conta encontra-se inativo; não é possível "
+                                    + "alterar o tipo para 'Adulto' sem violar a RN-18.");
+                }
+                registado.definirTipoUtilizadorInterno(tipoAssociado);
+            } else {
+                validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
+                LocalDateTime agora = LocalDateTime.now(relogio);
+                Agregado agregado = new Agregado(null, gerarNomeAgregadoPadrao(registado.getNome()), agora, true);
+                MembroGerido membro = new MembroGerido(
+                        registado,
+                        agregado,
+                        copiarPapel(papelGestor),
+                        copiarEstado(estadoAtivo),
+                        agora
+                );
+                // Tudo construído e válido: só agora se altera o estado (atomicidade)
+                membro.marcarComoGerido();
+                registado.definirTipoUtilizadorInterno(tipoAssociado);
+                try {
+                    agregados.add(agregado);
+                    membros.add(membro);
+                } catch (RuntimeException ex) {
+                    agregados.remove(agregado);
+                    membros.remove(membro);
+                    registado.definirTipoUtilizadorInterno(tipoAnterior);
+                    throw ex;
+                }
+            }
+        } else {
+            registado.definirTipoUtilizadorInterno(tipoAssociado);
+        }
+        limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
+    }
+
+    /**
+     * Procura a participação individual do utilizador (sem convite e com papel Gestor), por referência canónica.
+     */
+    private Membro procurarParticipacaoIndividual(UtilizadorRegistado registado) {
+        for (Membro m : membros) {
+            if (m.getUtilizador() == registado
+                    && m.getConvite() == null
+                    && m.getPapelAgregado() != null
+                    && PapelAgregado.GESTOR.equalsIgnoreCase(m.getPapelAgregado().getDesignacao())) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Ativa ou desativa logicamente uma conta registada por fluxo administrativo sem tocar em agregados ou membros.
+     */
+    void aplicarAtivoAdministrativo(Utilizador alvo, boolean ativo) {
+        UtilizadorRegistado registado = exigirInstanciaRegistada(alvo);
+        registado.definirAtivoInterno(ativo);
+        limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
+    }
+
+    /**
+     * Aplica ou levanta bloqueio administrativo sobre uma conta registada, respeitando o relógio injetado.
+     */
+    void aplicarBloqueioAdministrativo(Utilizador alvo, boolean bloquear) {
+        UtilizadorRegistado registado = exigirInstanciaRegistada(alvo);
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        if (bloquear) {
+            registado.bloquear(agora);
+        } else {
+            registado.desbloquearAdministrativoInterno();
+        }
+        limparSessaoInvalidaSeNecessario(agora);
+    }
+
+    /**
+     * Indica se a conta registada se encontra atualmente sob bloqueio administrativo (não temporário).
+     */
+    boolean isBloqueioAdministrativo(Utilizador alvo) {
+        return alvo instanceof UtilizadorRegistado registado
+                && registado.isBloqueado()
+                && !registado.isBloqueioTemporarioPorTentativas();
+    }
+
+    private UtilizadorRegistado exigirInstanciaRegistada(Utilizador alvo) {
+        UtilizadorRegistado registado = procurarInstanciaRegistada(alvo);
+        if (registado == null) {
+            throw new IllegalArgumentException("A conta indicada não está registada neste serviço.");
+        }
+        return registado;
+    }
+
+    static TipoUtilizador copiarTipoUtilizador(TipoUtilizador origem) {
         TipoUtilizador copia = new TipoUtilizador();
         if (origem.getId() != null) {
             copia.setId(origem.getId());
@@ -670,6 +1013,39 @@ public final class AuthService {
         if (estadoAtivo == null
                 || !EstadoParticipacao.DESIGNACAO_ATIVA.equalsIgnoreCase(estadoAtivo.getDesignacao())) {
             lancarErroCatalogo("Indica o estado de participação 'Ativa' do catálogo.", erroComoEstado);
+        }
+    }
+
+    private static void validarCatalogoEstadoRemovidoSeDefinido(EstadoParticipacao estadoRemovido) {
+        if (estadoRemovido == null) {
+            return;
+        }
+        if (!EstadoParticipacao.DESIGNACAO_REMOVIDO.equalsIgnoreCase(estadoRemovido.getDesignacao())) {
+            throw new IllegalArgumentException("O estado de participação tem de ser 'Removido'.");
+        }
+        if (estadoRemovido.getId() == null) {
+            throw new IllegalArgumentException(
+                    "O estado 'Removido' tem de ter o ID do catálogo carregado.");
+        }
+    }
+
+    private static EstadoParticipacao validarEstadoRemovidoObrigatorio(EstadoParticipacao estadoRemovido) {
+        if (estadoRemovido == null) {
+            throw new IllegalArgumentException("O estado 'Removido' do catálogo é obrigatório para UC06.");
+        }
+        validarCatalogoEstadoRemovidoSeDefinido(estadoRemovido);
+        return estadoRemovido;
+    }
+
+    static void validarParticipacaoParaRemocao(Membro membro, LocalDateTime agora) {
+        if (membro.getAgregado() == null || membro.getPapelAgregado() == null
+                || membro.getDataEntrada() == null || membro.getDataSaida() != null) {
+            throw new IllegalStateException(
+                    "Uma participação da conta tem dados inconsistentes e não pode ser removida com segurança.");
+        }
+        if (membro.getDataEntrada().isAfter(agora)) {
+            throw new IllegalStateException(
+                    "A data de entrada de uma participação é posterior à data de remoção.");
         }
     }
 
@@ -882,6 +1258,15 @@ public final class AuthService {
             }
         }
 
+        private void desativarInterno() {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.desativar();
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
         private void registarTentativaFalhadaInterna() {
             this.alteracaoInternaEstado = true;
             try {
@@ -924,6 +1309,35 @@ public final class AuthService {
             try {
                 super.desbloquear();
                 this.bloqueioTemporarioPorTentativas = false;
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void desbloquearAdministrativoInterno() {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.desbloquear();
+                super.reiniciarTentativasFalhadas();
+                this.bloqueioTemporarioPorTentativas = false;
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void definirTipoUtilizadorInterno(TipoUtilizador tipoUtilizador) {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.setTipoUtilizador(tipoUtilizador);
+            } finally {
+                this.alteracaoInternaEstado = false;
+            }
+        }
+
+        private void definirAtivoInterno(boolean ativo) {
+            this.alteracaoInternaEstado = true;
+            try {
+                super.setAtivo(ativo);
             } finally {
                 this.alteracaoInternaEstado = false;
             }
