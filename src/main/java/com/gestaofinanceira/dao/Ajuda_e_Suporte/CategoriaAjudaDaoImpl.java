@@ -6,6 +6,8 @@ import com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Optional;
 
@@ -48,12 +50,16 @@ public class CategoriaAjudaDaoImpl implements CategoriaAjudaDao {
 
     @Override
     public Optional<CategoriaAjuda> procurarPorId(Long id) {
+        return procurarPorId(id, new HashSet<>());
+    }
+
+    private Optional<CategoriaAjuda> procurarPorId(Long id, Set<Long> visitadas) {
         String sql = "SELECT id, nome, categoria_pai_id, ativo FROM categoria_ajuda WHERE id = ?";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+                return rs.next() ? Optional.of(mapear(rs, visitadas)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar CategoriaAjuda por ID", e);
@@ -117,10 +123,22 @@ public class CategoriaAjudaDaoImpl implements CategoriaAjudaDao {
     }
 
     private CategoriaAjuda mapear(ResultSet rs) throws SQLException {
+        return mapear(rs, new HashSet<>());
+    }
+
+    private CategoriaAjuda mapear(ResultSet rs, Set<Long> visitadas) throws SQLException {
+        long id = rs.getLong("id");
+        if (!visitadas.add(id)) {
+            throw new DaoException("As categorias de ajuda contêm um ciclo a partir da categoria " + id + ".");
+        }
         long paiId = rs.getLong("categoria_pai_id");
-        CategoriaAjuda pai = rs.wasNull() ? null : procurarPorId(paiId).orElse(null);
+        CategoriaAjuda pai = null;
+        if (!rs.wasNull()) {
+            pai = procurarPorId(paiId, visitadas)
+                    .orElseThrow(() -> new DaoException("Não foi encontrada a categoria de ajuda superior."));
+        }
         return new CategoriaAjuda(
-                rs.getLong("id"),
+                id,
                 rs.getString("nome"),
                 pai,
                 rs.getBoolean("ativo")

@@ -1,6 +1,6 @@
 # Revisão do Model e dos DAOs do PDA
 
-Revisão em `Codigo-Bidu`, a 15 de dezembro de 2026. A branch `bugfix/model-dao-persistencia` parte de `develop` no commit `4457781`. O Pull Request destina-se a `develop` e fica para revisão independente da equipa.
+Revisão em `Codigo-Bidu`, a 15 de dezembro de 2026. A branch `bugfix/model-dao-persistencia` parte de `develop` no commit `4457781`. O [PR #61](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/61) tem como destino `develop` e fica para revisão independente da equipa.
 
 ## Fontes e decisões confirmadas
 
@@ -21,13 +21,14 @@ Os DAOs já implementavam grande parte das consultas e escritas simples em JDBC.
 | Movimentos, séries e divisão | As operações podem usar dados gravados. A edição, a divisão e os fechos coordenam escritas pelo mesmo agregado. As parcelas da divisão são gravadas juntas. | A mudança de valor depois da divisão deixaria as parcelas com o total anterior. Se houver erro ao transferir uma parcela recusada para o autor, todas as alterações dessa resposta são desfeitas. Continua a ser a configuração da recorrência a escolher calendário ou dias fixos. |
 | Fechos | O fecho mensal guarda o registo, a associação dos movimentos e a visibilidade das ocorrências recorrentes na mesma transação. O fecho anual grava a data de fecho. | O fecho mensal segue o mês da data do documento. A proposta do ano seguinte continua a ser devolvida para confirmação posterior. |
 | Faturas e justificações | A confirmação de fatura guarda fornecedor, movimento e referência ao PDF juntos. A justificação guarda o motivo e a nota sem mudar valores do movimento. | O SQL permite um PDF por movimento, fornecedor opcional e nota opcional. O NIF continua no fornecedor e o nome comercial no movimento. |
+| Consultas e ajuda | O histórico de movimentos e justificações, a consulta administrativa de utilizadores e as FAQs têm um caminho JDBC. | Os filtros e as permissões anteriores são reutilizados. Os dados administrativos devolvidos não incluem palavras-passe nem hashes. A ajuda continua pública para as perguntas ativas nas categorias ativas. |
 
 ## Limites aprovados e validações pendentes
 
 Os serviços ligados ao MySQL precisam de uma sessão de uma conta já guardada, identificada pelo ID da base de dados. O fluxo atual de autenticação consulta as contas em memória. Para ligar o login ao MySQL e preservar o comportamento atual, é necessário saber distinguir um bloqueio temporário por tentativas erradas de um bloqueio feito por um administrador. O código guarda a diferença apenas em memória. A tabela `utilizador` guarda se a conta está bloqueada, a data e as tentativas, mas não guarda o motivo. Tratar os dois bloqueios da mesma forma pode desbloquear uma conta que devia continuar bloqueada ou deixar permanentemente bloqueada uma conta cujo prazo já terminou. O Ryan autorizou deixar o login atual e registar esta limitação.
 
 - A View e os controladores de ecrã não foram alterados. Os novos caminhos JDBC ficam disponíveis nos serviços. Ainda falta ligar os ecrãs a esses caminhos e verificar a experiência completa com uma sessão de conta guardada.
-- Registo, recuperação, gestão de contas, agregados e convites continuam a usar os fluxos existentes. A administração de FAQ e categorias de ajuda também continua no fluxo anterior. Os DAOs dessas áreas existem, mas este PR não substitui esses fluxos por JDBC.
+- Registo, recuperação, gestão de contas, agregados e convites continuam a usar os fluxos existentes. A substituição integral do catálogo de categorias de ajuda fica limitada ao modo local. O caminho JDBC lê as categorias guardadas e permite criar, editar e desativar as FAQs. O contacto de suporte conserva o canal e o histórico local existentes.
 - A confirmação da fatura grava a referência ao ficheiro. A existência do PDF e os direitos de leitura do ficheiro continuam a depender do fluxo de ficheiros. Anexar um PDF a um movimento existente conserva o caminho anterior.
 
 ## Deduções para conferir
@@ -39,6 +40,8 @@ Os serviços ligados ao MySQL precisam de uma sessão de uma conta já guardada,
 | Três parcelas iguais | O arredondamento da percentagem e o dos montantes são problemas separados. | `DECIMAL(5,2)` para percentagem, dinheiro com dois decimais. | Distribuir separadamente os centésimos de percentagem e os cêntimos. | O saldo fica certo, mesmo com despesas altas. |
 | Alteração de data após reabrir mês | O fecho anterior deixa de corresponder se o movimento passar para outro mês. | Regra de mês do documento no Model e no Trello D18/D21. | Desligar o fecho anterior quando a data muda de mês e o mês de destino está aberto. | Evita associar o movimento ao mês errado. |
 | Fecho e edição em simultâneo | Ambos dependem dos mesmos movimentos e podem correr por ligações diferentes. | D18/D21 e referência `fecho_mensal_id`. | Usar a transação existente e bloquear o registo do agregado antes das escritas relacionadas. | A validação consulta o estado depois da operação anterior terminar. |
+| Participação rejeitada no histórico | Uma recusa da proposta não equivale a uma participação que esteve ativa. | Estado `Rejeitada` sem data de saída. | Excluir esse estado da validação de vigência no histórico. | Impede que uma participação nunca aceite dê visibilidade a movimentos. |
+| Categorias de ajuda ligadas em ciclo | A chave estrangeira não impede loops de vários registos. | Relação reflexiva em `categoria_ajuda`. | Guardar os IDs já visitados e indicar o erro de dados. | Evita uma consulta recursiva sem fim e mantém a regra de visibilidade das categorias superiores. |
 | Chave gerada em falta | Um objeto sem ID não pode ser usado como referência de outro inserido a seguir. | `AUTO_INCREMENT` e chaves estrangeiras do MySQL. | Interromper a operação se o driver não devolver o ID. | Permite desfazer a transação sem deixar metade de uma operação composta. |
 
 ## Verificação
@@ -55,3 +58,9 @@ Os serviços ligados ao MySQL precisam de uma sessão de uma conta já guardada,
 - **Porque é que a despesa e o PDF entram juntos?** O serviço usa a transação JDBC já existente. As chamadas DAO reutilizam a ligação. Se uma escrita falhar, a exceção chega ao componente que abre a transação e este faz rollback. O serviço não pode prometer que um ficheiro externo é revertido pelo MySQL.
 - **Porque é que não se usa `double` para dinheiro?** `BigDecimal` representa os decimais usados pela aplicação de forma exata. Os DAO lêem e escrevem esses montantes pelas operações decimais do JDBC.
 - **Quem fecha cada recurso?** Cada DAO usa try-with-resources para fechar as instruções e os resultados. A ligação física de uma operação composta pertence ao gestor de transações. A aula 23 ajuda a explicar o fluxo quando ocorre uma exceção. JDBC, transações, chaves geradas e `FOR UPDATE` são matéria adicional necessária por causa da base de dados.
+
+## Estado da entrega
+
+- Branch de destino: `develop`. Branch de trabalho: `bugfix/model-dao-persistencia`.
+- Commits iniciais: `ac49fbd` para a integração de serviços e DAOs e `9c55c35` para o relatório inicial. A revisão do histórico, consultas administrativas e FAQs está no commit seguinte do PR.
+- O PR está aberto para revisão da equipa. A abertura do PR e a compilação não validam a execução funcional das operações JDBC nem integram as alterações em `develop`.

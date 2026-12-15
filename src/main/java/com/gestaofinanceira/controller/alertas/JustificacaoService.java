@@ -8,6 +8,7 @@ import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.ConsultaMovimentoService;
 import com.gestaofinanceira.service.Sessao;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
@@ -90,9 +91,7 @@ public class JustificacaoService {
             }
             Movimento movimento = movimentoDao.procurarParaAlterar(movimentoId)
                     .orElseThrow(() -> new IllegalArgumentException("O movimento não existe."));
-            if (!agregadoId.equals(movimento.getAgregado().getId())) {
-                throw new SecurityException("O movimento não pertence a este agregado.");
-            }
+            ConsultaMovimentoService.validarAcesso(membro, movimento, membroDao.listarPorAgregado(agregadoId));
             MotivoJustificacao motivo = motivoDao.procurarPorId(motivoId)
                     .orElseThrow(() -> new IllegalArgumentException("O motivo não existe."));
             return justificacaoDao.inserir(justificar(movimento, motivo, nota));

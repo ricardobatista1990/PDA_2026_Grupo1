@@ -25,7 +25,10 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
             ps.setBoolean(4, p.isAtivo());
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) p.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu a chave da nova pergunta frequente.");
+                }
+                p.setId(rs.getLong(1));
             }
             return p;
         } catch (SQLException e) {
