@@ -1,6 +1,7 @@
 package com.gestaofinanceira.service.notificarOrcamento;
 
 import com.gestaofinanceira.service.NotificacaoService;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
@@ -68,8 +69,12 @@ public class NotificacaoOrcamentoService {
     }
 
     /**
-     * Quem recebe: os membros <b>deste agregado</b> que ainda lá estão (Pendente ou Ativa, sem data de saída),
-     * com conta ativa. Cada e-mail recebe só uma mensagem.
+     * Quem recebe: os membros <b>deste agregado</b> que ainda lá estão, com conta ativa. Cada e-mail recebe
+     * só uma mensagem.
+     * <p>
+     * "Ainda lá estão" quer dizer estado de participação <b>Pendente</b> ou <b>Ativa</b> e sem data de saída.
+     * Os estados <b>Saiu</b> e <b>Removido</b>, um estado em falta ou desconhecido, ficam sempre de fora,
+     * mesmo que a data de saída ainda não tenha sido registada.
      */
     public List<Membro> destinatarios(OrcamentoAnual orcamento, List<Membro> membros) {
         if (orcamento == null || membros == null) {
@@ -78,7 +83,7 @@ public class NotificacaoOrcamentoService {
         List<Membro> resultado = new ArrayList<>();
         List<String> emailsJaIncluidos = new ArrayList<>();
         for (Membro membro : membros) {
-            if (membro == null || membro.getDataSaida() != null || !mesmo(membro.getAgregado(), orcamento.getAgregado())) {
+            if (membro == null || !participacaoEmCurso(membro) || !mesmo(membro.getAgregado(), orcamento.getAgregado())) {
                 continue;
             }
             Utilizador utilizador = membro.getUtilizador();
@@ -106,6 +111,20 @@ public class NotificacaoOrcamentoService {
             enviados.add(notificacaoService.enviarEmail(utilizador.getEmail(), template, valores));
         }
         return enviados;
+    }
+
+    /** Pendente ou Ativa, sem data de saída. Qualquer outro estado (Saiu, Removido, nulo) fica de fora. */
+    private static boolean participacaoEmCurso(Membro membro) {
+        if (membro.getDataSaida() != null) {
+            return false;
+        }
+        EstadoParticipacao estado = membro.getEstadoParticipacao();
+        if (estado == null || estado.getDesignacao() == null) {
+            return false;
+        }
+        String designacao = estado.getDesignacao().trim();
+        return EstadoParticipacao.DESIGNACAO_ATIVA.equalsIgnoreCase(designacao)
+                || EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(designacao);
     }
 
     private static void validarTemplate(TemplateNotificacao template, String situacao) {
