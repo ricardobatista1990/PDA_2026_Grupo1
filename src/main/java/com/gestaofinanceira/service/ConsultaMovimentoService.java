@@ -129,7 +129,7 @@ public class ConsultaMovimentoService {
 
     private static void validarMembro(Membro membro) {
         if (membro == null || !membro.isAtivo() || membro.getUtilizador() == null
-                || !membro.getUtilizador().isAtivo() || membro.getUtilizador().isBloqueado()
+                || !membro.getUtilizador().podeManterSessao()
                 || membro.getAgregado() == null || !membro.getAgregado().isAtivo()) {
             throw new SecurityException("É necessária uma participação ativa no agregado.");
         }

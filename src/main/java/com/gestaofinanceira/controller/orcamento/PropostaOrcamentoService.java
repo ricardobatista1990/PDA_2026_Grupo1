@@ -237,7 +237,7 @@ public class PropostaOrcamentoService {
             Membro guardado = membroDao.procurarPorId(membro.getId())
                     .orElseThrow(() -> new IllegalArgumentException("O membro não existe."));
             if (!guardado.getUtilizador().equals(sessao.getUtilizador())
-                    || !guardado.getUtilizador().isAtivo() || guardado.getUtilizador().isBloqueado()) {
+                    || !guardado.getUtilizador().podeManterSessao()) {
                 throw new SecurityException("Só o próprio membro pode responder à proposta.");
             }
             exigirRespostaPossivel(guardado, confirmado);

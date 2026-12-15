@@ -422,8 +422,7 @@ public class MovimentoService {
             }
             Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(utilizador.getId(), agregado.getId())
                     .orElse(null);
-            if (membro != null && membro.getAgregado().isAtivo() && membro.getUtilizador().isAtivo()
-                    && !membro.getUtilizador().isBloqueado()) {
+            if (membro != null && membro.getAgregado().isAtivo() && membro.getUtilizador().podeManterSessao()) {
                 return membro;
             }
             return null;

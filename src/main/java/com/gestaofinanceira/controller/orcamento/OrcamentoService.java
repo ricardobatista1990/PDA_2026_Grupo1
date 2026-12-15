@@ -161,8 +161,7 @@ public final class OrcamentoService {
         Objects.requireNonNull(agregadoId, "Indica o agregado.");
         Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(sessao.getUtilizador().getId(), agregadoId)
                 .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
-        if (!membro.getAgregado().isAtivo() || !membro.getUtilizador().isAtivo()
-                || membro.getUtilizador().isBloqueado()) {
+        if (!membro.getAgregado().isAtivo() || !membro.getUtilizador().podeManterSessao()) {
             throw new SecurityException("O agregado ou a conta não permite esta operação.");
         }
         if (gestor && !PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
@@ -299,7 +298,7 @@ public final class OrcamentoService {
 
     private static void exigirMembroAtivo(Membro membro) {
         if (membro == null || !membro.isAtivo() || membro.getUtilizador() == null
-                || !membro.getUtilizador().isAtivo() || membro.getUtilizador().isBloqueado()
+                || !membro.getUtilizador().podeManterSessao()
                 || membro.getAgregado() == null || !membro.getAgregado().isAtivo()) {
             throw new SecurityException("É necessária uma participação ativa no agregado.");
         }

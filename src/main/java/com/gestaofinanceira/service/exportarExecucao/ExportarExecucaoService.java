@@ -95,8 +95,7 @@ public class ExportarExecucaoService {
         Long agregadoId = orcamento.getAgregado().getId();
         Membro membro = new MembroDaoImpl().procurarAtivoPorUtilizadorEAgregado(utilizadorId, agregadoId)
                 .orElseThrow(() -> new SecurityException("Orçamento indisponível para exportação."));
-        if (!membro.getAgregado().isAtivo() || !membro.getUtilizador().isAtivo()
-                || membro.getUtilizador().isBloqueado() || !orcamento.isAtivo()) {
+        if (!membro.getAgregado().isAtivo() || !membro.getUtilizador().podeManterSessao() || !orcamento.isAtivo()) {
             throw new SecurityException("Orçamento indisponível para exportação.");
         }
 

@@ -177,7 +177,7 @@ public class FechoService {
                 .orElseThrow(() -> new IllegalArgumentException("O agregado não existe."));
         Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(sessao.getUtilizador().getId(), agregadoId)
                 .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
-        if (!agregado.isAtivo() || !membro.getUtilizador().isAtivo() || membro.getUtilizador().isBloqueado()
+        if (!agregado.isAtivo() || !membro.getUtilizador().podeManterSessao()
                 || !PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
             throw new SecurityException("Apenas o Gestor ativo pode gerir os fechos.");
         }

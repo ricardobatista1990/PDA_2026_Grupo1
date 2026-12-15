@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 import com.gestaofinanceira.dao.rubrica.RubricaDao;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
 import com.gestaofinanceira.model.rubrica.Rubrica;
@@ -54,11 +55,13 @@ public class CatalogoRubricasService {
     /** Devolve a sessão ativa do login; na aplicação é sempre {@code AuthService::obterSessaoAtiva}. */
     private final Supplier<Optional<Sessao>> sessaoAtiva;
     private final RubricaDao rubricaDao;
+    private final UtilizadorDaoImpl utilizadorDao;
     private final List<TipoRubrica> tiposCatalogo;
 
     /** Cria o serviço com as rubricas e os tipos guardados no MySQL. */
     public CatalogoRubricasService(AuthService autenticacao) {
-        this(autenticacao, new RubricaDaoImpl(), new TipoRubricaDaoImpl().listarTodos());
+        this(Objects.requireNonNull(autenticacao, "Indica a autenticação.")::obterSessaoAtiva,
+                new RubricaDaoImpl(), new TipoRubricaDaoImpl().listarTodos(), new UtilizadorDaoImpl());
     }
 
     /**
@@ -77,6 +80,12 @@ public class CatalogoRubricasService {
      */
     CatalogoRubricasService(Supplier<Optional<Sessao>> sessaoAtiva, RubricaDao rubricaDao,
                             List<TipoRubrica> tiposCatalogo) {
+        this(sessaoAtiva, rubricaDao, tiposCatalogo, null);
+    }
+
+    private CatalogoRubricasService(Supplier<Optional<Sessao>> sessaoAtiva, RubricaDao rubricaDao,
+                                    List<TipoRubrica> tiposCatalogo, UtilizadorDaoImpl utilizadorDao) {
+        this.utilizadorDao = utilizadorDao;
         this.sessaoAtiva = Objects.requireNonNull(sessaoAtiva, "A fonte da sessao ativa e obrigatoria.");
         this.rubricaDao = Objects.requireNonNull(rubricaDao, "Indica o acesso as rubricas (RubricaDao).");
         Objects.requireNonNull(tiposCatalogo, "Indica o catalogo de tipos de rubrica.");
@@ -205,6 +214,15 @@ public class CatalogoRubricasService {
 
         if (!ehAdmin) {
             throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
+        }
+        if (utilizadorDao != null) {
+            Long id = utilizadorAtual.getId();
+            Utilizador guardado = id == null ? null : utilizadorDao.procurarPorId(id).orElse(null);
+            if (guardado == null || !guardado.podeManterSessao()
+                    || !TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(
+                            guardado.getTipoUtilizador().getDesignacao())) {
+                throw new SecurityException("A conta guardada não permite " + acao + ".");
+            }
         }
     }
 

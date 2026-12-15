@@ -165,7 +165,7 @@ public class DespesaDivididaService {
 
         // Só o autor do movimento o pode dividir, com participação ativa no agregado
         Membro autor = procurarMembroAtivo(movimento.getAgregado(), autenticado);
-        if (autor == null || (membroDao != null && autor.getUtilizador().isBloqueado())) {
+        if (autor == null || (membroDao != null && !autor.getUtilizador().podeManterSessao())) {
             throw new IllegalArgumentException("O utilizador autenticado não tem participação ativa neste agregado.");
         }
         if (!autenticado.equals(movimento.getUtilizador())) {
@@ -236,7 +236,7 @@ public class DespesaDivididaService {
 
         // Cada membro só responde à sua própria parte, com participação ativa
         Membro membro = procurarMembroAtivo(movimento.getAgregado(), autenticado);
-        if (membro == null || (membroDao != null && membro.getUtilizador().isBloqueado())) {
+        if (membro == null || (membroDao != null && !membro.getUtilizador().podeManterSessao())) {
             throw new IllegalArgumentException("O utilizador autenticado não tem participação ativa neste agregado.");
         }
         DespesaDividida parte = procurarParte(movimento, autenticado);

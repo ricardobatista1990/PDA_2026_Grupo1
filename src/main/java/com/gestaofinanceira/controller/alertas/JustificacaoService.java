@@ -86,7 +86,7 @@ public class JustificacaoService {
                     .orElseThrow(() -> new IllegalArgumentException("O agregado não existe."));
             Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(sessao.getUtilizador().getId(), agregadoId)
                     .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
-            if (!agregado.isAtivo() || !membro.getUtilizador().isAtivo() || membro.getUtilizador().isBloqueado()) {
+            if (!agregado.isAtivo() || !membro.getUtilizador().podeManterSessao()) {
                 throw new SecurityException("O agregado ou a conta não permite esta operação.");
             }
             Movimento movimento = movimentoDao.procurarParaAlterar(movimentoId)
