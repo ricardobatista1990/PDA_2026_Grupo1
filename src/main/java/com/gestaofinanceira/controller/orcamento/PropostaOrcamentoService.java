@@ -260,7 +260,7 @@ public class PropostaOrcamentoService {
         if (!mesmo(membro.getAgregado(), orcamento.getAgregado())) {
             throw new IllegalArgumentException("O orçamento não é do agregado deste membro.");
         }
-        if (!orcamento.isAtivo() || !orcamento.isConfirmado() || orcamento.isFechado()) {
+        if (!orcamento.getAgregado().isAtivo() || !orcamento.isAtivo() || !orcamento.isConfirmado() || orcamento.isFechado()) {
             throw new IllegalStateException("Só se responde a um orçamento confirmado, ativo e ainda aberto.");
         }
         EstadoParticipacao estado = membro.getEstadoParticipacao();

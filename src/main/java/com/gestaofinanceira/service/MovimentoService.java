@@ -40,6 +40,8 @@ import java.util.Objects;
 
 // Serviço responsável pelo registo, alteração e eliminação de movimentos financeiros
 public class MovimentoService {
+    private final com.gestaofinanceira.dao.fornecedor.FornecedorDao fornecedorDao =
+            new com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl();
 
     // -- Atributos --
 
@@ -131,22 +133,38 @@ public class MovimentoService {
     public Movimento registarMovimento(Agregado agregado, Rubrica rubrica, BigDecimal valor, LocalDate dataDocumento,
                                        String descricao, String nomeComercial, boolean necessario, Fornecedor fornecedor) {
         if (movimentoDao != null) {
-            return DatabaseConnection.inTransaction(() -> {
-                bloquearAgregado(agregado);
-                Membro membro = procurarMembroAutenticado(agregado);
-                Agregado guardado = membro.getAgregado();
-                Rubrica atual = procurarRubricaGuardada(rubrica);
-                Movimento movimento = criarMovimento(guardado, membro, atual, valor, dataDocumento,
-                        descricao, nomeComercial, necessario);
-                movimento.setFornecedor(fornecedor);
-                return movimentoDao.inserir(movimento);
-            });
+            return registarMovimentoComFornecedor(agregado, rubrica, valor, dataDocumento, descricao,
+                    nomeComercial, necessario, () -> fornecedor);
         }
         Membro membro = procurarMembroAutenticado(agregado);
         Movimento movimento = criarMovimento(agregado, membro, rubrica, valor, dataDocumento,
                 descricao, nomeComercial, necessario);
         movimento.setFornecedor(fornecedor);
         return movimento;
+    }
+
+    /** A preparação do fornecedor corre depois de validar o movimento e dentro da mesma transação. */
+    public Movimento registarMovimentoComFornecedor(Agregado agregado, Rubrica rubrica, BigDecimal valor,
+            LocalDate dataDocumento, String descricao, String nomeComercial, boolean necessario,
+            java.util.function.Supplier<Fornecedor> prepararFornecedor) {
+        exigirPersistencia();
+        exigirSessaoParaMovimento();
+        return DatabaseConnection.inTransaction(() -> {
+            bloquearAgregado(agregado);
+            Membro membro = procurarMembroAutenticado(agregado);
+            Movimento movimento = criarMovimento(membro.getAgregado(), membro, procurarRubricaGuardada(rubrica),
+                    valor, dataDocumento, descricao, nomeComercial, necessario);
+            Fornecedor fornecedor = prepararFornecedor.get();
+            if (fornecedor != null) {
+                if (fornecedor.getId() == null) {
+                    throw new IllegalArgumentException("Seleciona um fornecedor guardado.");
+                }
+                movimento.setFornecedor(fornecedorDao.procurarPorId(fornecedor.getId())
+                        .filter(Fornecedor::isAtivo)
+                        .orElseThrow(() -> new IllegalArgumentException("O fornecedor não existe ou está inativo.")));
+            }
+            return movimentoDao.inserir(movimento);
+        });
     }
 
     /** Guarda uma nova série e todas as ocorrências calculadas pelo serviço de recorrência. */
@@ -360,7 +378,7 @@ public class MovimentoService {
     }
 
     private Movimento procurarMovimentoGuardado(Movimento movimento) {
-        if (movimento == null || movimento.getId() == null) {
+        if (movimento == null || movimento.getId() == null || movimento.getAgregado() == null) {
             throw new IllegalArgumentException("Seleciona um movimento guardado.");
         }
         Long agregadoId = movimento.getAgregado().getId();
@@ -400,6 +418,12 @@ public class MovimentoService {
     }
 
     // Procura a participação ativa do utilizador da sessão no agregado indicado
+    private void exigirSessaoParaMovimento() {
+        if (authService.obterSessaoAtiva().isEmpty()) {
+            throw new SecurityException("Inicia sessão para registar movimentos.");
+        }
+    }
+
     private Membro procurarMembroAutenticado(Agregado agregado) {
         Sessao sessao = authService.obterSessaoAtiva()
                 .orElseThrow(() -> new IllegalArgumentException("É preciso iniciar sessão para gerir movimentos."));

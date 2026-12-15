@@ -3,7 +3,6 @@ package com.gestaofinanceira.service.lerpdf;
 import com.gestaofinanceira.service.validarnif.NifService;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDao;
 import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDao;
@@ -40,7 +39,6 @@ import java.util.Objects;
 public class RegistoFaturaService {
 
     private final MovimentoService movimentos;
-    private final AgregadoDaoImpl agregadoDao = new AgregadoDaoImpl();
     private final DocumentoPdfDao documentoDao;
     private final FornecedorDao fornecedorDao;
 
@@ -66,14 +64,9 @@ public class RegistoFaturaService {
         }
         validarLeituraEFornecedor(leitura, fornecedor);
         return DatabaseConnection.inTransaction(() -> {
-            // O agregado é bloqueado antes da primeira leitura, tal como no fecho mensal.
-            if (agregado == null || agregado.getId() == null
-                    || agregadoDao.procurarParaAlterar(agregado.getId()).isEmpty()) {
-                throw new IllegalArgumentException("Seleciona um agregado guardado.");
-            }
-            Fornecedor guardado = guardarFornecedor(fornecedor);
-            Movimento movimento = movimentos.registarMovimento(agregado, rubrica, leitura.getTotal(),
-                    leitura.getData(), descricao, leitura.getNomeComercial(), necessario, guardado);
+            Movimento movimento = movimentos.registarMovimentoComFornecedor(agregado, rubrica, leitura.getTotal(),
+                    leitura.getData(), descricao, leitura.getNomeComercial(), necessario,
+                    () -> guardarFornecedor(fornecedor));
             return documentoDao.inserir(new DocumentoPdf(movimento, nomeFicheiro, caminho));
         });
     }
@@ -86,7 +79,7 @@ public class RegistoFaturaService {
         Fornecedor guardado = fornecedorDao.procurarPorNif(nif).orElse(null);
         if (guardado == null) {
             return fornecedorDao.inserir(new Fornecedor(null, nif, fornecedor.getDenominacao(),
-                    fornecedor.getCae(), fornecedor.isValidado(), fornecedor.getValidadoPorId(), true));
+                    fornecedor.getCae(), false, null, true));
         }
         if (!guardado.isAtivo()) {
             guardado.setAtivo(true);

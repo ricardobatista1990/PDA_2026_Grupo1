@@ -328,6 +328,14 @@ public class ObjetivosPoupancaService {
         if (utilizador.isBloqueado()) {
             throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
         }
+        if (orcamentoDao != null) {
+            Utilizador guardado = new com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl()
+                    .procurarPorId(utilizador.getId()).orElse(null);
+            if (guardado == null || !guardado.podeManterSessao()) {
+                throw new SecurityException(SESSAO_INVALIDA + acao + ".");
+            }
+            return guardado;
+        }
         return utilizador;
     }
 

@@ -130,8 +130,13 @@ public class FechoService {
             } else {
                 guardarFecho(resultado.fecho());
             }
-            guardarMovimentos(resultado.movimentosAssociados());
-            guardarMovimentos(resultado.recorrentesVisiveis());
+            List<Movimento> alterados = new ArrayList<>(resultado.movimentosAssociados());
+            for (Movimento movimento : resultado.recorrentesVisiveis()) {
+                if (!alterados.contains(movimento)) {
+                    alterados.add(movimento);
+                }
+            }
+            guardarMovimentos(alterados);
             return resultado;
         });
     }

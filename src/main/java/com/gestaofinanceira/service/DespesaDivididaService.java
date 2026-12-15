@@ -306,7 +306,7 @@ public class DespesaDivididaService {
     }
 
     private Movimento procurarMovimentoGuardado(Movimento movimento) {
-        if (movimento == null || movimento.getId() == null) {
+        if (movimento == null || movimento.getId() == null || movimento.getAgregado() == null) {
             throw new IllegalArgumentException("Seleciona um movimento guardado.");
         }
         Long agregadoId = movimento.getAgregado().getId();
