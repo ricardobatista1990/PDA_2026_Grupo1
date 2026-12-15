@@ -29,7 +29,10 @@ public class JustificacaoDaoImpl implements JustificacaoDao {
             ps.setTimestamp(4, Timestamp.valueOf(j.getData()));
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) j.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu a chave da nova entidade (justificação).");
+                }
+                j.setId(rs.getLong(1));
             }
             return j;
         } catch (SQLException e) {

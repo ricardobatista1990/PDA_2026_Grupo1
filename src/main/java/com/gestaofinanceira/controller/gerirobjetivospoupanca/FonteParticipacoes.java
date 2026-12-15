@@ -55,7 +55,7 @@ public interface FonteParticipacoes {
                 }
                 Agregado agregado = membro.getAgregado();
                 if (membro.getUtilizador() == null || agregado == null || agregado.getId() == null
-                        || !utilizadorId.equals(membro.getUtilizador().getId())) {
+                        || !utilizadorId.equals(membro.getUtilizador().getId()) || !membro.getUtilizador().podeManterSessao()) {
                     continue;
                 }
                 PapelAgregado papel = membro.getPapelAgregado();

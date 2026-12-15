@@ -1,6 +1,12 @@
 package com.gestaofinanceira.service.lerpdf;
 
 import com.gestaofinanceira.service.validarnif.NifService;
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDao;
+import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl;
+import com.gestaofinanceira.dao.fornecedor.FornecedorDao;
+import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.documentopdf.DocumentoPdf;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
@@ -8,6 +14,9 @@ import com.gestaofinanceira.model.integracao.ValidacaoException;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.MovimentoService;
 
 import java.util.List;
 import java.util.Objects;
@@ -24,11 +33,62 @@ import java.util.Objects;
  *   <li>O fornecedor é opcional no movimento;</li>
  *   <li>O nome comercial fica no movimento; NIF, denominação e CAE ficam no fornecedor.</li>
  * </ul>
- * <b>Contrato de armazenamento</b> (sem JDBC/MySQL nesta fase): as listas recebidas são o
- * armazenamento. Cada operação é <b>tudo ou nada</b>: o movimento e o documento entram juntos;
- * se o segundo falhar, o primeiro é retirado. Com o DAO, cada operação é uma transação.
+ * As operações com listas continuam disponíveis. Na confirmação em MySQL, fornecedor,
+ * movimento e documento partilham a mesma transação.
  */
 public class RegistoFaturaService {
+
+    private final MovimentoService movimentos;
+    private final DocumentoPdfDao documentoDao;
+    private final FornecedorDao fornecedorDao;
+
+    public RegistoFaturaService() {
+        this.movimentos = null;
+        this.documentoDao = null;
+        this.fornecedorDao = null;
+    }
+
+    /** Cria o serviço para confirmar faturas com a sessão ativa e gravá-las no MySQL. */
+    public RegistoFaturaService(AuthService autenticacao) {
+        this.movimentos = new MovimentoService(autenticacao);
+        this.documentoDao = new DocumentoPdfDaoImpl();
+        this.fornecedorDao = new FornecedorDaoImpl();
+    }
+
+    /** Guarda o movimento e o PDF juntos. Um erro em qualquer passo desfaz as gravações. */
+    public DocumentoPdf confirmar(LeituraFatura leitura, Agregado agregado, Rubrica rubrica,
+                                  Fornecedor fornecedor, String descricao, boolean necessario,
+                                  String nomeFicheiro, String caminho) {
+        if (movimentos == null) {
+            throw new IllegalStateException("Usa o serviço de faturas ligado ao MySQL.");
+        }
+        validarLeituraEFornecedor(leitura, fornecedor);
+        return DatabaseConnection.inTransaction(() -> {
+            Movimento movimento = movimentos.registarMovimentoComFornecedor(agregado, rubrica, leitura.getTotal(),
+                    leitura.getData(), descricao, leitura.getNomeComercial(), necessario,
+                    () -> guardarFornecedor(fornecedor));
+            return documentoDao.inserir(new DocumentoPdf(movimento, nomeFicheiro, caminho));
+        });
+    }
+
+    private Fornecedor guardarFornecedor(Fornecedor fornecedor) {
+        if (fornecedor == null) {
+            return null;
+        }
+        String nif = NifService.limpar(fornecedor.getNif());
+        Fornecedor guardado = fornecedorDao.procurarPorNif(nif).orElse(null);
+        if (guardado == null) {
+            return fornecedorDao.inserir(new Fornecedor(null, nif, fornecedor.getDenominacao(),
+                    fornecedor.getCae(), false, null, true));
+        }
+        if (!guardado.isAtivo()) {
+            guardado.setAtivo(true);
+            if (!fornecedorDao.atualizar(guardado)) {
+                throw new DaoException("O fornecedor deixou de existir.");
+            }
+        }
+        return guardado;
+    }
 
     /**
      * Sugestão para o formulário: a rubrica e a classificação usadas no último movimento
@@ -76,25 +136,7 @@ public class RegistoFaturaService {
         if (leitura == null || movimentos == null || documentos == null) {
             throw new IllegalArgumentException("A leitura e as listas de movimentos e documentos são obrigatórias.");
         }
-        if (!leitura.isCompleta()) {
-            throw new IllegalArgumentException("Falta preencher: " + String.join(", ", leitura.camposEmFalta()) + ".");
-        }
-        if (fornecedor != null) {
-            try {
-                fornecedor.validar();
-            } catch (ValidacaoException e) {
-                throw new IllegalArgumentException(e.getMessage(), e);
-            }
-            String nifFornecedor = NifService.limpar(fornecedor.getNif());
-            if (NifService.pareceNifPortugues(nifFornecedor) && !NifService.isNifPortuguesValido(nifFornecedor)) {
-                throw new IllegalArgumentException(
-                        "O NIF " + nifFornecedor + " não é válido (dígito de controlo incorreto).");
-            }
-            if (leitura.getNif() != null
-                    && !Objects.equals(NifService.limpar(leitura.getNif()), nifFornecedor)) {
-                throw new IllegalArgumentException("O fornecedor escolhido não tem o NIF da fatura.");
-            }
-        }
+        validarLeituraEFornecedor(leitura, fornecedor);
 
         // 1) Criar os objetos (validam-se a si próprios; nada guardado ainda)
         Movimento movimento = new Movimento(utilizador, agregado, rubrica, leitura.getTotal(), leitura.getData(),
@@ -136,6 +178,45 @@ public class RegistoFaturaService {
         DocumentoPdf documento = new DocumentoPdf(movimento, nomeFicheiro, caminho);
         documentos.add(documento);
         return documento;
+    }
+
+    /** Anexa um único PDF a um movimento gravado, respeitando as permissões e o fecho do movimento. */
+    public DocumentoPdf anexarDocumento(Movimento movimento, String nomeFicheiro, String caminho) {
+        if (movimentos == null) {
+            throw new IllegalStateException("Usa o serviço de faturas ligado ao MySQL.");
+        }
+        return DatabaseConnection.inTransaction(() -> {
+            Movimento guardado = movimentos.procurarMovimentoEditavel(movimento);
+            if (documentoDao.procurarPorMovimento(guardado.getId()).isPresent()) {
+                throw new IllegalStateException("Este movimento já tem um documento PDF.");
+            }
+            return documentoDao.inserir(new DocumentoPdf(guardado, nomeFicheiro, caminho));
+        });
+    }
+
+    private static void validarLeituraEFornecedor(LeituraFatura leitura, Fornecedor fornecedor) {
+        if (leitura == null) {
+            throw new IllegalArgumentException("A leitura é obrigatória.");
+        }
+        if (!leitura.isCompleta()) {
+            throw new IllegalArgumentException("Falta preencher: " + String.join(", ", leitura.camposEmFalta()) + ".");
+        }
+        if (fornecedor != null) {
+            try {
+                fornecedor.validar();
+            } catch (ValidacaoException e) {
+                throw new IllegalArgumentException(e.getMessage(), e);
+            }
+            String nifFornecedor = NifService.limpar(fornecedor.getNif());
+            if (NifService.pareceNifPortugues(nifFornecedor) && !NifService.isNifPortuguesValido(nifFornecedor)) {
+                throw new IllegalArgumentException(
+                        "O NIF " + nifFornecedor + " não é válido (dígito de controlo incorreto).");
+            }
+            if (leitura.getNif() != null
+                    && !Objects.equals(NifService.limpar(leitura.getNif()), nifFornecedor)) {
+                throw new IllegalArgumentException("O fornecedor escolhido não tem o NIF da fatura.");
+            }
+        }
     }
 
     /** Mesmo objeto, ou ambos já gravados com o mesmo id. */

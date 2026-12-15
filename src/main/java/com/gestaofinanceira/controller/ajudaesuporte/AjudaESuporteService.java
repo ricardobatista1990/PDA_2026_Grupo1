@@ -15,6 +15,13 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDao;
+import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl;
+import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDao;
+import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.ajudaesuporte.PerguntaFrequente;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AuthService;
@@ -29,9 +36,9 @@ import com.gestaofinanceira.service.Sessao;
  * o estado e o tipo da conta são lidos dela nessa altura. Terminar a sessão, desativar ou bloquear
  * a conta revoga o acesso de imediato (o {@code AuthService} termina a sessão nesses casos).
  *
- * <p><b>Configuração:</b> o catálogo de categorias e o canal de envio são definidos na construção
- * (carregamento de arranque, não operação de utilizador). Alterar o catálogo depois exige um
- * Administrador com sessão válida.
+ * <p><b>Configuração:</b> no modo local, as categorias podem ser carregadas por uma lista.
+ * No modo MySQL, as categorias e as perguntas são lidas da base de dados. Nas duas situações,
+ * criar, alterar ou desativar perguntas frequentes exige um Administrador com sessão válida.
  */
 public class AjudaESuporteService {
 
@@ -312,11 +319,22 @@ public class AjudaESuporteService {
     /** Devolve a sessão ativa do login; na aplicação é sempre {@code AuthService::obterSessaoAtiva}. */
     private final Supplier<Optional<Sessao>> sessaoAtiva;
     private final CanalEntregaSuporte canalEntregaSuporte;
+    private final CategoriaAjudaDao categoriaDao;
+    private final PerguntaFrequenteDao perguntaDao;
+    private final UtilizadorDaoImpl utilizadorDao = new UtilizadorDaoImpl();
     private final Map<Long, CategoriaAjuda> categorias = new LinkedHashMap<>();
     private final Map<Long, FaqRegistro> faqs = new LinkedHashMap<>();
     private final List<PedidoSuporte> pedidosSuporte = new ArrayList<>();
     private final AtomicLong proximoIdFaq = new AtomicLong(1);
     private final AtomicLong proximoProtocoloSuporte = new AtomicLong(100);
+
+    /** Usa as categorias e perguntas da base de dados. O visitante continua sem precisar de sessão. */
+    public AjudaESuporteService(AuthService autenticacao, CanalEntregaSuporte canalEntregaSuporte) {
+        this.sessaoAtiva = Objects.requireNonNull(autenticacao, "Indica a autenticação.")::obterSessaoAtiva;
+        this.canalEntregaSuporte = canalEntregaSuporte;
+        this.categoriaDao = new CategoriaAjudaDaoImpl();
+        this.perguntaDao = new PerguntaFrequenteDaoImpl();
+    }
 
     /**
      * @param autenticacao        o {@code AuthService} do login (PK1), a mesma instância do ecrã de login
@@ -343,6 +361,8 @@ public class AjudaESuporteService {
     ) {
         this.sessaoAtiva = Objects.requireNonNull(sessaoAtiva, "A fonte da sessao ativa e obrigatoria.");
         this.canalEntregaSuporte = canalEntregaSuporte;
+        this.categoriaDao = null;
+        this.perguntaDao = null;
         validarECarregarCategorias(categoriasIniciais);
     }
 
@@ -357,6 +377,9 @@ public class AjudaESuporteService {
      */
     public synchronized void definirCategorias(Sessao sessao, List<CategoriaAjuda> novasCategorias) {
         exigirAdministrador(sessao, "alterar o catalogo de categorias");
+        if (categoriaDao != null) {
+            throw new IllegalStateException("O catálogo guardado não pode ser substituído por uma lista local.");
+        }
         validarECarregarCategorias(novasCategorias);
     }
 
@@ -385,6 +408,7 @@ public class AjudaESuporteService {
         if (incluirInativas) {
             exigirAdministrador(sessao, "consultar categorias inativas");
         }
+        atualizarCategoriasGuardadas();
         List<CategoriaAjuda> resultado = new ArrayList<>();
         for (CategoriaAjuda c : categorias.values()) {
             if (incluirInativas || isCategoriaAtiva(c.id())) {
@@ -399,6 +423,7 @@ public class AjudaESuporteService {
      * as restantes devolvem vazio, sem revelar que existem.
      */
     public synchronized Optional<FaqItem> procurarFaqPorId(Sessao sessao, Long id) {
+        atualizarCategoriasGuardadas();
         Optional<FaqRegistro> registro = procurarRegistroPorId(id);
         if (registro.isEmpty()) {
             return Optional.empty();
@@ -422,8 +447,9 @@ public class AjudaESuporteService {
             exigirAdministrador(sessao, "consultar perguntas frequentes inativas");
         }
         String termo = termoPesquisa != null ? normalizarTexto(termoPesquisa) : "";
+        atualizarCategoriasGuardadas();
         List<FaqItem> resultado = new ArrayList<>();
-        for (FaqRegistro faq : faqs.values()) {
+        for (FaqRegistro faq : listarRegistos()) {
             if (!incluirInativas && (!faq.isAtivo() || !isCategoriaAtiva(faq.getCategoriaAjudaId()))) {
                 continue;
             }
@@ -440,7 +466,12 @@ public class AjudaESuporteService {
 
     public synchronized FaqItem criarFaq(Sessao sessao, Long categoriaId, String pergunta, String resposta) {
         exigirAdministrador(sessao, "criar perguntas frequentes");
+        atualizarCategoriasGuardadas();
         CategoriaAjuda cat = exigirCategoriaValida(categoriaId);
+        if (perguntaDao != null) {
+            PerguntaFrequente nova = new PerguntaFrequente(carregarCategoria(cat.id()), pergunta, resposta);
+            return paraFaqItem(paraRegisto(perguntaDao.inserir(nova)));
+        }
         FaqRegistro registro = new FaqRegistro(proximoIdFaq.getAndIncrement(), cat, pergunta, resposta, true);
         faqs.put(registro.getId(), registro);
         return paraFaqItem(registro);
@@ -488,9 +519,10 @@ public class AjudaESuporteService {
         }
         String[] palavras = normalizarTexto(mensagemUtilizador).split("[^\\p{L}\\p{N}]+");
 
+        atualizarCategoriasGuardadas();
         FaqRegistro melhorFaq = null;
         int melhorPontuacao = 0;
-        for (FaqRegistro faq : faqs.values()) {
+        for (FaqRegistro faq : listarRegistos()) {
             if (!faq.isAtivo() || !isCategoriaAtiva(faq.getCategoriaAjudaId())) {
                 continue;
             }
@@ -555,7 +587,8 @@ public class AjudaESuporteService {
 
     /** true se a sessão é a sessão ativa do login e a conta está ativa, não bloqueada e é Administrador. */
     public synchronized boolean isAdministradorAtivo(Sessao sessao) {
-        return resolver(sessao).map(ContaDaSessao::podeAdministrar).orElse(false);
+        ContaDaSessao conta = resolver(sessao).orElse(null);
+        return conta != null && conta.podeAdministrar() && podeAdministrarNaBase(sessao);
     }
 
     // ------------------------------------------------------------------ identidade e autorização
@@ -594,9 +627,26 @@ public class AjudaESuporteService {
         if (conta.bloqueada()) {
             throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
         }
-        if (!conta.administrador()) {
+        if (!conta.administrador() || !podeAdministrarNaBase(sessao)) {
             throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
         }
+    }
+
+    private boolean podeAdministrarNaBase(Sessao sessao) {
+        if (perguntaDao == null) {
+            return true;
+        }
+        Long id = sessao.getUtilizador().getId();
+        if (id == null) {
+            return false;
+        }
+        Utilizador utilizador = utilizadorDao.procurarPorId(id).orElse(null);
+        if (utilizador == null || !utilizador.isAtivo() || utilizador.isBloqueado()) {
+            return false;
+        }
+        TipoUtilizador tipo = utilizador.getTipoUtilizador();
+        return tipo != null && tipo.isAtivo()
+                && TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
     }
 
     /** Sessão nula = visitante (Optional vazio). Sessão presente mas inválida = erro. */
@@ -613,9 +663,11 @@ public class AjudaESuporteService {
         if (faqId == null) {
             throw new IllegalArgumentException("Seleciona uma pergunta na tabela para editar.");
         }
+        atualizarCategoriasGuardadas();
         FaqRegistro registro = procurarRegistroPorId(faqId)
                 .orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
         registro.editar(exigirCategoriaValida(categoriaId), pergunta, resposta);
+        guardarRegisto(registro);
         return paraFaqItem(registro);
     }
 
@@ -623,9 +675,11 @@ public class AjudaESuporteService {
         if (faqId == null) {
             throw new IllegalArgumentException("Seleciona uma pergunta na tabela.");
         }
+        atualizarCategoriasGuardadas();
         FaqRegistro registro = procurarRegistroPorId(faqId)
                 .orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
         registro.alternarAtivo();
+        guardarRegisto(registro);
         return paraFaqItem(registro);
     }
 
@@ -633,7 +687,56 @@ public class AjudaESuporteService {
         if (id == null) {
             return Optional.empty();
         }
-        return Optional.ofNullable(faqs.get(id));
+        if (perguntaDao == null) {
+            return Optional.ofNullable(faqs.get(id));
+        }
+        return perguntaDao.procurarPorId(id).map(this::paraRegisto);
+    }
+
+    private List<FaqRegistro> listarRegistos() {
+        if (perguntaDao == null) {
+            return new ArrayList<>(faqs.values());
+        }
+        List<FaqRegistro> registos = new ArrayList<>();
+        for (PerguntaFrequente pergunta : perguntaDao.listarTodos()) {
+            registos.add(paraRegisto(pergunta));
+        }
+        return registos;
+    }
+
+    private void atualizarCategoriasGuardadas() {
+        if (categoriaDao != null) {
+            List<CategoriaAjuda> guardadas = new ArrayList<>();
+            for (com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda categoria : categoriaDao.listarTodos()) {
+                guardadas.add(paraCategoria(categoria));
+            }
+            validarECarregarCategorias(guardadas);
+        }
+    }
+
+    private static CategoriaAjuda paraCategoria(com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda categoria) {
+        Long paiId = categoria.getCategoriaPai() == null ? null : categoria.getCategoriaPai().getId();
+        return new CategoriaAjuda(categoria.getId(), categoria.getNome(), paiId, categoria.isAtivo());
+    }
+
+    private FaqRegistro paraRegisto(PerguntaFrequente pergunta) {
+        return new FaqRegistro(pergunta.getId(), paraCategoria(pergunta.getCategoria()),
+                pergunta.getPergunta(), pergunta.getResposta(), pergunta.isAtivo());
+    }
+
+    private com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda carregarCategoria(Long id) {
+        return categoriaDao.procurarPorId(id)
+                .orElseThrow(() -> new DaoException("A categoria de ajuda deixou de existir."));
+    }
+
+    private void guardarRegisto(FaqRegistro registo) {
+        if (perguntaDao != null) {
+            PerguntaFrequente alterada = new PerguntaFrequente(registo.id, carregarCategoria(registo.categoriaAjudaId),
+                    registo.pergunta, registo.resposta, registo.ativo);
+            if (!perguntaDao.atualizar(alterada)) {
+                throw new DaoException("A pergunta frequente deixou de existir.");
+            }
+        }
     }
 
     private Optional<CategoriaAjuda> procurarCategoriaPorId(Long id) {
@@ -668,6 +771,9 @@ public class AjudaESuporteService {
                 break;
             }
             atual = categorias.get(paiId);
+            if (atual == null) {
+                return false;
+            }
         }
         return true;
     }

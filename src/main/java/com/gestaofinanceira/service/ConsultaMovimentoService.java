@@ -1,5 +1,10 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
+import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.justificacaoemotivo.Justificacao;
@@ -12,8 +17,65 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-/** Consulta de movimentos já carregados, sem ligação à base de dados. */
+/** Consulta de movimentos e justificações, com os mesmos filtros sobre listas ou sobre o MySQL. */
 public class ConsultaMovimentoService {
+    private final AuthService autenticacao;
+    private final MembroDaoImpl membroDao = new MembroDaoImpl();
+    private final MovimentoDaoImpl movimentoDao = new MovimentoDaoImpl();
+    private final JustificacaoDaoImpl justificacaoDao = new JustificacaoDaoImpl();
+
+    public ConsultaMovimentoService() {
+        this.autenticacao = null;
+    }
+
+    /** Carrega os movimentos apenas para o agregado em que a conta tem participação ativa. */
+    public ConsultaMovimentoService(AuthService autenticacao) {
+        this.autenticacao = Objects.requireNonNull(autenticacao, "Indica a autenticação.");
+    }
+
+    public List<Movimento> consultar(Long agregadoId, LocalDate inicio, LocalDate fim, Rubrica rubrica,
+            Fornecedor fornecedor, Utilizador autor, String tipo, Boolean necessario, String pesquisa) {
+        Membro membro = procurarParticipacao(agregadoId);
+        List<Membro> participacoes = membroDao.listarPorAgregado(agregadoId);
+        List<Movimento> movimentos;
+        if (inicio != null && fim != null) {
+            if (inicio.isAfter(fim)) {
+                throw new IllegalArgumentException("O início não pode ser posterior ao fim.");
+            }
+            movimentos = movimentoDao.listarPorAgregadoEPeriodo(agregadoId, inicio, fim);
+        } else {
+            movimentos = movimentoDao.listarPorAgregado(agregadoId);
+        }
+        return consultar(membro, participacoes, movimentos, inicio, fim, rubrica, fornecedor,
+                autor, tipo, necessario, pesquisa);
+    }
+
+    public List<Justificacao> consultarJustificacoes(Long agregadoId, Long movimentoId) {
+        Membro membro = procurarParticipacao(agregadoId);
+        Objects.requireNonNull(movimentoId, "Indica o movimento.");
+        Movimento movimento = movimentoDao.procurarPorId(movimentoId)
+                .orElseThrow(() -> new SecurityException("Movimento indisponível neste agregado."));
+        List<Membro> participacoes = membroDao.listarPorAgregado(agregadoId);
+        validarAcesso(membro, movimento, participacoes);
+        return consultarJustificacoes(membro, participacoes, movimento, justificacaoDao.listarPorMovimento(movimentoId));
+    }
+
+    private Membro procurarParticipacao(Long agregadoId) {
+        if (autenticacao == null) {
+            throw new IllegalStateException("Usa o serviço de consultas ligado ao MySQL.");
+        }
+        Objects.requireNonNull(agregadoId, "Indica o agregado.");
+        Sessao sessao = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão para consultar movimentos."));
+        if (sessao.getUtilizador().getId() == null) {
+            throw new SecurityException("É necessária uma conta guardada.");
+        }
+        Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(sessao.getUtilizador().getId(), agregadoId)
+                .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
+        validarMembro(membro);
+        return membro;
+    }
+
     public List<Movimento> consultar(Membro membro, List<Membro> participacoes, List<Movimento> movimentos,
             LocalDate inicio, LocalDate fim, Rubrica rubrica, Fornecedor fornecedor,
             Utilizador autor, String tipo, Boolean necessario, String pesquisa) {
@@ -47,9 +109,7 @@ public class ConsultaMovimentoService {
 
     /** Apenas devolve detalhe de movimentos que o membro pode consultar. */
     public List<Justificacao> consultarJustificacoes(Membro membro, List<Membro> participacoes, Movimento movimento, List<Justificacao> justificacoes) {
-        validarMembro(membro);
-        Objects.requireNonNull(participacoes, "Indica as participações do agregado.");
-        if (!visivelPara(membro, movimento, participacoes)) throw new SecurityException("Movimento indisponível neste agregado.");
+        validarAcesso(membro, movimento, participacoes);
         Objects.requireNonNull(justificacoes, "Indica as justificações.");
         List<Justificacao> resultado = new ArrayList<>();
         for (Justificacao j : justificacoes) {
@@ -58,9 +118,18 @@ public class ConsultaMovimentoService {
         return List.copyOf(resultado);
     }
 
+    /** Aplica a regra de visibilidade do histórico à operação sobre um movimento. */
+    public static void validarAcesso(Membro membro, Movimento movimento, List<Membro> participacoes) {
+        validarMembro(membro);
+        Objects.requireNonNull(participacoes, "Indica as participações do agregado.");
+        if (!visivelPara(membro, movimento, participacoes)) {
+            throw new SecurityException("Movimento indisponível neste agregado.");
+        }
+    }
+
     private static void validarMembro(Membro membro) {
         if (membro == null || !membro.isAtivo() || membro.getUtilizador() == null
-                || !membro.getUtilizador().isAtivo() || membro.getUtilizador().isBloqueado()
+                || !membro.getUtilizador().podeManterSessao()
                 || membro.getAgregado() == null || !membro.getAgregado().isAtivo()) {
             throw new SecurityException("É necessária uma participação ativa no agregado.");
         }
@@ -78,7 +147,9 @@ public class ConsultaMovimentoService {
                     || autor.getDataEntrada() == null || autor.getEstadoParticipacao() == null) continue;
             if (!mesmo(autor.getUtilizador(), movimento.getUtilizador(), autor.getUtilizador().getId(), movimento.getUtilizador().getId())
                     || !mesmo(autor.getAgregado(), movimento.getAgregado(), autor.getAgregado().getId(), movimento.getAgregado().getId())) continue;
-            if ("Pendente".equalsIgnoreCase(autor.getEstadoParticipacao().getDesignacao())) continue;
+            String estado = autor.getEstadoParticipacao().getDesignacao();
+            if (EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estado)
+                    || EstadoProposta.REJEITADA.getEstadoParticipacao().equalsIgnoreCase(estado)) continue;
             if (movimento.getDataRegisto().isBefore(autor.getDataEntrada())) continue;
             if (autor.getDataSaida() != null && movimento.getDataRegisto().isAfter(autor.getDataSaida())) continue;
             return true;

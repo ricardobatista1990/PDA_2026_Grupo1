@@ -1,13 +1,58 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.ValidacaoId;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** Consulta administrativa dos utilizadores já carregados, sem JDBC. */
+/** Consulta administrativa dos utilizadores, a partir de listas ou do MySQL. */
 public class ConsultaUtilizadoresService {
+    private final AuthService autenticacao;
+    private final UtilizadorDaoImpl utilizadorDao = new UtilizadorDaoImpl();
+
+    public ConsultaUtilizadoresService() {
+        this.autenticacao = null;
+    }
+
+    /** Consulta o MySQL com a conta de administrador da sessão ativa. */
+    public ConsultaUtilizadoresService(AuthService autenticacao) {
+        this.autenticacao = Objects.requireNonNull(autenticacao, "Indica a autenticação.");
+    }
+
+    public List<DadosUtilizador> listar(Boolean estadoAtivo) {
+        Utilizador administrador = procurarAdministrador();
+        List<Utilizador> utilizadores = Boolean.TRUE.equals(estadoAtivo)
+                ? utilizadorDao.listarAtivos() : utilizadorDao.listarTodos();
+        return listar(administrador, utilizadores, estadoAtivo);
+    }
+
+    public DadosUtilizador detalhar(Long id) {
+        procurarAdministrador();
+        ValidacaoId.validarObrigatorio(id, "Indica um identificador válido.");
+        Utilizador utilizador = utilizadorDao.procurarPorId(id)
+                .orElseThrow(() -> new IllegalArgumentException("Utilizador não encontrado."));
+        return new DadosUtilizador(utilizador);
+    }
+
+    private Utilizador procurarAdministrador() {
+        if (autenticacao == null) {
+            throw new IllegalStateException("Usa o serviço de consultas ligado ao MySQL.");
+        }
+        Sessao sessao = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("É necessária uma sessão de administrador ativa."));
+        validarAdministrador(sessao.getUtilizador());
+        Long id = sessao.getUtilizador().getId();
+        if (id == null) {
+            throw new SecurityException("A conta de administrador ainda não está guardada.");
+        }
+        Utilizador guardado = utilizadorDao.procurarPorId(id).orElse(null);
+        validarAdministrador(guardado);
+        return guardado;
+    }
+
     /** Dados de apresentação, sem palavra-passe nem hash. */
     public static class DadosUtilizador {
         private final Long id;

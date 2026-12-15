@@ -1,5 +1,13 @@
 package com.gestaofinanceira.controller.orcamento;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.membro.EstadoParticipacaoDao;
+import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDao;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDao;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
@@ -8,11 +16,15 @@ import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Propostas de orçamento (cartão D09: UC09 aceitar, UC11 recusar, UC12 gerar).
@@ -27,7 +39,8 @@ import java.util.Map;
  *   <li>o membro <b>só aceita ou recusa</b> (regra combinada com o Ryan): não sugere alterações.</li>
  * </ul>
  *
- * <p>Não grava nada: recebe os objetos já carregados e devolve os resultados.</p>
+ * <p>A geração só calcula as linhas da proposta. A resposta pode ser gravada
+ * no estado da participação através do serviço ligado ao MySQL.</p>
  *
  * @author Ricardo Batista
  */
@@ -35,6 +48,26 @@ public class PropostaOrcamentoService {
 
     private static final BigDecimal CEM = new BigDecimal("100");
     private static final int CASAS = 2;
+
+    private final AuthService autenticacao;
+    private final MembroDao membroDao;
+    private final OrcamentoAnualDao orcamentoDao;
+    private final EstadoParticipacaoDao estadoDao;
+
+    public PropostaOrcamentoService() {
+        this.autenticacao = null;
+        this.membroDao = null;
+        this.orcamentoDao = null;
+        this.estadoDao = null;
+    }
+
+    /** Usa a sessão ativa e as participações guardadas para gravar a resposta. */
+    public PropostaOrcamentoService(AuthService autenticacao) {
+        this.autenticacao = Objects.requireNonNull(autenticacao, "Indica a autenticação.");
+        this.membroDao = new MembroDaoImpl();
+        this.orcamentoDao = new OrcamentoAnualDaoImpl();
+        this.estadoDao = new EstadoParticipacaoDaoImpl();
+    }
 
     // ================================================================== UC12 · gerar a proposta
 
@@ -166,9 +199,7 @@ public class PropostaOrcamentoService {
      * @param ativa o estado "Ativa" do catálogo {@code estado_participacao}
      */
     public void aceitarProposta(Membro membro, OrcamentoAnual orcamento, EstadoParticipacao ativa) {
-        exigirRespostaPossivel(membro, orcamento);
-        exigirEstado(ativa, EstadoParticipacao.DESIGNACAO_ATIVA);
-        membro.setEstadoParticipacao(ativa);
+        responder(membro, orcamento, ativa, EstadoParticipacao.DESIGNACAO_ATIVA);
     }
 
     // ================================================================== UC11 · recusar a proposta
@@ -179,14 +210,44 @@ public class PropostaOrcamentoService {
      * data de saída. O Gestor deve ser avisado (a notificação é do D11).
      *
      * <p>"Rejeitada" é a designação já usada por {@link EstadoProposta#REJEITADA}; tem de existir
-     * no catálogo {@code estado_participacao} (acrescentar ao INSERT do SQL).</p>
+     * no catálogo {@code estado_participacao}, como consta no dump da base atual.</p>
      *
      * @param rejeitada o estado "Rejeitada" do catálogo {@code estado_participacao}
      */
     public void recusarProposta(Membro membro, OrcamentoAnual orcamento, EstadoParticipacao rejeitada) {
-        exigirRespostaPossivel(membro, orcamento);
-        exigirEstado(rejeitada, EstadoProposta.REJEITADA.getEstadoParticipacao());
-        membro.setEstadoParticipacao(rejeitada);
+        responder(membro, orcamento, rejeitada, EstadoProposta.REJEITADA.getEstadoParticipacao());
+    }
+
+    private void responder(Membro membro, OrcamentoAnual orcamento, EstadoParticipacao estado, String designacao) {
+        if (membroDao == null) {
+            exigirRespostaPossivel(membro, orcamento);
+            exigirEstado(estado, designacao);
+            membro.setEstadoParticipacao(estado);
+            return;
+        }
+
+        if (membro == null || membro.getId() == null || orcamento == null || orcamento.getId() == null) {
+            throw new IllegalArgumentException("Indica o membro e o orçamento guardados.");
+        }
+        Sessao sessao = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão para responder à proposta."));
+        DatabaseConnection.inTransaction(() -> {
+            OrcamentoAnual confirmado = orcamentoDao.procurarParaAlterar(orcamento.getId())
+                    .orElseThrow(() -> new IllegalArgumentException("O orçamento não existe."));
+            Membro guardado = membroDao.procurarPorId(membro.getId())
+                    .orElseThrow(() -> new IllegalArgumentException("O membro não existe."));
+            if (!guardado.getUtilizador().equals(sessao.getUtilizador())
+                    || !guardado.getUtilizador().podeManterSessao()) {
+                throw new SecurityException("Só o próprio membro pode responder à proposta.");
+            }
+            exigirRespostaPossivel(guardado, confirmado);
+            EstadoParticipacao novo = estadoDao.procurarPorDesignacao(designacao)
+                    .orElseThrow(() -> new DaoException("Falta o estado de participação " + designacao + "."));
+            if (!membroDao.responderProposta(guardado.getId(), novo.getId())) {
+                throw new IllegalStateException("A participação deixou de estar pendente.");
+            }
+            return null;
+        });
     }
 
     // ================================================================== regras partilhadas
@@ -199,7 +260,7 @@ public class PropostaOrcamentoService {
         if (!mesmo(membro.getAgregado(), orcamento.getAgregado())) {
             throw new IllegalArgumentException("O orçamento não é do agregado deste membro.");
         }
-        if (!orcamento.isAtivo() || !orcamento.isConfirmado() || orcamento.isFechado()) {
+        if (!orcamento.getAgregado().isAtivo() || !orcamento.isAtivo() || !orcamento.isConfirmado() || orcamento.isFechado()) {
             throw new IllegalStateException("Só se responde a um orçamento confirmado, ativo e ainda aberto.");
         }
         EstadoParticipacao estado = membro.getEstadoParticipacao();

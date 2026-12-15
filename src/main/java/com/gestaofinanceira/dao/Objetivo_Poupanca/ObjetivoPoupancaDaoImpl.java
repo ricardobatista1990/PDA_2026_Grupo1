@@ -28,7 +28,10 @@ public class ObjetivoPoupancaDaoImpl implements ObjetivoPoupancaDao {
             ps.setBoolean(5, o.isAtivo());
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) o.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do objetivo de poupança.");
+                }
+                o.setId(rs.getLong(1));
             }
             return o;
         } catch (SQLException e) {
@@ -38,14 +41,15 @@ public class ObjetivoPoupancaDaoImpl implements ObjetivoPoupancaDao {
 
     @Override
     public boolean atualizar(ObjetivoPoupanca o) {
-        String sql = "UPDATE objetivo_poupanca SET descricao = ?, valor_alvo = ?, prazo = ?, ativo = ? WHERE id = ?";
+        String sql = "UPDATE objetivo_poupanca SET orcamento_anual_id = ?, descricao = ?, valor_alvo = ?, prazo = ?, ativo = ? WHERE id = ?";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, o.getDescricao());
-            ps.setBigDecimal(2, o.getValorAlvo());
-            ps.setDate(3, Date.valueOf(o.getPrazo()));
-            ps.setBoolean(4, o.isAtivo());
-            ps.setLong(5, o.getId());
+            ps.setLong(1, o.getOrcamentoAnual().getId());
+            ps.setString(2, o.getDescricao());
+            ps.setBigDecimal(3, o.getValorAlvo());
+            ps.setDate(4, Date.valueOf(o.getPrazo()));
+            ps.setBoolean(5, o.isAtivo());
+            ps.setLong(6, o.getId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar ObjetivoPoupanca", e);

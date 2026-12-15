@@ -26,7 +26,10 @@ public class DocumentoPdfDaoImpl implements DocumentoPdfDao {
             ps.setString(3, d.getCaminho());
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) d.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do documento PDF.");
+                }
+                d.setId(rs.getLong(1));
             }
             return d;
         } catch (SQLException e) {

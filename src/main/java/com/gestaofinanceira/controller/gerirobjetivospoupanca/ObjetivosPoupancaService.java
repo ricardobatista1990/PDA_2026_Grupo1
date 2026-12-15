@@ -13,6 +13,12 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 import com.gestaofinanceira.controller.gerirobjetivospoupanca.FonteParticipacoes.Participacao;
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDao;
+import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDao;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
@@ -21,7 +27,7 @@ import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.Sessao;
 
 /**
- * Servico em memoria para Objetivos de Poupanca (D22 / PK5).
+ * Serviço para Objetivos de Poupança (D22 / PK5).
  *
  * <ul>
  *   <li><b>Papel:</b> criar, editar e desativar objetivos é exclusivo do Gestor do agregado
@@ -41,7 +47,7 @@ import com.gestaofinanceira.service.Sessao;
  *       A fonte só devolve valores imutáveis, por isso não há referências que possam ser alteradas.</li>
  * </ul>
  *
- * Sem JDBC/SQL nesta fase.
+ * Pode trabalhar sobre DAOs ou sobre as listas fornecidas pelos construtores existentes.
  */
 public class ObjetivosPoupancaService {
 
@@ -69,10 +75,27 @@ public class ObjetivosPoupancaService {
     private final List<OrcamentoAnual> orcamentos = new ArrayList<>();
     private final List<ObjetivoPoupanca> objetivos = new ArrayList<>();
     private final AtomicLong proximoIdObjetivo;
+    private final OrcamentoAnualDao orcamentoDao;
+    private final ObjetivoPoupancaDao objetivoDao;
+
+    /** Usa os orçamentos, objetivos e participações guardados no MySQL. */
+    public ObjetivosPoupancaService(AuthService autenticacao) {
+        this(autenticacao, FonteParticipacoes.doMembroDao(new MembroDaoImpl()),
+                new OrcamentoAnualDaoImpl(), new ObjetivoPoupancaDaoImpl());
+    }
+
+    public ObjetivosPoupancaService(AuthService autenticacao, FonteParticipacoes fonteParticipacoes,
+                                    OrcamentoAnualDao orcamentoDao, ObjetivoPoupancaDao objetivoDao) {
+        this.sessaoAtiva = Objects.requireNonNull(autenticacao, "Indica a autenticação.")::obterSessaoAtiva;
+        this.fonteParticipacoes = Objects.requireNonNull(fonteParticipacoes, "Indica a fonte de participações.");
+        this.orcamentoDao = Objects.requireNonNull(orcamentoDao, "Indica o DAO dos orçamentos.");
+        this.objetivoDao = Objects.requireNonNull(objetivoDao, "Indica o DAO dos objetivos.");
+        this.proximoIdObjetivo = null;
+    }
 
     /**
      * @param autenticacao       o {@code AuthService} do login (PK1), a mesma instância do ecrã de login
-     * @param fonteParticipacoes participações atuais; nesta fase sem SQL, {@link ParticipacoesEmMemoria}
+     * @param fonteParticipacoes participações atuais
      */
     public ObjetivosPoupancaService(
             AuthService autenticacao,
@@ -106,6 +129,8 @@ public class ObjetivosPoupancaService {
     ) {
         this.sessaoAtiva = Objects.requireNonNull(sessaoAtiva, "A fonte da sessao ativa e obrigatoria.");
         this.fonteParticipacoes = Objects.requireNonNull(fonteParticipacoes, "A fonte de participacoes e obrigatoria.");
+        this.orcamentoDao = null;
+        this.objetivoDao = null;
         Objects.requireNonNull(orcamentos, "A lista de orcamentos e obrigatoria.");
         Objects.requireNonNull(objetivos, "A lista de objetivos e obrigatoria.");
 
@@ -144,7 +169,7 @@ public class ObjetivosPoupancaService {
         List<Participacao> atuais = participacoesAtuais(sessao, "consultar orcamentos anuais");
 
         List<OrcamentoAnual> resultado = new ArrayList<>();
-        for (OrcamentoAnual orcamento : orcamentos) {
+        for (OrcamentoAnual orcamento : lerOrcamentos(atuais)) {
             if (orcamento.isAtivo()
                     && orcamento.isEditavel()
                     && orcamento.getAgregado().isAtivo()
@@ -167,8 +192,9 @@ public class ObjetivosPoupancaService {
         }
 
         List<ObjetivoPoupanca> resultado = new ArrayList<>();
-        for (ObjetivoPoupanca objetivo : objetivos) {
-            OrcamentoAnual orcamento = exigirOrcamentoExistente(objetivo.getOrcamentoAnual());
+        for (ObjetivoPoupanca objetivo : lerObjetivos(atuais, agregadoFiltroId, incluirInativos)) {
+            OrcamentoAnual orcamento = objetivoDao == null
+                    ? exigirOrcamentoExistente(objetivo.getOrcamentoAnual()) : objetivo.getOrcamentoAnual();
             if (!orcamento.isAtivo()) {
                 continue;
             }
@@ -209,14 +235,18 @@ public class ObjetivosPoupancaService {
         LocalDate prazoValidado = validarPrazo(prazo);
 
         ObjetivoPoupanca candidato = new ObjetivoPoupanca(
-                proximoIdObjetivo.getAndIncrement(),
+                objetivoDao == null ? proximoIdObjetivo.getAndIncrement() : null,
                 orcamentoInterno,
                 descricaoLimpa,
                 valorValidado,
                 prazoValidado,
                 true
         );
-        objetivos.add(candidato);
+        if (objetivoDao == null) {
+            objetivos.add(candidato);
+        } else {
+            candidato = objetivoDao.inserir(candidato);
+        }
         return copiarObjetivo(candidato, candidato.getId());
     }
 
@@ -234,8 +264,7 @@ public class ObjetivosPoupancaService {
             LocalDate novoPrazo
     ) {
         List<Participacao> atuais = participacoesAtuais(sessao, "editar objetivos de poupanca");
-        int indice = indiceObjetivo(objetivo);
-        ObjetivoPoupanca atual = objetivos.get(indice);
+        ObjetivoPoupanca atual = exigirObjetivoExistente(objetivo);
 
         OrcamentoAnual orcamentoAtual = exigirOrcamentoExistente(atual.getOrcamentoAnual());
         exigirGestor(atuais, orcamentoAtual.getAgregado(), "editar objetivos de poupanca");
@@ -257,14 +286,13 @@ public class ObjetivosPoupancaService {
                 prazoValidado,
                 atual.isAtivo()
         );
-        objetivos.set(indice, candidato);
+        guardarAlteracao(candidato);
     }
 
     /** Ativa/desativa um objetivo (UC38). Só o Gestor. */
     public synchronized void alternarAtivo(Sessao sessao, ObjetivoPoupanca objetivo) {
         List<Participacao> atuais = participacoesAtuais(sessao, "alterar o estado de objetivos de poupanca");
-        int indice = indiceObjetivo(objetivo);
-        ObjetivoPoupanca atual = objetivos.get(indice);
+        ObjetivoPoupanca atual = exigirObjetivoExistente(objetivo);
 
         OrcamentoAnual orcamento = exigirOrcamentoExistente(atual.getOrcamentoAnual());
         exigirGestor(atuais, orcamento.getAgregado(), "alterar o estado de objetivos de poupanca");
@@ -277,7 +305,7 @@ public class ObjetivosPoupancaService {
                 atual.getPrazo(),
                 !atual.isAtivo()
         );
-        objetivos.set(indice, candidato);
+        guardarAlteracao(candidato);
     }
 
     /**
@@ -299,6 +327,14 @@ public class ObjetivosPoupancaService {
         }
         if (utilizador.isBloqueado()) {
             throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
+        }
+        if (orcamentoDao != null) {
+            Utilizador guardado = new com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl()
+                    .procurarPorId(utilizador.getId()).orElse(null);
+            if (guardado == null || !guardado.podeManterSessao()) {
+                throw new SecurityException(SESSAO_INVALIDA + acao + ".");
+            }
+            return guardado;
         }
         return utilizador;
     }
@@ -348,22 +384,84 @@ public class ObjetivosPoupancaService {
 
     // ------------------------------------------------------------------ resolução interna
 
-    private int indiceObjetivo(ObjetivoPoupanca objetivo) {
+    private List<OrcamentoAnual> lerOrcamentos(List<Participacao> participacoes) {
+        if (orcamentoDao == null) {
+            return orcamentos;
+        }
+        List<OrcamentoAnual> resultado = new ArrayList<>();
+        Set<Long> agregadosLidos = new HashSet<>();
+        for (Participacao participacao : participacoes) {
+            if (participacao.agregadoAtivo() && agregadosLidos.add(participacao.agregadoId())) {
+                resultado.addAll(orcamentoDao.listarPorAgregado(participacao.agregadoId()));
+            }
+        }
+        return resultado;
+    }
+
+    private List<ObjetivoPoupanca> lerObjetivos(List<Participacao> participacoes, Long agregadoId,
+                                                boolean incluirInativos) {
+        if (objetivoDao == null) {
+            return objetivos;
+        }
+        List<ObjetivoPoupanca> resultado = new ArrayList<>();
+        for (OrcamentoAnual orcamento : lerOrcamentos(participacoes)) {
+            if (orcamento.isAtivo() && (agregadoId == null || agregadoId.equals(orcamento.getAgregado().getId()))) {
+                if (incluirInativos) {
+                    resultado.addAll(objetivoDao.listarPorOrcamento(orcamento.getId()));
+                } else {
+                    resultado.addAll(objetivoDao.listarAtivosPorOrcamento(orcamento.getId()));
+                }
+            }
+        }
+        return resultado;
+    }
+
+    private ObjetivoPoupanca exigirObjetivoExistente(ObjetivoPoupanca objetivo) {
         if (objetivo == null || objetivo.getId() == null) {
             throw new IllegalArgumentException("Seleciona um objetivo na tabela.");
         }
-        for (int i = 0; i < objetivos.size(); i++) {
-            if (objetivos.get(i).getId().equals(objetivo.getId())) {
-                return i;
+        if (objetivoDao != null) {
+            Optional<ObjetivoPoupanca> guardado = objetivoDao.procurarPorId(objetivo.getId());
+            if (guardado.isPresent()) {
+                return guardado.get();
+            }
+            throw new IllegalArgumentException("Este objetivo de poupança não existe.");
+        }
+        for (ObjetivoPoupanca guardado : objetivos) {
+            if (guardado.getId().equals(objetivo.getId())) {
+                return guardado;
             }
         }
-        throw new IllegalArgumentException("Este objetivo de poupanca nao pertence a este servico.");
+        throw new IllegalArgumentException("Este objetivo de poupança não pertence a este serviço.");
     }
 
-    /** Devolve o orçamento INTERNO com este id (nunca a referência recebida de fora). */
+    private void guardarAlteracao(ObjetivoPoupanca candidato) {
+        if (objetivoDao != null) {
+            if (!objetivoDao.atualizar(candidato)) {
+                throw new DaoException("O objetivo de poupança deixou de existir.");
+            }
+            return;
+        }
+        for (int i = 0; i < objetivos.size(); i++) {
+            if (objetivos.get(i).getId().equals(candidato.getId())) {
+                objetivos.set(i, candidato);
+                return;
+            }
+        }
+        throw new IllegalStateException("O objetivo de poupança deixou de existir neste serviço.");
+    }
+
+    /** Lê o orçamento na fonte de confiança pelo ID recebido. */
     private OrcamentoAnual exigirOrcamentoExistente(OrcamentoAnual orcamento) {
         if (orcamento == null || orcamento.getId() == null) {
             throw new IllegalArgumentException("Seleciona um orcamento anual valido.");
+        }
+        if (orcamentoDao != null) {
+            Optional<OrcamentoAnual> guardado = orcamentoDao.procurarPorId(orcamento.getId());
+            if (guardado.isPresent()) {
+                return guardado.get();
+            }
+            throw new IllegalArgumentException("O orçamento anual indicado não existe na base de dados.");
         }
         for (OrcamentoAnual interno : orcamentos) {
             if (interno.getId().equals(orcamento.getId())) {

@@ -200,6 +200,12 @@ public class Utilizador implements EntidadeIdentificavel {
         this.tentativasFalhadas = 0;
     }
 
+    /** Uma conta só pode manter uma sessão se a conta e o seu tipo estiverem ativos. */
+    public boolean podeManterSessao() {
+        TipoUtilizador tipo = getTipoUtilizador();
+        return isAtivo() && !isBloqueado() && tipo != null && tipo.isAtivo();
+    }
+
     public boolean isBloqueado(){
         return bloqueado;
     }

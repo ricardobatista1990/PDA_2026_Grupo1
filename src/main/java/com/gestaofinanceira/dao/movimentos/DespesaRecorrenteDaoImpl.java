@@ -29,7 +29,10 @@ public class DespesaRecorrenteDaoImpl implements DespesaRecorrenteDao {
             ps.setBoolean(4, dr.getAtiva());
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) dr.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu a chave da nova entidade (registo da série).");
+                }
+                dr.setId(rs.getLong(1));
             }
             return dr;
         } catch (SQLException e) {

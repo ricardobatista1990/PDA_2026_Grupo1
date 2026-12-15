@@ -46,7 +46,15 @@ public class AgregadoDaoImpl implements AgregadoDao {
 
     @Override
     public Optional<Agregado> procurarPorId(Long id) {
-        String sql = "SELECT id, nome, data_criacao, ativo FROM agregado WHERE id = ?";
+        return procurarPorId(id, "SELECT id, nome, data_criacao, ativo FROM agregado WHERE id = ?");
+    }
+
+    /** Coordena o fecho com outras escritas do mesmo agregado dentro de uma transação. */
+    public Optional<Agregado> procurarParaAlterar(Long id) {
+        return procurarPorId(id, "SELECT id, nome, data_criacao, ativo FROM agregado WHERE id = ? FOR UPDATE");
+    }
+
+    private Optional<Agregado> procurarPorId(Long id, String sql) {
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);

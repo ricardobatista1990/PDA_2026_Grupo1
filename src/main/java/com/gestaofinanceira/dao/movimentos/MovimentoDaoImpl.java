@@ -59,7 +59,10 @@ public class MovimentoDaoImpl implements MovimentoDao {
 
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) m.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do movimento.");
+                }
+                m.setId(rs.getLong(1));
             }
             return m;
         } catch (SQLException e) {
@@ -94,7 +97,15 @@ public class MovimentoDaoImpl implements MovimentoDao {
 
     @Override
     public Optional<Movimento> procurarPorId(Long id) {
-        String sql = "SELECT * FROM movimento WHERE id = ?";
+        return procurarPorId(id, "SELECT * FROM movimento WHERE id = ?");
+    }
+
+    @Override
+    public Optional<Movimento> procurarParaAlterar(Long id) {
+        return procurarPorId(id, "SELECT * FROM movimento WHERE id = ? FOR UPDATE");
+    }
+
+    private Optional<Movimento> procurarPorId(Long id, String sql) {
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
@@ -208,13 +219,13 @@ public class MovimentoDaoImpl implements MovimentoDao {
                 .orElseThrow(() -> new DaoException("Rubrica não encontrada"));
 
         long fId = rs.getLong("fornecedor_id");
-        Fornecedor fornecedor = rs.wasNull() ? null : fornecedorDao.procurarPorId(fId).orElse(null);
+        Fornecedor fornecedor = rs.wasNull() ? null : fornecedorDao.procurarPorId(fId).orElseThrow(() -> new DaoException("O movimento aponta para um registo de fornecedor inexistente."));
 
         long drId = rs.getLong("despesa_recorrente_id");
-        DespesaRecorrente recorrente = rs.wasNull() ? null : recorrenteDao.procurarPorId(drId).orElse(null);
+        DespesaRecorrente recorrente = rs.wasNull() ? null : recorrenteDao.procurarPorId(drId).orElseThrow(() -> new DaoException("O movimento aponta para um registo de série recorrente inexistente."));
 
         long fmId = rs.getLong("fecho_mensal_id");
-        FechoMensal fecho = rs.wasNull() ? null : fechoMensalDao.procurarPorId(fmId).orElse(null);
+        FechoMensal fecho = rs.wasNull() ? null : fechoMensalDao.procurarPorId(fmId).orElseThrow(() -> new DaoException("O movimento aponta para um registo de fecho mensal inexistente."));
 
         return new Movimento(
                 rs.getLong("id"),
