@@ -18,22 +18,24 @@ final class ContasMySql {
     }
 
     Membro consultarParticipacaoPessoal(Long utilizadorId) {
+        Long agregadoId = procurarIdAgregadoPessoal(utilizadorId);
+        if (agregadoId == null) {
+            throw new IllegalStateException("A conta ainda não tem um agregado pessoal identificado na base.");
+        }
+        return new MembroDaoImpl().procurarAtivoPorUtilizadorEAgregado(utilizadorId, agregadoId)
+                .orElseThrow(() -> new IllegalStateException("A participação pessoal está indisponível."));
+    }
+
+    Long procurarIdAgregadoPessoal(Long utilizadorId) {
         try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(
                 "SELECT agregado_pessoal_id FROM utilizador WHERE id = ?")) {
             stmt.setLong(1, utilizadorId);
             try (var rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    Long agregadoId = rs.getObject(1, Long.class);
-                    if (agregadoId != null) {
-                        return new MembroDaoImpl().procurarAtivoPorUtilizadorEAgregado(utilizadorId, agregadoId)
-                                .orElseThrow(() -> new IllegalStateException("A participação pessoal está indisponível."));
-                    }
-                }
+                return rs.next() ? rs.getObject(1, Long.class) : null;
             }
         } catch (SQLException erro) {
             throw new DaoException("Erro ao consultar a participação pessoal.", erro);
         }
-        throw new IllegalStateException("A conta ainda não tem um agregado pessoal identificado na base.");
     }
 
     Conta procurarParaAutenticar(String email) {
@@ -109,7 +111,7 @@ final class ContasMySql {
         });
     }
 
-    private void associarAgregadoPessoal(Utilizador utilizador, Agregado agregado) {
+    void associarAgregadoPessoal(Utilizador utilizador, Agregado agregado) {
         String sql = "UPDATE utilizador SET agregado_pessoal_id = ? WHERE id = ?";
         try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
             stmt.setLong(1, agregado.getId());

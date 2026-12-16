@@ -1,6 +1,9 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.ValidacaoId;
@@ -9,6 +12,7 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Serviço de gestão administrativa de contas e permissões em memória (PK8 · UC63–UC67).
@@ -295,6 +299,96 @@ public final class GestaoContasService {
             return mapearDadosConta(authService.registarContaAdministrativaPersistida(
                     controlado, nome, email, nif, palavraPasse));
         });
+    }
+
+    public DadosConta editarContaPersistida(Sessao sessao, Long id, String nome, String email, String nif) {
+        return atualizarContaPersistida(sessao, id, null, alvo -> {
+            exigirContaAtiva(alvo);
+            var perfil = AuthService.validarDadosPerfil(nome, email, nif);
+            if (new UtilizadorDaoImpl().procurarPorEmail(perfil.getEmail())
+                    .filter(conta -> !alvo.getId().equals(conta.getId())).isPresent()) {
+                throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+            }
+            alvo.setNome(perfil.getNome());
+            alvo.setEmail(perfil.getEmail());
+            alvo.setNif(perfil.getNif());
+        });
+    }
+
+    public DadosConta alterarTipoPersistido(Sessao sessao, Long id, TipoUtilizador destino) {
+        boolean paraAdulto = isTipoAdulto(destino);
+        if ((!paraAdulto && !isTipoAdministrador(destino)) || !destino.isAtivo()) {
+            throw new IllegalArgumentException("Seleciona um tipo ativo: Adulto ou Administrador.");
+        }
+        return atualizarContaPersistida(sessao, id, "O administrador não pode despromover a própria conta.", alvo -> {
+            exigirContaAtiva(alvo);
+            if (!isAdministrador(alvo) && !isAdulto(alvo)) {
+                throw new IllegalArgumentException("Não é permitido alterar o tipo de utilizador desta conta.");
+            }
+            if (paraAdulto == isAdulto(alvo)) {
+                throw new IllegalStateException("A conta já possui o tipo de utilizador indicado.");
+            }
+            if (paraAdulto) {
+                alvo.setTipoUtilizador(tipoAdulto);
+                authService.garantirAgregadoPessoalPersistido(alvo);
+            } else {
+                var pessoal = new ContasMySql().procurarIdAgregadoPessoal(alvo.getId());
+                boolean gerePartilhado = new MembroDaoImpl().listarPorUtilizador(alvo.getId()).stream()
+                        .anyMatch(m -> m.isAtivo() && m.getAgregado().isAtivo() && !Objects.equals(pessoal, m.getAgregado().getId())
+                                && PapelAgregado.GESTOR.equalsIgnoreCase(m.getPapelAgregado().getDesignacao()));
+                if (gerePartilhado) {
+                    throw new IllegalStateException("A conta ainda gere um agregado partilhado ativo.");
+                }
+                alvo.setTipoUtilizador(tipoAdministrador);
+            }
+        });
+    }
+
+    public DadosConta desativarContaPersistida(Sessao sessao, Long id) {
+        return atualizarContaPersistida(sessao, id, "O administrador não pode desativar a própria conta.", alvo -> {
+            if (!alvo.isAtivo()) {
+                throw new IllegalStateException("A conta já se encontra inativa.");
+            }
+            alvo.desativar();
+        });
+    }
+
+    public DadosConta reativarContaPersistida(Sessao sessao, Long id) {
+        return atualizarContaPersistida(sessao, id, null, alvo -> {
+            if (alvo.isAtivo()) {
+                throw new IllegalStateException("A conta já se encontra ativa.");
+            }
+            alvo.ativar();
+        });
+    }
+
+    private DadosConta atualizarContaPersistida(Sessao sessao, Long id, String motivoProibirContaPropria,
+                                                Consumer<Utilizador> alterar) {
+        var ator = exigirSessaoPersistida(sessao);
+        ValidacaoId.validarObrigatorio(id, "O identificador do utilizador é obrigatório.");
+        if (motivoProibirContaPropria != null && ator.equals(id)) {
+            throw new IllegalStateException(motivoProibirContaPropria);
+        }
+        var dao = new UtilizadorDaoImpl();
+        return DatabaseConnection.inTransaction(() -> {
+            bloquearContas(dao, ator, id);
+            exigirAdministradorGuardado(dao, ator);
+            var estado = new ContasMySql().procurarParaEditar(id);
+            var alvo = estado.utilizador();
+            alterar.accept(alvo);
+            if (!dao.atualizar(alvo)) {
+                throw new DaoException("Não foi possível guardar a conta.");
+            }
+            boolean bloqueioAdministrativo = estado.bloqueioAdministrativo()
+                    || (alvo.isBloqueado() && estado.bloqueioTemporarioAte() == null);
+            return mapearDadosConta(alvo, bloqueioAdministrativo);
+        });
+    }
+
+    private static void exigirContaAtiva(Utilizador alvo) {
+        if (!alvo.isAtivo()) {
+            throw new IllegalStateException("Não é possível editar uma conta inativa.");
+        }
     }
 
     public DadosConta bloquearContaPersistida(Sessao sessao, Long idUtilizador) {

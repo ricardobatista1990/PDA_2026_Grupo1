@@ -601,7 +601,7 @@ public final class AuthService {
     private record ResultadoPerfil(UtilizadorRegistado perfil, String erro, boolean terminarSessao) {
     }
 
-    private Utilizador validarDadosPerfil(String nome, String email, String nif) {
+    static Utilizador validarDadosPerfil(String nome, String email, String nif) {
         var perfil = new Utilizador();
         perfil.setNome(nome);
         perfil.setEmail(normalizarEmail(email));
@@ -981,6 +981,31 @@ public final class AuthService {
             throw new DaoException("O MySQL não devolveu o ID da conta.");
         }
         return conta;
+    }
+
+    /** Garante a associação pessoal de uma conta que passa a Adulto, dentro da transação do chamador. */
+    void garantirAgregadoPessoalPersistido(Utilizador adulto) {
+        var dados = new ContasMySql();
+        if (dados.procurarIdAgregadoPessoal(adulto.getId()) != null) {
+            var membro = dados.consultarParticipacaoPessoal(adulto.getId());
+            if (!membro.getAgregado().isAtivo() || !PapelAgregado.GESTOR.equalsIgnoreCase(
+                    membro.getPapelAgregado().getDesignacao())) {
+                throw new IllegalStateException("O agregado pessoal da conta não está disponível para a transição.");
+            }
+            return;
+        }
+        validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
+        var agora = LocalDateTime.now(relogio);
+        var agregado = new AgregadoDaoImpl().inserir(new Agregado(null, gerarNomeAgregadoPadrao(adulto.getNome()), agora, true));
+        if (agregado.getId() == null) {
+            throw new DaoException("O MySQL não devolveu o ID do agregado pessoal.");
+        }
+        var membro = new MembroDaoImpl().inserir(new Membro(null, adulto, agregado, papelGestor,
+                estadoAtivo, null, null, null, agora, null));
+        if (membro.getId() == null) {
+            throw new DaoException("O MySQL não devolveu o ID da participação pessoal.");
+        }
+        dados.associarAgregadoPessoal(adulto, agregado);
     }
 
     /**
