@@ -1,0 +1,97 @@
+package com.gestaofinanceira.diagnostico;
+
+import com.gestaofinanceira.dao.DatabaseConnection;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Verifica em leitura a configuração usada pela aplicação. */
+public final class VerificarBaseDados {
+    private static final int TEMPO_LIMITE_SEGUNDOS = 8;
+
+    private VerificarBaseDados() {
+    }
+
+    public static void main(String[] args) {
+        DriverManager.setLoginTimeout(TEMPO_LIMITE_SEGUNDOS);
+        try (var ligacao = DatabaseConnection.getConnection()) {
+            ligacao.setReadOnly(true);
+            if (!ligacao.isValid(TEMPO_LIMITE_SEGUNDOS) || consultarNumero(ligacao, "SELECT 1") != 1) {
+                throw new IllegalStateException("A ligação JDBC não respondeu à verificação.");
+            }
+            System.out.println("Ligação JDBC e SELECT 1 confirmados.");
+
+            List<String> camposEmFalta = new ArrayList<>();
+            verificarColuna(ligacao, "utilizador", "agregado_pessoal_id", camposEmFalta);
+            verificarColuna(ligacao, "utilizador", "bloqueio_administrativo", camposEmFalta);
+            verificarColuna(ligacao, "utilizador", "bloqueio_temporario_ate", camposEmFalta);
+            verificarColuna(ligacao, "codigo_recuperacao", "tentativas_falhadas", camposEmFalta);
+            if (camposEmFalta.isEmpty()) {
+                System.out.println("Presentes os quatro campos do dump de 16/12 para contas e recuperação.");
+            } else {
+                System.out.println("Campos em falta: " + String.join(", ", camposEmFalta));
+            }
+
+            boolean adulto = existeCatalogo(ligacao, "SELECT COUNT(*) FROM tipo_utilizador WHERE designacao = ? AND ativo = TRUE", "Adulto");
+            boolean gestor = existeCatalogo(ligacao, "SELECT COUNT(*) FROM papel_agregado WHERE designacao = ?", "Gestor");
+            boolean ativa = existeCatalogo(ligacao, "SELECT COUNT(*) FROM estado_participacao WHERE designacao = ?", "Ativa");
+            System.out.printf("Catálogos do registo: Adulto=%s, Gestor=%s, Ativa=%s%n", adulto, gestor, ativa);
+
+            long rubricas = consultarNumero(ligacao, "SELECT COUNT(*) FROM rubrica WHERE ativo = TRUE");
+            System.out.println("Rubricas ativas: " + rubricas);
+            if (rubricas == 0) {
+                System.out.println("A base precisa de rubricas ativas para testar movimentos e linhas de orçamento.");
+            }
+            if (!camposEmFalta.isEmpty() || !adulto || !gestor || !ativa || rubricas == 0) {
+                throw new IllegalStateException("A ligação abriu, mas a base ainda não está pronta para o percurso pessoal completo.");
+            }
+        } catch (SQLException erro) {
+            // Evita imprimir mensagens do driver, que podem incluir dados da configuração local.
+            System.err.println("Falha na verificação JDBC (SQLState " + erro.getSQLState()
+                    + ", código " + erro.getErrorCode() + "). Confirma a configuração e a VPN, se aplicável.");
+            System.exit(2);
+        } catch (IllegalStateException erro) {
+            System.err.println(erro.getMessage());
+            System.exit(3);
+        }
+    }
+
+    private static void verificarColuna(Connection ligacao, String tabela, String coluna,
+                                       List<String> camposEmFalta) throws SQLException {
+        var dados = ligacao.getMetaData();
+        try (var resultado = dados.getColumns(ligacao.getCatalog(), ligacao.getSchema(), tabela, coluna)) {
+            while (resultado.next()) {
+                if (tabela.equalsIgnoreCase(resultado.getString("TABLE_NAME"))
+                        && coluna.equalsIgnoreCase(resultado.getString("COLUMN_NAME"))) {
+                    return;
+                }
+            }
+        }
+        camposEmFalta.add(tabela + "." + coluna);
+    }
+
+    private static boolean existeCatalogo(Connection ligacao, String sql, String designacao) throws SQLException {
+        try (var consulta = ligacao.prepareStatement(sql)) {
+            consulta.setQueryTimeout(TEMPO_LIMITE_SEGUNDOS);
+            consulta.setString(1, designacao);
+            try (var resultado = consulta.executeQuery()) {
+                return resultado.next() && resultado.getLong(1) > 0;
+            }
+        }
+    }
+
+    private static long consultarNumero(Connection ligacao, String sql) throws SQLException {
+        try (var consulta = ligacao.prepareStatement(sql)) {
+            consulta.setQueryTimeout(TEMPO_LIMITE_SEGUNDOS);
+            try (var resultado = consulta.executeQuery()) {
+                if (!resultado.next()) {
+                    throw new SQLException("A consulta de diagnóstico não devolveu resultado.");
+                }
+                return resultado.getLong(1);
+            }
+        }
+    }
+}

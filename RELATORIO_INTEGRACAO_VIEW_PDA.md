@@ -84,7 +84,7 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 ## Verificação posterior com a VPN da escola
 
-A ligação à instância MySQL configurada em `codigo-view` foi confirmada com autenticação JDBC e `SELECT 1`. A instância contém os quatro campos recentes do dump e os catálogos de cadastro Adulto, Gestor e Ativa. A tabela de rubricas está vazia, e a consulta de perguntas frequentes públicas devolve zero resultados. A falta de rubricas impede registar movimentos ou preencher linhas de orçamento com este catálogo. A verificação manteve a base partilhada em leitura.
+A ligação à instância MySQL configurada em `codigo-view` foi confirmada com autenticação JDBC e `SELECT 1`. A instância contém os quatro campos recentes do dump e os catálogos de cadastro Adulto, Gestor e Ativa. Na primeira consulta a tabela de rubricas estava vazia e a consulta de perguntas frequentes públicas devolveu zero resultados. Uma verificação posterior encontrou 21 rubricas ativas. A verificação manteve a base partilhada em leitura.
 
 Com a instância real como fonte dos catálogos, arranquei a janela normal, verifiquei o cadastro em memória, a rejeição de uma palavra-passe inválida, a entrada na área pessoal, o aviso de rubricas em falta e a saída. A configuração existente foi ligada localmente à worktree e fica ignorada pelo Git. Para os testes manuais no Mac, abre [TESTAR_PDA.command](TESTAR_PDA.command). `target/verificacao-view/entrada-mysql.log`
 
@@ -166,3 +166,13 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 - O serviço de convites termina a sessão da criança após confirmar a recusa que desativou a sua conta.
 - Os 122 testes Maven passaram. Em H2, verifiquei aceitação com ativação da participação existente, recusa com encerramento da participação, desativação da conta e término da sessão. Verifiquei também a recusa da recuperação por uma conta alheia ao agregado, a recusa de pedir OTP para a criança e o login com a palavra-passe redefinida pelo gestor.
 - A ligação de ambas as operações aos ecrãs e a verificação em MySQL de testes continuam pendentes.
+
+
+## Diagnóstico reproduzível da configuração MySQL
+
+Corre `./TESTAR_PDA.command --verificar-bd` na raiz do repositório. O diagnóstico usa a mesma configuração JDBC que a aplicação e abre a ligação em leitura. Confirma `isValid`, `SELECT 1`, campos recentes do dump, catálogos do registo e rubricas ativas. Dá um estado de erro distinto se a ligação falhar ou a base abrir sem os catálogos e campos necessários ao percurso pessoal.
+
+- Na instância configurada, o diagnóstico confirmou os quatro campos do dump, Adulto, Gestor, Ativa e 21 rubricas ativas.
+- A falha de ligação foi exercitada num endereço local sem servidor, com configuração de teste. A saída mostrou SQLState e código e omitiu a palavra-passe de teste.
+- `mvn package` passou os 122 testes. A inspeção do JAR confirmou a classe de diagnóstico e a ausência de `db.properties`.
+- O diagnóstico comprova a ligação e as leituras descritas. Falta a validação de gravações e permissões de escrita num MySQL de testes.
