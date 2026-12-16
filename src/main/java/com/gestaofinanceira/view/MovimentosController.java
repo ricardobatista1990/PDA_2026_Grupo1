@@ -369,7 +369,8 @@ final class MovimentosController {
                         data.getEditor().getText(), necessario.isSelected(), dividir.isSelected(), metodo.getValue(),
                         frequencia.getValue(), fim.getEditor().getText(), fornecedor.dados(), documento.ficheiro());
                 var ocr = new OcrService(new LeitorPdfDigital(), caminho -> "");
-                ControlosView.executar(vista, ler, estado, () -> ocr.lerFatura(ficheiro.toPath()), resultado -> {
+                // O rascunho tem de continuar a corresponder ao formulário durante a leitura.
+                ControlosView.executarConta(vista, ler, estado, () -> ocr.lerFatura(ficheiro.toPath()), resultado -> {
                     rascunho = antesDaLeitura;
                     leitura = resultado;
                     navegar.accept("ocr-preview");

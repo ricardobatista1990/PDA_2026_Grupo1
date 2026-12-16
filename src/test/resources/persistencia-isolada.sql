@@ -106,6 +106,11 @@ CREATE TABLE movimento (
     data_documento DATE NOT NULL, data_registo TIMESTAMP NOT NULL, descricao VARCHAR(120) NOT NULL,
     nome_comercial VARCHAR(120), necessario BOOLEAN NOT NULL, visivel BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL
 );
+CREATE TABLE documento_pdf (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    movimento_id BIGINT NOT NULL UNIQUE REFERENCES movimento(id),
+    nome_ficheiro VARCHAR(255) NOT NULL, caminho VARCHAR(500) NOT NULL
+);
 CREATE TABLE motivo_justificacao (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, designacao VARCHAR(100) NOT NULL UNIQUE, descricao VARCHAR(255) NOT NULL
 );

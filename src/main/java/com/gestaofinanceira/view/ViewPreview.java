@@ -842,7 +842,7 @@ public final class ViewPreview extends Application {
 
         CheckBox sharing = (CheckBox) view.lookup("#movement-share-toggle");
         ComboBox<?> split = (ComboBox<?>) view.lookup("#movement-split");
-        if (sharing != null && split != null) {
+        if (demonstracao && sharing != null && split != null) {
             sharing.setSelected(aggregateContext);
             split.setDisable(!sharing.isSelected());
             sharing.selectedProperty().addListener((observable, oldValue, selected) -> split.setDisable(!selected));

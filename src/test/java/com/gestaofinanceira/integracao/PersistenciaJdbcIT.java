@@ -56,22 +56,24 @@ import com.gestaofinanceira.service.MovimentoService;
 import com.gestaofinanceira.service.ConsultaMovimentoService;
 import com.gestaofinanceira.service.exportarExecucao.ExportarExecucaoService;
 import com.gestaofinanceira.service.exportarMovimentos.ExportarMovimentosService;
-import com.gestaofinanceira.service.exportarExecucao.ExportarExecucaoService;
 import com.gestaofinanceira.service.exportarMovimentos.FiltroMovimentos;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
+import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl;
+import com.gestaofinanceira.service.lerpdf.RegistoFaturaService;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
-import org.junit.jupiter.api.io.TempDir;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.service.recuperarPassword.ArmazenamentoCodigosEmMemoria;
 import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -84,6 +86,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -928,6 +931,77 @@ class PersistenciaJdbcIT {
         assertEquals(13, mensal.getConteudo().lines().count());
         assertThrows(SecurityException.class,
                 () -> ExportarExecucaoService.comMySql(autenticacao()).exportar(plano.getId(), false));
+    }
+
+    @Test
+    void falhaNoAnexoReverteFornecedorEMovimentoEPermiteRepetir() {
+        var auth = autenticacao();
+        var casa = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var rubrica = inserirRubricaDespesa();
+        var faturas = new RegistoFaturaService(auth);
+        var movimentos = new MovimentoService(auth);
+        var documentos = new DocumentoPdfDaoImpl();
+        var fornecedores = new FornecedorDaoImpl();
+        var dao = new MovimentoDaoImpl();
+        String nif = "123456789";
+        Supplier<Movimento> registar = () -> faturas.registarComFornecedor(
+                casa.getId(), nif, "Loja de teste", "47111", fornecedor -> {
+                    var compra = movimentos.registarMovimentoComAlerta(casa, rubrica, BigDecimal.TEN,
+                            LocalDate.now(), "Compra", null, true, fornecedor).movimento();
+                    assertTrue(dao.procurarPorId(compra.getId()).isPresent());
+                    assertTrue(fornecedores.procurarPorNif(nif).isPresent());
+                    return compra;
+                });
+
+        String longo = "a".repeat(501);
+        var erro = assertThrows(IllegalArgumentException.class,
+                () -> faturas.guardarComDocumento(registar, "compra.pdf", longo));
+        assertTrue(erro.getMessage().contains("500"));
+        assertTrue(documentos.listarTodos().isEmpty());
+        assertTrue(dao.listarPorAgregado(casa.getId()).isEmpty());
+        assertTrue(fornecedores.procurarPorNif(nif).isEmpty());
+
+        var compra = faturas.guardarComDocumento(registar, "compra.pdf", "/teste/compra.pdf");
+        var novaSessao = autenticacao();
+        novaSessao.iniciarSessaoPersistida(EMAIL, SENHA);
+        var referencia = new RegistoFaturaService(novaSessao)
+                .consultarReferenciaPdf(casa.getId(), compra.getId()).orElseThrow();
+        assertEquals("/teste/compra.pdf", referencia.caminho());
+        assertEquals(nif, dao.procurarPorId(compra.getId()).orElseThrow().getFornecedor().getNif());
+        assertEquals(1, fornecedores.listarTodos().size());
+        assertEquals(1, documentos.listarTodos().size());
+    }
+
+    @Test
+    void segundoPdfReverteEdicaoSemSubstituirOPrimeiro() {
+        var auth = autenticacao();
+        var casa = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var rubrica = inserirRubricaDespesa();
+        var movimentos = new MovimentoService(auth);
+        var faturas = new RegistoFaturaService(auth);
+        var dia = LocalDate.now();
+        var compra = movimentos.registarMovimento(casa, rubrica, BigDecimal.TEN, dia, "Original", null, true);
+        faturas.anexarDocumento(compra, "original.pdf", "/teste/original.pdf");
+        var dao = new MovimentoDaoImpl();
+        var erro = assertThrows(IllegalStateException.class, () -> faturas.guardarComDocumento(() -> {
+            var editado = movimentos.alterarMovimento(compra, rubrica, BigDecimal.ONE, dia, "Alterado", null, false);
+            assertEquals("Alterado", dao.procurarPorId(compra.getId()).orElseThrow().getDescricao());
+            return editado;
+        }, "outro.pdf", "/teste/outro.pdf"));
+        assertTrue(erro.getMessage().contains("já tem um documento"));
+        var anterior = dao.procurarPorId(compra.getId()).orElseThrow();
+        assertEquals("Original", anterior.getDescricao());
+        assertEquals(0, BigDecimal.TEN.compareTo(anterior.getValor()));
+        assertEquals("original.pdf", faturas.consultarReferenciaPdf(casa.getId(), compra.getId())
+                .orElseThrow().nomeFicheiro());
+
+        var terceiro = autenticacao();
+        terceiro.registarContaPersistida("Outra conta", "outra@example.net", SENHA);
+        terceiro.iniciarSessaoPersistida("outra@example.net", SENHA);
+        assertThrows(SecurityException.class, () -> new RegistoFaturaService(terceiro)
+                .consultarReferenciaPdf(casa.getId(), compra.getId()));
     }
 
     @Test

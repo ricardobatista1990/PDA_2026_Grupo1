@@ -41,7 +41,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 131 testes em `mvn -o -B -ntp package` e 37 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 131 testes em `mvn -o -B -ntp package` e 39 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
@@ -116,6 +116,10 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 ### Integridade das gravações e reversão
 
+- Acrescentei a representação de `documento_pdf` apenas à base H2 de testes, com o limite do caminho e a referência única por movimento definidos no dump. Em H2 e em MySQL local, confirmei dentro da transação a existência do fornecedor e do movimento antes de provocar uma falha no anexo. Depois da reversão, ambos desapareceram. Repeti a operação com um caminho válido e recuperei a referência numa sessão nova. Na primeira comparação do ensaio MySQL usei o NIF de teste sem a normalização de maiúsculas do serviço. Corrigi a comparação e repeti o percurso com sucesso.
+- Enquanto lê o PDF, o formulário agora aguarda a conclusão da tarefa. Antes era possível editar ou guardar depois da captura do rascunho, enquanto a leitura ainda podia abrir a revisão com os valores anteriores. A seleção do método de divisão usa apenas a ligação do formulário funcional. O controlo da demonstração permanece em `--preview`.
+- Em JavaFX com MySQL local, verifiquei a revisão dos dados lidos com e sem NIF, a conservação do fornecedor previamente preenchido e a alternância entre divisão e recorrência. A verificação da revisão usou PDFs locais e a chamada direta ao controlador. Não repetiu o diálogo nativo de escolha de ficheiro.
+
 - `AgregadoDaoImpl` e `MembroDaoImpl` agora interrompem a inserção se o driver não devolver a chave gerada. Isto evita devolver à aplicação um objeto sem ID. O MySQL local devolveu as três chaves do registo. Forcei a interrupção antes do commit e confirmei, em consultas posteriores por ID, a ausência do utilizador, do agregado e da participação. A ausência de chave no próprio driver não foi reproduzida.
 - Repeti o registo pela interface, a entrada num segundo processo, o arranque em memória e o aviso de servidor indisponível. O JAR contém os 28 FXML e exclui `db.properties`, `integracoes.properties` e a estrutura da base isolada.
 - O primeiro teste de fecho com movimentos falhou por falta de `justificacao` no H2. Completei apenas `src/test/resources/persistencia-isolada.sql` com as duas tabelas de justificação presentes no dump, sem alterar o dump, a estrutura do MySQL ou a base partilhada.
@@ -126,6 +130,8 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 | Criação de agregado partilhado | Interrupção após gravar o gestor e o agregado. Só permanece a participação pessoal inicial. |
 | Aceitação de convite | A falha ao atualizar o convite reverte a participação. O convite pode ser aceite numa nova tentativa. |
 | Orçamento e linhas | A divergência entre revisão e cópia do ano anterior reverte o novo rascunho e as linhas. |
+| Fornecedor, movimento e PDF | Um caminho com 501 caracteres reverte as duas inserções anteriores. Uma nova tentativa válida grava os três registos. |
+| Edição com segundo PDF | A tentativa de substituir o documento reverte a edição do movimento e mantém o primeiro anexo. A consulta por uma conta fora do agregado é recusada. |
 | Despesa dividida | A interrupção após reler a parcela na transação deixa as tabelas de movimentos e parcelas vazias. |
 | Recuperação de conta | A reversão mantém o código por usar e a palavra-passe anterior. A repetição consome o código uma única vez. O teste usa entrega isolada e não valida SMTP. |
 | Fecho e reabertura | A reversão do fecho retira a associação ao movimento. A reversão da reabertura mantém o mês fechado. O motivo e a nota da justificação persistem. |
@@ -307,7 +313,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 Os caminhos em `target/` referem-se aos resultados locais da execução e não integram a branch.
 
-- **Compilação e testes.** Com JDK 17, o empacotamento executou os 131 testes da aplicação. O perfil `jdbc-isolado` executou separadamente 37 testes H2. As duas execuções terminaram sem falhas, erros ou testes ignorados.
+- **Compilação e testes.** Com JDK 17, o empacotamento executou os 131 testes da aplicação. O perfil `jdbc-isolado` executou separadamente 39 testes H2. As duas execuções terminaram sem falhas, erros ou testes ignorados.
 - **Arranque e pré-visualização.** `mvn -o -B -ntp javafx:run -Djavafx.args=--check` carregou 25 ecrãs em 1360×765, 1000×700 e 650×400, incluindo os componentes FXML partilhados. O verificador cobre ainda a troca de contexto e as proteções dos campos de entrada. `target/check-preview.log`
 - **Integração de controlos.** O percurso JavaFX em H2 MySQL verificou cadastro, login, movimentos, orçamento, perfil, preferências, objetivos e fecho/reabertura. O H2 foi usado apenas localmente; a instância partilhada não recebeu gravações.
 - **Revisão visual.** Comparei o dashboard funcional com as capturas da View de referência. Conferi a hierarquia, a grelha, os valores reais e a navegação em janela normal e compacta. `target/verificacao-view/dashboard-funcional-normal.png` · `target/verificacao-view/dashboard-funcional-compacto.png`
