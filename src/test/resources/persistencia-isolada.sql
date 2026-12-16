@@ -78,7 +78,8 @@ CREATE TABLE linha_orcamento (
 );
 CREATE TABLE fecho_mensal (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, agregado_id BIGINT NOT NULL REFERENCES agregado(id),
-    ano INT NOT NULL, mes INT NOT NULL, data_fecho TIMESTAMP, data_reabertura TIMESTAMP
+    ano INT NOT NULL, mes INT NOT NULL, data_fecho TIMESTAMP NOT NULL, data_reabertura TIMESTAMP,
+    CONSTRAINT uq_fecho_agregado_ano_mes UNIQUE (agregado_id, ano, mes)
 );
 CREATE TABLE configuracao_alertas (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, membro_id BIGINT NOT NULL UNIQUE REFERENCES membro(id),
@@ -103,8 +104,8 @@ CREATE TABLE movimento (
     agregado_id BIGINT NOT NULL REFERENCES agregado(id), rubrica_id BIGINT NOT NULL REFERENCES rubrica(id),
     fornecedor_id BIGINT REFERENCES fornecedor(id), despesa_recorrente_id BIGINT REFERENCES despesa_recorrente(id),
     fecho_mensal_id BIGINT REFERENCES fecho_mensal(id), valor DECIMAL(12,2) NOT NULL,
-    data_documento DATE NOT NULL, data_registo TIMESTAMP NOT NULL, descricao VARCHAR(120) NOT NULL,
-    nome_comercial VARCHAR(120), necessario BOOLEAN NOT NULL, visivel BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL
+    data_documento DATE NOT NULL, data_registo TIMESTAMP NOT NULL, descricao VARCHAR(255) NOT NULL,
+    nome_comercial VARCHAR(255), necessario BOOLEAN NOT NULL, visivel BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL
 );
 CREATE TABLE documento_pdf (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -136,7 +137,8 @@ INSERT INTO tipo_utilizador VALUES
     (11, 'Adulto', 'Adulto', TRUE), (12, 'Crianca', 'Criança', TRUE), (13, 'Administrador', 'Administrador', TRUE);
 INSERT INTO papel_agregado VALUES (21, 'Gestor', 'Gestor'), (22, 'Membro', 'Membro'), (23, 'Crianca', 'Criança');
 INSERT INTO estado_participacao VALUES
-    (31, 'Ativa', 'Ativa'), (32, 'Saiu', 'Saiu'), (33, 'Removido', 'Removido'), (34, 'Pendente', 'Pendente');
+    (31, 'Ativa', 'Ativa'), (32, 'Saiu', 'Saiu'), (33, 'Removido', 'Removido'), (34, 'Pendente', 'Pendente'),
+    (35, 'Rejeitada', 'Rejeitada');
 INSERT INTO estado_convite VALUES
     (41, 'Pendente', 'Pendente', TRUE), (42, 'Aceite', 'Aceite', TRUE), (43, 'Recusado', 'Recusado', TRUE),
     (44, 'Cancelado', 'Cancelado', TRUE), (45, 'Expirado', 'Expirado', TRUE);

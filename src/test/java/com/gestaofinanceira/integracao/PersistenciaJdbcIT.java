@@ -178,7 +178,7 @@ class PersistenciaJdbcIT {
     }
 
     @Test
-    void reverterFechoEReaberturaPreservaAsAssociacoesDosMovimentos() {
+    void reverterFechoEReaberturaPreservaAsAssociacoesDosMovimentos() throws SQLException {
         var auth = autenticacao();
         var casa = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
         auth.iniciarSessaoPersistida(EMAIL, SENHA);
@@ -202,6 +202,13 @@ class PersistenciaJdbcIT {
         assertNull(movimentos.procurarPorId(movimento.getId()).orElseThrow().getFechoMensal());
 
         var id = servico.fecharMes(casa.getId(), mes, agora).fecho().getId();
+        try (var duplicado = base.prepareStatement(
+                "INSERT INTO fecho_mensal (agregado_id, ano, mes, data_fecho) " +
+                "SELECT agregado_id, ano, mes, data_fecho FROM fecho_mensal WHERE id = ?")) {
+            duplicado.setLong(1, id);
+            var erro = assertThrows(SQLException.class, duplicado::executeUpdate);
+            assertEquals("23505", erro.getSQLState()); // Chave duplicada no H2
+        }
         reverterDepoisDe(() -> {
             servico.reabrirMes(casa.getId(), mes, agora.plusMinutes(1));
             assertFalse(fechos.procurarPorId(id).orElseThrow().isBloqueado());
@@ -364,7 +371,7 @@ class PersistenciaJdbcIT {
     }
 
     @Test
-    void soOConvidadoPodeConsultarEAceitarUmaPropostaPendenteConfirmada() {
+    void soOConvidadoPodeConsultarEResponderAUmaPropostaPendenteConfirmada() {
         var gestor = autenticacao();
         gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
         gestor.iniciarSessaoPersistida("gestor@example.net", SENHA);
@@ -390,6 +397,13 @@ class PersistenciaJdbcIT {
         assertTrue(outro.listarPropostasPendentes().isEmpty());
         assertThrows(SecurityException.class, () -> outro.responderProposta(proposta, true));
         assertEquals(1, propostas.consultarPropostaPendente(membro.getId(), plano.getId()).size());
+        reverterDepoisDe(() -> {
+            propostas.responderProposta(proposta, false);
+            var recusado = new MembroDaoImpl().procurarPorId(membro.getId()).orElseThrow();
+            assertEquals("Rejeitada", recusado.getEstadoParticipacao().getDesignacao());
+            assertNull(recusado.getDataSaida());
+            assertTrue(propostas.listarPropostasPendentes().isEmpty());
+        });
         propostas.responderProposta(proposta, true);
         assertTrue(propostas.listarPropostasPendentes().isEmpty());
         assertTrue(new MembroDaoImpl().procurarPorId(membro.getId()).orElseThrow().isAtivo());
