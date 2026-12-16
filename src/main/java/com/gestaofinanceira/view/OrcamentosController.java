@@ -584,16 +584,13 @@ final class OrcamentosController {
         var doAno = consultarLinhas(plano);
         var painel = (VBox) vista.lookup("#budget-export-state");
         var estado = ControlosView.mensagem("");
-        var previa = new TextArea();
-        previa.setEditable(false);
-        previa.setVisible(false);
-        previa.setManaged(false);
+        var previa = new VBox(10);
         painel.getChildren().setAll(titulo("Resumo da exportação"), estado, previa);
-        texto(vista, "page-subtitle", "Exportação do orçamento anual em CSV");
+        texto(vista, "page-subtitle", "Exportação do orçamento anual em CSV ou PDF");
         texto(vista, "budget-export-description", "As previsões anuais por rubrica são sempre incluídas. "
                 + "Podes acrescentar a repartição pelos doze meses.");
         ComboBox<String> formato = escolha(vista, "export-format");
-        formato.getItems().setAll("CSV");
+        formato.getItems().setAll("CSV", "PDF");
         formato.setValue("CSV");
         ComboBox<String> periodos = escolha(vista, "export-period");
         String ano = "Ano completo · " + periodo.getYear();
@@ -605,23 +602,49 @@ final class OrcamentosController {
             return;
         }
         CheckBox meses = (CheckBox) vista.lookup("#budget-export-monthly");
-        ControlosView.acao(botao(vista, "budget-export-preview"), () -> {
-            previa.setText(exportacao.exportarOrcamentos(List.of(plano), doAno, meses.isSelected()).strip());
-            previa.setManaged(true);
-            previa.setVisible(true);
+        Runnable limpar = () -> {
+            previa.getChildren().clear();
+            estado.setText("");
+        };
+        formato.setOnAction(e -> limpar.run());
+        meses.setOnAction(e -> limpar.run());
+        var visualizar = botao(vista, "budget-export-preview");
+        ControlosView.acao(visualizar, () -> {
+            limpar.run();
+            boolean mensal = meses.isSelected();
+            if ("PDF".equals(formato.getValue())) {
+                ControlosView.executarConta(vista, visualizar, estado,
+                        () -> new PreviaOrcamentoPdf(exportacao.gerarPdf(plano, doAno, mensal), 0),
+                        documento -> documento.mostrar(vista, previa, estado));
+            } else {
+                var csv = new TextArea(exportacao.exportarOrcamentos(List.of(plano), doAno, mensal).strip());
+                csv.setEditable(false);
+                previa.getChildren().add(csv);
+            }
         });
         Button guardar = botao(vista, "budget-export-save");
         ControlosView.acao(guardar, () -> {
+            boolean pdf = "PDF".equals(formato.getValue());
+            boolean mensal = meses.isSelected();
+            String extensao = pdf ? ".pdf" : ".csv";
             var seletor = new FileChooser();
             seletor.setTitle("Exportar orçamento anual");
-            seletor.setInitialFileName("orcamento-" + plano.getAno() + ".csv");
-            seletor.getExtensionFilters().add(new FileChooser.ExtensionFilter("Ficheiro CSV", "*.csv"));
+            seletor.setInitialFileName("orcamento-" + plano.getAno() + extensao);
+            seletor.getExtensionFilters().add(new FileChooser.ExtensionFilter(
+                    "Ficheiro " + formato.getValue(), "*" + extensao));
             var destino = seletor.showSaveDialog(vista.getScene().getWindow());
-            if (destino != null) {
-                String csv = exportacao.exportarOrcamentos(List.of(plano), doAno, meses.isSelected());
-                ControlosView.executar(vista, guardar, estado, () -> exportacao.guardar(csv, destino.toPath()),
-                        ficheiro -> estado.setText("Exportação guardada em " + ficheiro.getFileName() + "."));
+            if (destino == null) return;
+            if (!destino.getName().toLowerCase(Locale.ROOT).endsWith(extensao)) {
+                estado.setText("Escolhe um nome terminado em " + extensao);
+                return;
             }
+            ControlosView.executarConta(vista, guardar, estado, () -> {
+                if (pdf) {
+                    return exportacao.guardarPdf(exportacao.gerarPdf(plano, doAno, mensal), destino.toPath());
+                }
+                String csv = exportacao.exportarOrcamentos(List.of(plano), doAno, mensal);
+                return exportacao.guardar(csv, destino.toPath());
+            }, ficheiro -> estado.setText("Exportação guardada em " + ficheiro.getFileName() + "."));
         });
     }
 

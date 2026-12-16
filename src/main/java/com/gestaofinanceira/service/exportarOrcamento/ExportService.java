@@ -43,13 +43,37 @@ public class ExportService {
         csv.append(cabecalho(incluirMeses));
 
         for (OrcamentoAnual orcamento : ordenarPorAno(orcamentos)) {
-            for (LinhaOrcamento linha : linhas) {
-                if (linha != null && mesmo(linha.getOrcamentoAnual(), orcamento)) {
-                    csv.append(linhaCsv(orcamento, linha, incluirMeses));
-                }
+            for (LinhaOrcamento linha : linhasDoPlano(orcamento, linhas)) {
+                csv.append(linhaCsv(orcamento, linha, incluirMeses));
             }
         }
         return csv.toString();
+    }
+
+    private static List<LinhaOrcamento> linhasDoPlano(OrcamentoAnual plano, List<LinhaOrcamento> linhas) {
+        return linhas.stream().filter(l -> l != null && mesmo(l.getOrcamentoAnual(), plano)).toList();
+    }
+
+    /** O ecrã exporta um só ano. A pré-visualização usa os mesmos bytes do PDF. */
+    public byte[] gerarPdf(OrcamentoAnual plano, List<LinhaOrcamento> linhas, boolean incluirMeses) {
+        if (plano == null || !plano.isAtivo() || linhas == null) {
+            throw new IllegalArgumentException("Escolhe um orçamento ativo.");
+        }
+        var selecionadas = linhasDoPlano(plano, linhas);
+        if (selecionadas.isEmpty()) throw new IllegalArgumentException("Sem rubricas para exportar.");
+        try {
+            return OrcamentoPdf.gerar(plano, selecionadas, incluirMeses);
+        } catch (IOException erro) {
+            throw new IllegalStateException("Não foi possível gerar o PDF.", erro);
+        }
+    }
+
+    public Path guardarPdf(byte[] pdf, Path ficheiro) {
+        try {
+            return Files.write(ficheiro, pdf);
+        } catch (IOException erro) {
+            throw new IllegalStateException("Não foi possível gravar o PDF.", erro);
+        }
     }
 
     /**
@@ -69,6 +93,10 @@ public class ExportService {
     }
 
     // ------------------------------------------------------------------ auxiliares
+
+    static String mes(int indice) {
+        return MESES[indice];
+    }
 
     private static String cabecalho(boolean incluirMeses) {
         List<String> colunas = new ArrayList<>();
@@ -101,7 +129,7 @@ public class ExportService {
         return FormatoCsv.linha(celulas.toArray(new String[0]));
     }
 
-    private static String nomeEstado(OrcamentoAnual orcamento) {
+    static String nomeEstado(OrcamentoAnual orcamento) {
         if (orcamento.isFechado()) {
             return "Fechado";
         }
