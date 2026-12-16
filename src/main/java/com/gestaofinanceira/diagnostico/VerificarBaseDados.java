@@ -51,6 +51,12 @@ public final class VerificarBaseDados {
     }
 
     public static void main(String[] args) {
+        var local = IntegracoesConfig.verificar();
+        System.out.println("Configuração local (sem envio ou consulta externa)");
+        System.out.println("NIF configurado: " + (local.nifValido() ? "sim" : "não"));
+        System.out.println("SMTP configurado: " + (local.smtpValido() ? "sim" : "não"));
+        System.out.println("Destinatário de suporte configurado: " + (IntegracoesConfig.enderecoSuporte() != null ? "sim" : "não"));
+        System.out.println("HMAC configurado: " + (RecuperacaoPasswordService.temSegredoConfigurado() ? "sim" : "não"));
         DriverManager.setLoginTimeout(TEMPO_LIMITE_SEGUNDOS);
         try (var ligacao = DatabaseConnection.getConnection()) {
             ligacao.setReadOnly(true);
@@ -78,12 +84,9 @@ public final class VerificarBaseDados {
             long rubricas = consultarNumero(ligacao, "SELECT COUNT(*) FROM rubrica WHERE ativo = TRUE");
             System.out.println("Rubricas ativas: " + rubricas);
             System.out.println(verificarNotificacoes());
-            try {
-                IntegracoesConfig.carregarEmail();
-                System.out.println("Configuração SMTP local válida. O envio não foi testado.");
-            } catch (IllegalStateException | IllegalArgumentException erro) {
-                System.out.println("Configuração SMTP local incompleta ou inválida. O envio não foi testado.");
-            }
+            long administradores = consultarNumero(ligacao, "SELECT COUNT(*) FROM utilizador u "
+                    + "JOIN tipo_utilizador t ON u.tipo_utilizador_id = t.id WHERE t.designacao = 'Administrador'");
+            System.out.println(administradores == 0 ? "Primeiro administrador por criar." : "Administrador já registado.");
             if (rubricas == 0) {
                 System.out.println("A base precisa de rubricas ativas para testar movimentos e linhas de orçamento.");
             }

@@ -23,6 +23,12 @@ esac
 cd -- "${0:A:h}"
 export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
 
+# A configuração da equipa tem prioridade sobre a chave local deste Mac.
+chave_local="$HOME/Library/Application Support/PDA/recuperacao.key"
+if [[ -z "$RECUPERACAO_OTP_HMAC_SECRET" && -r "$chave_local" ]]; then
+    export RECUPERACAO_OTP_HMAC_SECRET="$(< "$chave_local")"
+fi
+
 case "$modo" in
     --criar-admin)
         exec mvn -B -ntp compile org.codehaus.mojo:exec-maven-plugin:3.5.0:exec \
