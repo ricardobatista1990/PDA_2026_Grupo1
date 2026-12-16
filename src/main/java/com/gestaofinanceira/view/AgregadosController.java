@@ -60,6 +60,7 @@ final class AgregadosController {
             });
             barra.getChildren().add(escolher);
             if (grupos.size() == 1 || anterior != null && anterior.getId().equals(proprio.getId())) {
+                conta.atualizarRecorrencias(grupo.getId());
                 atual = detalhe;
                 movimentos.selecionarAgregado(proprio);
                 escolher.setDisable(true);

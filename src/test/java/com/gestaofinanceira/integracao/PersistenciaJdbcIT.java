@@ -284,6 +284,35 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void alterarETerminarSeriePreservaOcorrenciasAnteriores() {
+        var auth = autenticacao();
+        var casa = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var inicio = LocalDate.of(2026, 1, 31);
+        var mensal = new PeriodicidadeDaoImpl().procurarPorDesignacao("Mensal").orElseThrow();
+        var recorrencias = new DespesaRecorrenteService(true);
+        var movimentos = new MovimentoService(auth);
+        var serie = movimentos.registarSerie(casa, inserirRubricaDespesa(), new BigDecimal("12.34"),
+                "Mensalidade", null, true, mensal.getId(), inicio, inicio.plusMonths(3), inicio, recorrencias);
+        assertEquals(4, serie.size());
+        assertEquals(LocalDate.of(2026, 2, 28), serie.get(1).getDataDocumento());
+        assertEquals(LocalDate.of(2026, 3, 31), serie.get(2).getDataDocumento());
+        var fechos = new FechoService(recorrencias, auth);
+        fechos.tornarVisiveisNoArranque(casa.getId(), inicio.plusMonths(1));
+        var dao = new MovimentoDaoImpl();
+        var fevereiro = dao.procurarPorId(serie.get(1).getId()).orElseThrow();
+        assertEquals(3, movimentos.alterarEsteESeguintes(fevereiro, new BigDecimal("23.45"), "Novo valor").size());
+        assertEquals(new BigDecimal("12.34"), dao.procurarPorId(serie.get(0).getId()).orElseThrow().getValor());
+        assertEquals(new BigDecimal("23.45"), dao.procurarPorId(serie.get(3).getId()).orElseThrow().getValor());
+        assertEquals(3, movimentos.terminarSerie(fevereiro, fevereiro.getDataDocumento(), recorrencias).size());
+        assertEquals(0, fechos.tornarVisiveisNoArranque(casa.getId(), inicio.plusMonths(4)));
+        var restantes = dao.listarPorAgregado(casa.getId());
+        assertEquals(1, restantes.size());
+        assertEquals(serie.get(0).getId(), restantes.get(0).getId());
+        assertFalse(restantes.get(0).getDespesaRecorrente().isAtiva());
+    }
+
+    @Test
     void alteracaoDoOrcamentoRespeitaOBloqueioEEncerramentoDoAgregado() throws Exception {
         var auth = autenticacao();
         var conta = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA);

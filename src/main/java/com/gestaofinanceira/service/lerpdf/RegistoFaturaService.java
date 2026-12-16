@@ -74,6 +74,26 @@ public class RegistoFaturaService {
         });
     }
 
+    /** A criação manual e a gravação que usa o fornecedor têm de resultar em conjunto. */
+    public <T> T registarComFornecedor(Long agregadoId, String nif, String denominacao, String cae,
+                                       java.util.function.Function<Fornecedor, T> registar) {
+        exigirPersistencia();
+        return DatabaseConnection.inTransaction(() -> {
+            var existente = consultas.consultarFornecedor(agregadoId, nif);
+            if (existente.isPresent()) {
+                var fornecedor = existente.get();
+                if (denominacao == null || cae == null
+                        || !fornecedor.getDenominacao().equalsIgnoreCase(denominacao.strip())
+                        || !fornecedor.getCae().equalsIgnoreCase(cae.strip())) {
+                    throw new IllegalArgumentException("Os dados diferem do fornecedor guardado. Consulta o NIF antes de continuar.");
+                }
+                return registar.apply(fornecedor);
+            }
+            var novo = new NifService(null).criarManual(nif, denominacao, cae, new java.util.ArrayList<>());
+            return registar.apply(guardarFornecedor(novo));
+        });
+    }
+
     private Fornecedor guardarFornecedor(Fornecedor fornecedor) {
         if (fornecedor == null) {
             return null;
@@ -181,6 +201,17 @@ public class RegistoFaturaService {
         DocumentoPdf documento = new DocumentoPdf(movimento, nomeFicheiro, caminho);
         documentos.add(documento);
         return documento;
+    }
+
+    /** A criação ou edição e a referência ao documento são confirmadas em conjunto. */
+    public Movimento guardarComDocumento(java.util.function.Supplier<Movimento> guardar,
+                                          String nomeFicheiro, String caminho) {
+        exigirPersistencia();
+        return DatabaseConnection.inTransaction(() -> {
+            var movimento = guardar.get();
+            anexarDocumento(movimento, nomeFicheiro, caminho);
+            return movimento;
+        });
     }
 
     /** Anexa um único PDF a um movimento gravado, respeitando as permissões e o fecho do movimento. */

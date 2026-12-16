@@ -148,7 +148,7 @@ final class ViewInputRules {
         }
     }
 
-    static void setDatePicker(BorderPane view, String id, LocalDate value) {
+    static void setDatePicker(javafx.scene.Node view, String id, LocalDate value) {
         if (view.lookup("#" + id) instanceof DatePicker picker) {
             picker.setConverter(new StringConverter<>() {
                 private final DateTimeFormatter format = new DateTimeFormatterBuilder()

@@ -31,6 +31,12 @@ final class ContaController {
         return java.util.Objects.requireNonNull(membroPersistido);
     }
 
+    void atualizarRecorrencias(Long agregadoId) {
+        var recorrencias = new com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService(true);
+        var fechos = new com.gestaofinanceira.controller.fecho.FechoService(recorrencias, autenticacao());
+        fechos.tornarVisiveisNoArranque(agregadoId, java.time.LocalDate.now());
+    }
+
     boolean temPessoal() {
         return membroPersistido != null;
     }
@@ -98,6 +104,7 @@ final class ContaController {
                         var sessao = autenticacao().iniciarSessaoPersistida(endereco, palavraPasse);
                         try {
                             membroPersistido = adulto() ? autenticacao.consultarParticipacaoPessoalPersistida() : null;
+                            if (temPessoal()) atualizarRecorrencias(membroPersistido.getAgregado().getId());
                             return sessao;
                         } catch (RuntimeException erro) {
                             autenticacao.terminarSessao();

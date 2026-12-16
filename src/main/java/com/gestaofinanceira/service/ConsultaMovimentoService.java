@@ -52,6 +52,13 @@ public class ConsultaMovimentoService {
                 autor, tipo, necessario, pesquisa);
     }
 
+    public Optional<Fornecedor> consultarFornecedor(Long agregadoId, String nif) {
+        procurarParticipacao(agregadoId);
+        String limpo = com.gestaofinanceira.service.validarnif.NifService.limpar(nif);
+        if (limpo == null) throw new IllegalArgumentException("Indica o NIF do fornecedor.");
+        return new FornecedorDaoImpl().procurarPorNif(limpo).filter(Fornecedor::isAtivo);
+    }
+
     /** Procura a última classificação de um fornecedor dentro do histórico autorizado. */
     public Optional<Movimento> consultarUltimoMovimentoDoFornecedor(Long agregadoId, String nif) {
         Membro membro = procurarParticipacao(agregadoId);

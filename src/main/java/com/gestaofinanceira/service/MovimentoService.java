@@ -186,17 +186,20 @@ public class MovimentoService {
             Membro membro = procurarMembroAutenticado(agregado);
             Movimento movimento = criarMovimento(membro.getAgregado(), membro, procurarRubricaGuardada(rubrica),
                     valor, dataDocumento, descricao, nomeComercial, necessario);
-            Fornecedor fornecedor = prepararFornecedor.get();
-            if (fornecedor != null) {
-                if (fornecedor.getId() == null) {
-                    throw new IllegalArgumentException("Seleciona um fornecedor guardado.");
-                }
-                movimento.setFornecedor(fornecedorDao.procurarPorId(fornecedor.getId())
-                        .filter(Fornecedor::isAtivo)
-                        .orElseThrow(() -> new IllegalArgumentException("O fornecedor não existe ou está inativo.")));
-            }
+            associarFornecedor(movimento, prepararFornecedor.get());
             return movimentoDao.inserir(movimento);
         });
+    }
+
+    private void associarFornecedor(Movimento movimento, Fornecedor fornecedor) {
+        if (fornecedor != null) {
+            if (fornecedor.getId() == null) {
+                throw new IllegalArgumentException("Seleciona um fornecedor guardado.");
+            }
+            movimento.setFornecedor(fornecedorDao.procurarPorId(fornecedor.getId())
+                    .filter(Fornecedor::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("O fornecedor não existe ou está inativo.")));
+        }
     }
 
     /** Regista o movimento e as parcelas escolhidas no mesmo pedido. */
@@ -238,6 +241,14 @@ public class MovimentoService {
                                         String nomeComercial, boolean necessario, Long periodicidadeId,
                                         LocalDate inicio, LocalDate fim, LocalDate hoje,
                                         DespesaRecorrenteService recorrencias) {
+        return registarSerie(agregado, rubrica, valor, descricao, nomeComercial, necessario, periodicidadeId,
+                inicio, fim, hoje, recorrencias, null);
+    }
+
+    public List<Movimento> registarSerie(Agregado agregado, Rubrica rubrica, BigDecimal valor, String descricao,
+                                        String nomeComercial, boolean necessario, Long periodicidadeId,
+                                        LocalDate inicio, LocalDate fim, LocalDate hoje,
+                                        DespesaRecorrenteService recorrencias, Fornecedor fornecedor) {
         exigirPersistencia();
         Objects.requireNonNull(recorrencias, "Indica como calcular as ocorrências da série.");
         return DatabaseConnection.inTransaction(() -> {
@@ -247,6 +258,7 @@ public class MovimentoService {
             Rubrica atualRubrica = procurarRubricaGuardada(rubrica);
             Movimento modelo = criarMovimento(atual, membro, atualRubrica, valor, inicio, descricao,
                     nomeComercial, necessario);
+            associarFornecedor(modelo, fornecedor);
             Periodicidade periodicidade = periodicidadeDao.procurarPorId(
                     Objects.requireNonNull(periodicidadeId, "Indica a periodicidade."))
                     .orElseThrow(() -> new IllegalArgumentException("A periodicidade não existe."));
