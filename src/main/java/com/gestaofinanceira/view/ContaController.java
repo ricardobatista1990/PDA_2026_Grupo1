@@ -31,6 +31,28 @@ final class ContaController {
         return java.util.Objects.requireNonNull(membroPersistido);
     }
 
+    boolean temPessoal() {
+        return membroPersistido != null;
+    }
+
+    boolean administrador() {
+        return temTipo(com.gestaofinanceira.model.utilizador.TipoUtilizador.DESIGNACAO_ADMINISTRADOR);
+    }
+
+    boolean adulto() {
+        return temTipo(com.gestaofinanceira.model.utilizador.TipoUtilizador.DESIGNACAO_ADULTO);
+    }
+
+    private boolean temTipo(String tipo) {
+        return sessao().map(s -> tipo.equalsIgnoreCase(
+                s.getUtilizador().getTipoUtilizador().getDesignacao())).orElse(false);
+    }
+
+    String inicio() {
+        if (administrador()) return "utilizadores-admin";
+        return persistencia && !temPessoal() ? "membros" : "dashboard";
+    }
+
     private String emailRegistado;
 
     AuthService autenticacao() {
@@ -56,7 +78,7 @@ final class ContaController {
         Button entrar = (Button) vista.lookup("#login-submit");
         Label estado = (Label) vista.lookup("#login-status");
         if (persistencia) {
-            estado.setText("Modo MySQL · entra com uma conta guardada na base de testes.");
+            estado.setText("Modo MySQL · entra com uma conta guardada na base configurada.");
         }
         if (emailRegistado != null) {
             email.setText(emailRegistado);
@@ -75,14 +97,14 @@ final class ContaController {
                         }
                         var sessao = autenticacao().iniciarSessaoPersistida(endereco, palavraPasse);
                         try {
-                            membroPersistido = autenticacao.consultarParticipacaoPessoalPersistida();
+                            membroPersistido = adulto() ? autenticacao.consultarParticipacaoPessoalPersistida() : null;
                             return sessao;
                         } catch (RuntimeException erro) {
                             autenticacao.terminarSessao();
                             throw erro;
                         }
                     },
-                    sessao -> navegar.accept("dashboard"));
+                    sessao -> navegar.accept(inicio()));
         });
         senha.setOnAction(e -> entrar.fire());
     }

@@ -75,6 +75,8 @@ public final class ViewPreview extends Application {
     private final AjudaController ajuda = new AjudaController();
     private final MovimentosController movimentos = new MovimentosController(conta);
     private final OrcamentosController orcamentos = new OrcamentosController(movimentos);
+    private final PropostasController propostas = new PropostasController(movimentos, orcamentos);
+    private final AgregadosController agregados = new AgregadosController(conta, movimentos, orcamentos);
     private FileChannel canalInstancia;
     private boolean verificarEcras;
     private boolean demonstracao;
@@ -174,11 +176,27 @@ public final class ViewPreview extends Application {
 
     private void showScreen(String screenName, Scene scene) throws IOException {
         boolean autenticado = conta.sessao().isPresent();
+        if (!demonstracao && !autenticado) {
+            aggregateContext = false;
+            movimentos.selecionarAgregado(null);
+            propostas.limpar();
+        }
         if (!demonstracao && screenName.equals("movimento-detalhe") && !movimentos.temSelecao()) {
             screenName = "movements";
         }
         if (!demonstracao && !autenticado && !List.of("entrar", "criar-conta", "recuperar-senha", "help").contains(screenName)) {
             screenName = "entrar";
+        }
+        if (!demonstracao && autenticado && conta.usaPersistencia()) {
+            if (conta.administrador() && !List.of("settings", "perfil", "help", "rubricas",
+                    "integracoes", "utilizadores-admin").contains(screenName)) {
+                screenName = "utilizadores-admin";
+            } else if (screenName.equals("dashboard") && !conta.temPessoal()) {
+                screenName = conta.inicio();
+            }
+            if (screenName.equals("dashboard") && aggregateContext) {
+                movimentos.selecionarAgregado(null);
+            }
         }
         String resource = SCREENS.get(screenName);
         if (resource == null) {
@@ -218,6 +236,13 @@ public final class ViewPreview extends Application {
         }
         if (!demonstracao) {
             ligarEcra(view, screenName, scene, autenticado);
+            if (autenticado) {
+                String nome = conta.sessao().orElseThrow().getUtilizador().getNome();
+                setLabelText(view, ".avatar", nome.substring(0, 1).toUpperCase(java.util.Locale.ROOT));
+                if (aggregateContext && movimentos.partilhado() != null) {
+                    setLabelText(view, "#context-subtitle", movimentos.partilhado().getAgregado().getNome());
+                }
+            }
         }
         responsiveLayout.update(activeView, activeScreen, scene.getWidth());
         responsiveLayout.updateHeight(activeView, scene.getHeight());
@@ -245,12 +270,28 @@ public final class ViewPreview extends Application {
 
     private void ligarEcra(BorderPane vista, String ecra, Scene cena, boolean autenticado) {
         java.util.function.Consumer<String> navegar = destino -> navigate(destino, cena);
-        if (aggregateContext && List.of("movements", "registar-movimento", "movimento-detalhe", "analysis",
+        if (aggregateContext && movimentos.partilhado() == null && List.of("movements", "registar-movimento", "movimento-detalhe", "analysis",
                 "budget", "orcamento-detalhe", "orcamento-exportar", "ocr-preview", "fecho", "goals").contains(ecra)) {
-            mostrarIndisponivel(vista, ecra);
+            if (conta.usaPersistencia()) {
+                agregados.pedirSelecao(vista, navegar);
+            } else {
+                mostrarIndisponivel(vista, ecra);
+            }
             return;
         }
         switch (ecra) {
+            case "propostas", "proposta-detalhe", "proposta-criar" -> {
+                if (conta.usaPersistencia()) propostas.ligar(vista, ecra, navegar);
+                else mostrarIndisponivel(vista, ecra);
+            }
+            case "group", "membros" -> {
+                if (conta.usaPersistencia()) agregados.ligar(vista, ecra, navegar);
+                else mostrarIndisponivel(vista, ecra);
+            }
+            case "utilizadores-admin" -> {
+                if (conta.usaPersistencia() && conta.administrador()) new AdministracaoController(conta).ligar(vista);
+                else mostrarIndisponivel(vista, ecra);
+            }
             case "entrar" -> {
                 if (autenticado) {
                     var voltar = (Button) vista.lookup("#login-submit");
@@ -273,7 +314,7 @@ public final class ViewPreview extends Application {
                 if (!autenticado) {
                     vista.setLeft(null);
                 }
-                ajuda.ligar(vista, autenticado);
+                ajuda.ligar(vista, conta);
             }
             case "movements" -> movimentos.ligarHistorico(vista, navegar);
             case "registar-movimento" -> movimentos.ligarFormulario(vista, navegar);
@@ -296,9 +337,10 @@ public final class ViewPreview extends Application {
                 setLabelText(vista, "#page-subtitle", "Conta e opções de gestão");
                 ligarPreferencias(vista);
                 ControlosView.acao((Button) vista.lookup("#logout"), () -> {
+                    propostas.limpar();
                     conta.autenticacao().terminarSessao();
                     aggregateContext = false;
-                    movimentos.limparSelecao();
+                    movimentos.selecionarAgregado(null);
                     navegar.accept("entrar");
                 });
             }
@@ -335,14 +377,19 @@ public final class ViewPreview extends Application {
     }
 
     private void ligarPreferencias(BorderPane vista) {
-        if (!conta.usaPersistencia()) {
+        if (!conta.usaPersistencia() || (aggregateContext ? movimentos.partilhado() == null : !conta.temPessoal())) {
+            setLabelText(vista, ".settings-status", "Seleciona uma participação ativa para guardar preferências.");
             for (String id : List.of("settings-worker-type", "settings-income", "budget-alert-mode",
                     "budget-warning-percent", "budget-warning-euros", "settings-currency", "settings-save")) {
-                vista.lookup("#" + id).setDisable(true);
+                Node campo = vista.lookup("#" + id);
+                campo.setDisable(true);
+                if (campo instanceof TextField texto) texto.clear();
+                if (campo instanceof ComboBox<?> escolha) escolha.setValue(null);
             }
             return;
         }
-        var membro = conta.membroPersistido();
+        var membro = movimentos.membro();
+        setLabelText(vista, "#page-subtitle", "Preferências · " + membro.getAgregado().getNome());
         var tipos = new com.gestaofinanceira.dao.membro.TipoTrabalhadorDaoImpl().listarTodos();
         @SuppressWarnings("unchecked")
         ComboBox<String> trabalhador = (ComboBox<String>) vista.lookup("#settings-worker-type");
@@ -376,9 +423,10 @@ public final class ViewPreview extends Application {
                 int excesso = Integer.parseInt(((TextField) vista.lookup("#budget-warning-euros")).getText().trim());
                 var tipoEscolhido = tipos.stream().filter(tipo -> tipo.getDesignacao().equals(trabalhador.getValue()))
                         .findFirst().orElse(null);
-                ControlosView.executar(vista, guardar, status, () -> {
+                boolean ativo = "Ativo".equals(modo.getValue());
+                ControlosView.executarConta(vista, guardar, status, () -> {
                     configuracao.definirLimiares(aviso, excesso);
-                    configuracao.setAtivo("Ativo".equals(modo.getValue()));
+                    configuracao.setAtivo(ativo);
                     var tipoAnterior = membro.getTipoTrabalhador();
                     var rendimentoAnterior = membro.getRendimentoMensal();
                     membro.setTipoTrabalhador(tipoEscolhido);
@@ -832,8 +880,24 @@ public final class ViewPreview extends Application {
     }
 
     private void navigate(String destination, Scene scene) {
+        var vistaAnterior = activeView;
+        var ecraAnterior = activeScreen;
+        var membroAnterior = movimentos.partilhado();
+        boolean contextoAnterior = aggregateContext;
         try {
             showScreen(destination, scene);
+        } catch (com.gestaofinanceira.dao.DaoException | SecurityException erro) {
+            // Evita deixar os controlos do ecrã anterior ligados a outro agregado.
+            activeView = vistaAnterior;
+            activeScreen = ecraAnterior;
+            aggregateContext = contextoAnterior;
+            if (movimentos.partilhado() != membroAnterior) movimentos.selecionarAgregado(membroAnterior);
+            var alerta = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.ERROR);
+            alerta.initOwner(scene.getWindow());
+            alerta.setHeaderText("Não foi possível abrir o ecrã.");
+            alerta.setContentText(erro instanceof SecurityException ? erro.getMessage()
+                    : "Verifica a ligação ao MySQL e tenta novamente.");
+            alerta.showAndWait();
         } catch (IOException exception) {
             throw new IllegalStateException("Não foi possível abrir o ecrã " + destination, exception);
         }

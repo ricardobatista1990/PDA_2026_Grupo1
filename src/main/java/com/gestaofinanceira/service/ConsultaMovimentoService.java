@@ -79,6 +79,18 @@ public class ConsultaMovimentoService {
         return List.copyOf(justificacaoDao.listarPorMovimento(movimentoId));
     }
 
+    public record InformacaoMovimento(boolean dividida, String documento, List<Justificacao> justificacoes) {}
+
+    /** A mesma autorização do histórico precede a leitura dos dados associados. */
+    public InformacaoMovimento consultarInformacao(Long agregadoId, Long movimentoId) {
+        var justificacoes = consultarJustificacoes(agregadoId, movimentoId);
+        boolean dividida = new com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl()
+                .existePorMovimento(movimentoId);
+        var documento = new com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl()
+                .procurarPorMovimento(movimentoId).map(pdf -> pdf.getNomeFicheiro()).orElse("Sem anexo");
+        return new InformacaoMovimento(dividida, documento, justificacoes);
+    }
+
     private Membro procurarParticipacao(Long agregadoId) {
         if (autenticacao == null) {
             throw new IllegalStateException("Usa o serviço de consultas ligado ao MySQL.");

@@ -75,6 +75,31 @@ final class ControlosView {
         EXECUTOR.execute(tarefa);
     }
 
+    static Button botao(String texto, Runnable acao) {
+        var botao = new Button(texto);
+        botao.getStyleClass().add("outline-button");
+        acao(botao, acao);
+        return botao;
+    }
+
+    static Button confirmar(BorderPane vista, Label estado, String texto, String pergunta,
+                            Runnable operacao, Runnable sucesso) {
+        var botao = new Button(texto);
+        botao.getStyleClass().add("outline-button");
+        acao(botao, () -> {
+            var aviso = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION);
+            aviso.initOwner(vista.getScene().getWindow());
+            aviso.setHeaderText(pergunta);
+            if (aviso.showAndWait().orElse(null) == javafx.scene.control.ButtonType.OK) {
+                executarConta(vista, botao, estado, () -> {
+                    operacao.run();
+                    return true;
+                }, resultado -> sucesso.run());
+            }
+        });
+        return botao;
+    }
+
     static Label mensagem(String texto) {
         var label = new Label(texto);
         label.setWrapText(true);

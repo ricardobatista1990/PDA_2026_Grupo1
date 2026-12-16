@@ -7,11 +7,13 @@ import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaS
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
+import com.gestaofinanceira.controller.orcamento.PropostaOrcamentoService;
 import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDaoImpl;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
 import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
 import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
 import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
@@ -132,6 +134,39 @@ class PersistenciaJdbcIT {
         assertTrue(guardada.isBloqueado());
         assertEquals(auth.getMaxTentativasFalhadas(), guardada.getTentativasFalhadas());
         assertThrows(IllegalStateException.class, () -> autenticacao().iniciarSessaoPersistida(EMAIL, SENHA));
+    }
+
+    @Test
+    void soOConvidadoPodeConsultarEAceitarUmaPropostaPendenteConfirmada() {
+        var gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
+        gestor.iniciarSessaoPersistida("gestor@example.net", SENHA);
+        var casa = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado();
+        var convidado = autenticacao();
+        convidado.registarContaPersistida("Convidado", EMAIL, SENHA);
+        var pessoa = convidado.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador();
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var estado = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Pendente").orElseThrow();
+        var membro = new MembroDaoImpl().inserir(new Membro(pessoa, casa, papel, estado));
+        var planos = new OrcamentoService(gestor);
+        var plano = planos.criarOrcamento(casa.getId(), 2026);
+        planos.adicionarLinha(plano.getId(), inserirRubricaDespesa().getId(), new BigDecimal("360.00"));
+        var propostas = new PropostaOrcamentoService(convidado);
+        assertTrue(propostas.listarPropostasPendentes().isEmpty());
+        planos.confirmarOrcamento(plano.getId());
+        var lista = propostas.listarPropostasPendentes();
+        assertEquals(1, lista.size());
+        var proposta = lista.get(0);
+        assertEquals(membro.getId(), proposta.membroId());
+        assertEquals(plano.getId(), proposta.orcamentoId());
+        var outro = new PropostaOrcamentoService(gestor);
+        assertTrue(outro.listarPropostasPendentes().isEmpty());
+        assertThrows(SecurityException.class, () -> outro.responderProposta(proposta, true));
+        assertEquals(1, propostas.consultarPropostaPendente(membro.getId(), plano.getId()).size());
+        propostas.responderProposta(proposta, true);
+        assertTrue(propostas.listarPropostasPendentes().isEmpty());
+        assertTrue(new MembroDaoImpl().procurarPorId(membro.getId()).orElseThrow().isAtivo());
+        assertThrows(IllegalStateException.class, () -> propostas.responderProposta(proposta, false));
     }
 
     @Test
@@ -279,6 +314,22 @@ class PersistenciaJdbcIT {
         var guardada = new LinhaOrcamentoDaoImpl().procurarPorId(linha.getId()).orElseThrow();
         assertEquals(new BigDecimal("120.00"), guardada.getValorPrevisto());
         assertFalse(guardada.getOrcamentoAnual().isConfirmado());
+    }
+
+    @Test
+    void reaberturaImediataNaoFicaAntesDoFechoGuardadoEmSegundos() {
+        var auth = autenticacao();
+        var id = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado().getId();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var fechos = new FechoService(new DespesaRecorrenteService(true), auth);
+        var instante = LocalDateTime.of(2026, 3, 31, 23, 59, 59, 876000000);
+        var mes = YearMonth.from(instante);
+        fechos.fecharMes(id, mes, instante);
+        fechos.reabrirMes(id, mes, instante.plusNanos(10000000));
+        var registo = new FechoMensalDaoImpl().listarPorAgregado(id).get(0);
+        assertEquals(instante.withNano(0), registo.getDataFecho());
+        assertEquals(registo.getDataFecho(), registo.getDataReabertura());
+        assertFalse(registo.isBloqueado());
     }
 
     @Test

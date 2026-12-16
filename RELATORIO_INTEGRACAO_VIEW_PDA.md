@@ -8,6 +8,16 @@ A aplicação arranca no ecrã de entrada e usa MySQL por padrão para cadastro,
 
 A View foi transportada de `codigo-view` para uma branch de integração baseada no merge do PR #61. Foram preservados os 28 FXML, o CSS, as fontes, os ícones, a estrutura de navegação e os padrões de layout. Os dados fictícios da apresentação continuam acessíveis no modo explícito `--preview` e nas capturas do modo `--check`. No arranque normal, os ecrãs apresentam dados reais da execução ou indicam a dependência em falta. A base partilhada manteve-se apenas em leitura; as alterações estão na branch do PR #62. [Merge do PR #61](https://github.com/ricardobatista1990/PDA_2026_Grupo1/commit/e14b3273a083d2c871aa3cd0badb3bd6bf90edea)
 
+## Validação atual em MySQL 8.4.13
+
+Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. O último diagnóstico da escola falhou na resolução do endereço (08S01). Não houve escrita na instância partilhada.
+
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 16 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
+- No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
+- O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
+- O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
 ## Funcionalidades e validação
 
 | Ecrãs ou componentes | Ligações e comportamento | Validação |
@@ -28,13 +38,13 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 | Área | Dependência |
 | --- | --- |
-| Recuperação de acesso e conta administrativa | O serviço de recuperação grava códigos HMAC e tentativas no esquema do dump de 16/12. A recuperação de criança pelo gestor grava no JDBC. Faltam entrega real e ligação ao ecrã. As operações de gestão administrativa já têm percurso JDBC no serviço, por ligar à View. |
-| Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar e encerrar agregados, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
-| Propostas e respostas ao orçamento | O serviço grava as linhas propostas no orçamento em preparação e permite ao convidado consultar e responder ao orçamento confirmado. Falta a ligação aos ecrãs. No fecho anual, o serviço calcula os valores seguintes quando aplicável. |
-| Administração e edição de rubricas | A criação, a edição e a alteração de estado das rubricas usam JDBC com autorização de Administrador. As operações de gestão de contas também usam JDBC. Falta ligar estas ações aos ecrãs administrativos. |
-| Partilha, recorrências, fornecedor associado, anexo e justificações | O serviço JDBC guarda fornecedor, séries, divisões, justificações e referências a PDFs. A View ainda usa o fluxo de movimentos simples. A equipa precisa de fechar o regime de armazenamento e transporte dos ficheiros e o leitor de digitalizações. |
-| Preferências restantes, alertas e suporte | A moeda não tem campo no esquema; os limiares por membro são guardados, mas o histórico de alertas e pedidos de suporte não tem armazenamento aprovado. A configuração local de SMTP/NIF pode ser verificada; o envio requer canal, credenciais e templates aprovados. |
-| Validação de escrita no MySQL real | A VPN permitiu autenticação JDBC, `SELECT 1` e leitura de catálogo. As gravações, releituras e reversões foram verificadas apenas em H2 isolado; falta repetir os fluxos em MySQL de testes. Os Services exportam CSV; exportação PDF não está implementada. |
+| Recuperação e notificações | Faltam o canal de entrega e os modelos aprovados para recuperação, convites e avisos. Não foram enviados e-mails. |
+| Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. Envio e cancelamento pelo ecrã continuam pendentes. Validar também os percursos com criança e múltiplos agregados. |
+| Propostas | Consulta, aceitação e recusa ligadas. A geração pelo ano anterior e por percentagem em partes iguais usa o orçamento em preparação e requer mais testes pela interface. Falta a distribuição por percentagens individuais. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
+| Administração | Faltam criação, alteração de tipo e edição de outras contas na View. A ativação e edição de rubricas ficam por ligar. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. O UPDATE existente pode substituir categorias históricas mesmo numa alteração de estado. Confirmar a regra M06 com a equipa antes de expor a operação. |
+| Movimentos | Divisão igual validada, divisão por percentagem ligada e por valor pendente. Falta ligar recorrências, fornecedor, envio do PDF e escrita de justificações no formulário. O armazenamento de anexos, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
+| Outras opções | Sem suporte aprovado para moeda, histórico de alertas ou pedidos de suporte. A exportação disponível é CSV. A exportação PDF continua pendente. |
+| Ambientes | MySQL local validado. Repetir a verificação de leitura da escola com DNS e VPN disponíveis. Medir a latência dos ecrãs que ainda consultam o MySQL na thread do JavaFX. |
 
 ## Alterações e deduções
 
@@ -77,12 +87,23 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 ## Dúvidas e próximos passos
 
-1. Confirmar a instância MySQL de testes, o dump instalado e a conta de teste autorizada para os percursos com gravação. As credenciais podem continuar na configuração local.
-2. Repetir cadastro, login, perfil, movimentos, orçamento, preferências, metas e fecho em MySQL de testes após instalar o dump e garantir rubricas ativas. A instância partilhada não foi usada para gravações.
+1. Verificar a ligação à escola com `./TESTAR_PDA.command --verificar-bd` quando o endereço voltar a resolver.
+2. Continuar os percursos pendentes na base MySQL local, mantendo os dados de teste separados da instância partilhada.
 3. Retomar com a equipa as decisões que continuam pendentes: recuperação, agregados e convites partilhados, propostas, armazenamento/acesso a PDFs, limites de recorrência, templates e canais de envio.
 4. Submeter a branch à revisão cruzada da equipa pelo GitFlow acordado. Validar em particular a paridade visual nas máquinas dos restantes integrantes e o seletor nativo de ficheiros para exportação e leitura de PDF.
 
-## Verificação posterior com a VPN da escola
+## Inventário da última fase e correções
+
+- Criei `AgregadosController`, `PropostasController`, `DivisaoView` e `AdministracaoController`. Adaptei `ViewPreview`, `ControlosView`, `ContaController`, `MovimentosController`, `OrcamentosController` e `AjudaController`. Mantive os FXML e CSS. Os controlos de listas e formulários são preenchidos em Java com os registos disponíveis.
+- `PropostaOrcamentoService` lista as propostas pendentes da própria conta e reutiliza a resposta transacional. `ConsultaMovimentoService` obtém os dados do detalhe. `PersistenciaJdbcIT` cobre o isolamento das propostas, a segunda resposta e a precisão do fecho.
+- O login exigia uma participação pessoal também para administradores. O tipo da sessão passa a determinar a entrada. Quando só há um agregado partilhado ativo, a interface seleciona-o. Havendo vários, aguarda uma escolha explícita. As preferências dizem respeito à participação selecionada.
+- O MySQL arredondava um fecho com 876 ms para o segundo seguinte. Reproduzi a rejeição de uma reabertura 10 ms depois. `FechoMensalDaoImpl` passou a enviar segundos inteiros, em conformidade com DATETIME do dump. A repetição imediata, o teste JDBC e o percurso JavaFX passaram sem alterar o esquema.
+
+## Histórico das fases anteriores
+
+As notas seguintes registam o estado de cada fase. As validações e pendências atuais estão nas secções iniciais.
+
+### Verificação posterior com a VPN da escola
 
 A ligação à instância MySQL configurada em `codigo-view` foi confirmada com autenticação JDBC e `SELECT 1`. A instância contém os quatro campos recentes do dump e os catálogos de cadastro Adulto, Gestor e Ativa. Na primeira consulta a tabela de rubricas estava vazia e a consulta de perguntas frequentes públicas devolveu zero resultados. Uma verificação posterior encontrou 21 rubricas ativas. A verificação manteve a base partilhada em leitura.
 

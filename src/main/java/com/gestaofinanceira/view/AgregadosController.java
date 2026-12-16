@@ -1,0 +1,200 @@
+package com.gestaofinanceira.view;
+
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.service.AgregadoService;
+import com.gestaofinanceira.service.ConsultaMovimentoService;
+import com.gestaofinanceira.service.DespesaDivididaService;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.VBox;
+
+import java.text.NumberFormat;
+import java.time.YearMonth;
+import java.util.Locale;
+import java.util.function.Consumer;
+
+import static com.gestaofinanceira.view.ControlosView.*;
+
+final class AgregadosController {
+    private final ContaController conta;
+    private final MovimentosController movimentos;
+    private final OrcamentosController orcamentos;
+
+    AgregadosController(ContaController conta, MovimentosController movimentos, OrcamentosController orcamentos) {
+        this.conta = conta;
+        this.movimentos = movimentos;
+        this.orcamentos = orcamentos;
+    }
+
+    void pedirSelecao(BorderPane vista, Consumer<String> navegar) {
+        ((Label) vista.lookup("#page-subtitle")).setText("Seleciona primeiro o agregado partilhado.");
+        var corpo = (VBox) vista.lookup(".page-body");
+        if (corpo == null) corpo = (VBox) vista.getCenter();
+        corpo.getChildren().setAll(botao("Escolher agregado", () -> navegar.accept("membros")));
+    }
+
+    void ligar(BorderPane vista, String ecra, Consumer<String> navegar) {
+        var estado = (Label) vista.lookup("#page-subtitle");
+        var corpo = (VBox) vista.getCenter();
+        var barra = new FlowPane(10, 6);
+        corpo.getChildren().add(1, barra);
+        var anterior = movimentos.partilhado();
+        movimentos.selecionarAgregado(null);
+        var servico = AgregadoService.paraMySql(conta.autenticacao());
+        var pessoal = conta.temPessoal() ? conta.membroPersistido().getAgregado().getId() : null;
+        var grupos = servico.listarAgregadosPersistidos().stream()
+                .filter(a -> !a.getId().equals(pessoal)).toList();
+        var id = conta.sessao().orElseThrow().getUtilizador().getId();
+        AgregadoService.DetalheAgregado atual = null;
+        for (var grupo : grupos) {
+            var detalhe = servico.consultarAgregadoPersistido(grupo.getId());
+            var proprio = detalhe.getMembrosAtivos().stream()
+                    .filter(m -> m.getUtilizador().getId().equals(id)).findFirst().orElseThrow();
+            var escolher = botao(grupo.getNome(), () -> {
+                movimentos.selecionarAgregado(proprio);
+                navegar.accept(ecra);
+            });
+            barra.getChildren().add(escolher);
+            if (grupos.size() == 1 || anterior != null && anterior.getId().equals(proprio.getId())) {
+                atual = detalhe;
+                movimentos.selecionarAgregado(proprio);
+                escolher.setDisable(true);
+            }
+        }
+        if (conta.adulto()) {
+            var nome = new TextField();
+            nome.setId("group-name");
+            nome.setPromptText("Nome do novo agregado");
+            nome.getStyleClass().add("soft-field");
+            var criar = new Button("Criar agregado");
+            criar.setId("group-create");
+            criar.getStyleClass().add("action-button");
+            acao(criar, () -> {
+                var texto = nome.getText();
+                executarConta(vista, criar, estado, () -> servico.criarAgregadoPersistido(texto), resultado -> {
+                    movimentos.selecionarAgregado(resultado.getMembroGestor());
+                    navegar.accept("membros");
+                });
+            });
+            barra.getChildren().addAll(nome, criar);
+        }
+        estado.setText(atual == null ? (grupos.isEmpty() ? "Sem agregado partilhado ativo." : "Escolhe um agregado.")
+                : atual.getAgregado().getNome() + " · " + YearMonth.now());
+        if (ecra.equals("membros")) {
+            membros(vista, estado, atual, servico, navegar);
+        } else if (atual == null) {
+            corpo.getChildren().remove(vista.lookup("#group-grid"));
+            corpo.getChildren().remove(vista.lookup(".responsive-actions"));
+            barra.getChildren().add(botao("Membros e convites", () -> navegar.accept("membros")));
+        } else {
+            painel(vista, estado, atual.getAgregado().getId(), navegar);
+        }
+    }
+
+    private void membros(BorderPane vista, Label estado, AgregadoService.DetalheAgregado atual,
+                         AgregadoService servico, Consumer<String> navegar) {
+        var lista = (VBox) vista.lookup("#member-row-ryan").getParent();
+        var convites = (VBox) vista.lookup("#member-role").getParent().getParent().getParent();
+        var dados = (VBox) vista.lookup("#member-detail-title").getParent();
+        lista.getChildren().remove(1, lista.getChildren().size());
+        dados.getChildren().clear();
+        dados.getChildren().add(botao("Visão geral", () -> navegar.accept("group")));
+        dados.getChildren().add(botao("Propostas de orçamento", () -> navegar.accept("propostas")));
+        Runnable recarregar = () -> navegar.accept(conta.sessao().isPresent() ? "membros" : "entrar");
+        if (atual != null) {
+            var proprio = movimentos.partilhado();
+            boolean gestor = atual.getGestorAtivo().getId().equals(proprio.getId());
+            var grupo = atual.getAgregado();
+            for (Membro membro : atual.getMembrosAtivos()) {
+                var linha = new FlowPane(8, 6);
+                linha.getStyleClass().add("data-row");
+                String nome = membro.getUtilizador().getNome();
+                linha.getChildren().add(new Label(nome + " · " + membro.getPapelAgregado().getDesignacao()));
+                if (gestor && !membro.getId().equals(proprio.getId())) {
+                    linha.getChildren().add(confirmar(vista, estado, "Remover", "Remover " + nome + " de " + grupo.getNome() + "?",
+                            () -> servico.removerMembroPersistido(grupo.getId(), membro.getId()), recarregar));
+                }
+                lista.getChildren().add(linha);
+            }
+            if (gestor) {
+                dados.getChildren().add(confirmar(vista, estado, "Encerrar agregado", "Encerrar " + grupo.getNome() + "?",
+                        () -> servico.eliminarAgregadoPersistido(grupo.getId()), recarregar));
+            } else {
+                dados.getChildren().add(confirmar(vista, estado, "Sair do agregado", "Sair de " + grupo.getNome() + "?",
+                        () -> servico.sairDoAgregadoPersistido(grupo.getId()), recarregar));
+            }
+        } else {
+            lista.getChildren().add(mensagem("Seleciona ou cria um agregado para consultar os membros."));
+        }
+        convites.getChildren().remove(1, convites.getChildren().size());
+        var respostas = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(conta.autenticacao());
+        var pendentes = respostas.listarConvitesPendentesPersistidos();
+        if (pendentes.isEmpty()) convites.getChildren().add(mensagem("Sem convites recebidos por responder."));
+        for (var convite : pendentes) {
+            String grupo = "Agregado " + convite.getAgregadoId();
+            convites.getChildren().add(mensagem(grupo + " · " + convite.getDataEnvio().toLocalDate()));
+            var acoes = new FlowPane(8, 6);
+            acoes.getChildren().addAll(
+                    confirmar(vista, estado, "Aceitar", "Aceitar o convite para " + grupo + "?",
+                            () -> respostas.responderConvitePersistido(convite.getId(), true), recarregar),
+                    confirmar(vista, estado, "Recusar", "Recusar o convite para " + grupo + "?"
+                                    + (conta.adulto() ? "" : " A conta de criança será desativada."),
+                            () -> respostas.responderConvitePersistido(convite.getId(), false), recarregar));
+            convites.getChildren().add(acoes);
+        }
+        convites.getChildren().add(mensagem("O envio de convites ainda não está configurado."));
+    }
+
+    private void painel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar) {
+        var mes = YearMonth.now();
+        var linhas = orcamentos.linhasPessoais();
+        var totais = movimentos.indicadores(mes, linhas);
+        var moeda = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-PT"));
+        var grelha = (GridPane) vista.lookup("#group-grid");
+        var valores = new String[]{moeda.format(totais.saldo()), totais.taxaPoupanca() == null ? "—"
+                : totais.taxaPoupanca().toPlainString().replace('.', ',') + "%",
+                linhas.stream().anyMatch(l -> l.getOrcamentoAnual().getAno() == mes.getYear())
+                        ? moeda.format(totais.desvioGastos()) : "—"};
+        for (int i = 0; i < valores.length; i++) {
+            var bloco = grelha.getChildren().get(i);
+            ((Label) bloco.lookup(".metric-value")).setText(valores[i]);
+            if (i == 2) ((Label) bloco.lookup(".caption")).setText("Desvio do orçamento");
+        }
+        var resumo = (GridPane) vista.lookup("#group-summary");
+        ((Label) resumo.getChildren().get(0).lookup(".small")).setText(moeda.format(totais.ganhos()));
+        ((Label) resumo.getChildren().get(1).lookup(".small")).setText(moeda.format(totais.gastos()));
+        resumo.getChildren().remove(2, 4);
+        var plano = (VBox) vista.lookup("#group-budget");
+        plano.getChildren().remove(1, plano.getChildren().size());
+        for (var rubrica : totais.rubricas()) {
+            plano.getChildren().add(mensagem(rubrica.rubrica().getNome() + " · " + moeda.format(rubrica.real())
+                    + " / " + moeda.format(rubrica.orcamentado())));
+        }
+        if (totais.rubricas().isEmpty()) plano.getChildren().add(mensagem("Sem valores neste mês."));
+        plano.getChildren().add(botao("Abrir orçamento", () -> navegar.accept("budget")));
+        var despesas = (VBox) vista.lookup("#shared-expenses");
+        despesas.getChildren().remove(1, despesas.getChildren().size());
+        ((Button) vista.lookup("#go-registar-movimento")).setText("Registar movimento");
+        var auth = conta.autenticacao();
+        var servico = new DespesaDivididaService(auth);
+        var parcelas = servico.listarParcelasPendentes(grupo);
+        if (parcelas.isEmpty()) despesas.getChildren().add(mensagem("Sem parcelas por responder."));
+        for (var parcela : parcelas) {
+            var descricao = parcela.descricao() + " · " + moeda.format(parcela.valor());
+            despesas.getChildren().add(mensagem(descricao));
+            var acoes = new FlowPane(8, 6);
+            for (boolean aceitar : new boolean[]{true, false}) {
+                String acao = aceitar ? "Aceitar" : "Recusar";
+                acoes.getChildren().add(confirmar(vista, estado, acao, acao + " " + descricao + "?", () -> {
+                    var movimento = new ConsultaMovimentoService(auth).consultarMovimento(grupo, parcela.movimentoId());
+                    servico.responder(movimento, aceitar);
+                }, () -> navegar.accept("group")));
+            }
+            despesas.getChildren().add(acoes);
+        }
+    }
+}

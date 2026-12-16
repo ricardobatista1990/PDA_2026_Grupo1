@@ -121,6 +121,40 @@ public class PropostaOrcamentoService {
         });
     }
 
+    public record PropostaPendente(Long membroId, Long orcamentoId, String agregado, int ano) {}
+
+    public List<PropostaPendente> listarPropostasPendentes() {
+        var sessao = exigirSessao();
+        var resultado = new ArrayList<PropostaPendente>();
+        for (var membro : membroDao.listarPorUtilizador(sessao.getUtilizador().getId())) {
+            if (!membro.getUtilizador().podeManterSessao() || !pendente(membro)) continue;
+            for (var plano : orcamentoDao.listarPorAgregado(membro.getAgregado().getId())) {
+                if (abertoParaResposta(plano)) {
+                    resultado.add(new PropostaPendente(membro.getId(), plano.getId(),
+                            plano.getAgregado().getNome(), plano.getAno()));
+                }
+            }
+        }
+        return List.copyOf(resultado);
+    }
+
+    public void responderProposta(PropostaPendente proposta, boolean aceitar) {
+        var membro = exigirMembroDaSessao(proposta.membroId(), exigirSessao());
+        var plano = procurarOrcamento(proposta.orcamentoId());
+        responder(membro, plano, null, aceitar ? EstadoParticipacao.DESIGNACAO_ATIVA
+                : EstadoProposta.REJEITADA.getEstadoParticipacao());
+    }
+
+    private boolean pendente(Membro membro) {
+        var estado = membro.getEstadoParticipacao();
+        return estado != null && membro.getDataSaida() == null
+                && EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estado.getDesignacao());
+    }
+
+    private boolean abertoParaResposta(OrcamentoAnual plano) {
+        return plano.getAgregado().isAtivo() && plano.isAtivo() && plano.isConfirmado() && !plano.isFechado();
+    }
+
     /** Permite ao próprio convidado ler as linhas antes de aceitar ou recusar a proposta confirmada. */
     public List<LinhaOrcamento> consultarPropostaPendente(Long membroId, Long orcamentoId) {
         var sessao = exigirSessao();
@@ -356,12 +390,10 @@ public class PropostaOrcamentoService {
         if (!mesmo(membro.getAgregado(), orcamento.getAgregado())) {
             throw new IllegalArgumentException("O orçamento não é do agregado deste membro.");
         }
-        if (!orcamento.getAgregado().isAtivo() || !orcamento.isAtivo() || !orcamento.isConfirmado() || orcamento.isFechado()) {
+        if (!abertoParaResposta(orcamento)) {
             throw new IllegalStateException("Só se responde a um orçamento confirmado, ativo e ainda aberto.");
         }
-        EstadoParticipacao estado = membro.getEstadoParticipacao();
-        if (estado == null || membro.getDataSaida() != null
-                || !EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estado.getDesignacao())) {
+        if (!pendente(membro)) {
             throw new IllegalStateException("Só um membro pendente pode responder à proposta.");
         }
     }

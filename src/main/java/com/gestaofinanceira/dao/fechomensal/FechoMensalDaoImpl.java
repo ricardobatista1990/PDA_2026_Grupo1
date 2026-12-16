@@ -18,6 +18,7 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
             "FROM fecho_mensal f " +
             "INNER JOIN agregado a ON f.agregado_id = a.id ";
 
+    // DATETIME guarda segundos inteiros. Evita arredondar o fecho para o segundo seguinte.
     @Override
     public FechoMensal inserir(FechoMensal f) {
         String sql = "INSERT INTO fecho_mensal (agregado_id, ano, mes, data_fecho, data_reabertura) VALUES (?, ?, ?, ?, ?)";
@@ -26,8 +27,8 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
             ps.setLong(1, f.getAgregado().getId());
             ps.setInt(2, f.getAno());
             ps.setInt(3, f.getMes());
-            ps.setTimestamp(4, Timestamp.valueOf(f.getDataFecho()));
-            if (f.getDataReabertura() == null) ps.setNull(5, Types.TIMESTAMP); else ps.setTimestamp(5, Timestamp.valueOf(f.getDataReabertura()));
+            ps.setTimestamp(4, Timestamp.valueOf(f.getDataFecho().withNano(0)));
+            if (f.getDataReabertura() == null) ps.setNull(5, Types.TIMESTAMP); else ps.setTimestamp(5, Timestamp.valueOf(f.getDataReabertura().withNano(0)));
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
                 if (!rs.next()) {
@@ -46,8 +47,8 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
         String sql = "UPDATE fecho_mensal SET data_fecho = ?, data_reabertura = ? WHERE id = ?";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.valueOf(f.getDataFecho()));
-            if (f.getDataReabertura() == null) ps.setNull(2, Types.TIMESTAMP); else ps.setTimestamp(2, Timestamp.valueOf(f.getDataReabertura()));
+            ps.setTimestamp(1, Timestamp.valueOf(f.getDataFecho().withNano(0)));
+            if (f.getDataReabertura() == null) ps.setNull(2, Types.TIMESTAMP); else ps.setTimestamp(2, Timestamp.valueOf(f.getDataReabertura().withNano(0)));
             ps.setLong(3, f.getId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {

@@ -63,7 +63,7 @@ final class OrcamentosController {
         return new FechoService(new DespesaRecorrenteService(true), movimentos.autenticacao());
     }
 
-    private List<OrcamentoAnual> planosPessoais() {
+    List<OrcamentoAnual> planosPessoais() {
         if (movimentos.usaPersistencia()) {
             return orcamentosPersistidos().consultarOrcamentos(movimentos.membro().getAgregado().getId());
         }
