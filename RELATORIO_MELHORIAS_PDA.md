@@ -12,10 +12,32 @@ O Mac abriu o login, recusou uma segunda instância e voltou a abrir depois do f
 | JavaFX 21.0.13 | 25 ecrãs × 4 tamanhos, 100 capturas. 1366 × 768, 1360 × 765, 1000 × 700 e 650 × 400 | O modo --check usa dados de demonstração e testa estrutura, contexto e validações. Não exercita todos os botões |
 | MySQL 8.4.13 temporário | 32 tabelas, 32 listagens DAO sem erro. Nas pesquisas por ID, 18 executadas e 14 sem dados | Outras rondas também omitiram casos sem registos. Não contam como aprovações |
 | Mesmos 43 cenários JDBC em MySQL | Passaram após correção. Bases isoladas por caso com estrutura MySQL e dados iniciais dos testes | Execução adicional em cópia temporária. Adaptaram-se o comando de espera por bloqueio, erro 1205 e SQLState 23000. Não somar aos 43 casos H2 |
-| Escola | SELECT 1, campos de conta, registo, 21 rubricas, administrador existente, modelos de convite e recuperação válidos | Apenas leitura. NIF, SMTP, suporte e HMAC configurados neste Mac. Entrega de e-mails e resposta da API por confirmar |
-| Windows e dois clientes | Comando preparado no PR. O acesso desta sessão está limitado ao Mac | Sem execução no Study-PC. A criação de um fluxo Windows foi recusada pelo GitHub por falta de permissão workflow. Não está incluído no PR |
+| Escola | SELECT 1, campos de conta, registo, 21 rubricas, administrador existente, modelos de convite e recuperação válidos | Apenas leitura. NIF, SMTP, suporte e HMAC configurados neste Mac. Entrega externa de e-mails por confirmar. A consulta empresarial foi testada separadamente |
+| Study-PC · Windows 11 Pro, Temurin 25.0.5.1, Maven portátil 3.9.11 | No PR 5723777 passaram 131 testes unitários e 43 de integração H2. Os 25 ecrãs geraram 100 PNG válidos. Login, bloqueio da segunda instância e reabertura confirmados | Sem BD da escola. O diagnóstico com um destino local indisponível devolveu o erro esperado. O GitHub recusou criar o fluxo automático por falta de permissão workflow. Não foi incluído no PR |
+
+No Study-PC, a árvore de acessibilidade mostrou o login e o aviso de indisponibilidade da BD. A captura da janela ao vivo apareceu branca. Um segundo ensaio Windows em memória, sem --check, confirmou o PasswordField #login-password e 11 755 píxeis não brancos na Scene JavaFX de 1440 × 816. No Mac, a cena de login de 1360 × 765 também continha o campo e conteúdo visível. No teste Mac, uma saída forçada com Platform.exit gerou uma exceção do JavaFX numa execução. O fecho normal do Stage terminou sem erro. As amostras do modo --check foram legíveis, incluindo as vistas pequenas com deslocamento vertical.
 
 Os 16 resultados automáticos estão em [T00](https://trello.com/c/nvj3mHYI). Cada cartão identifica a parte manual em falta. Só cada colega assinala o próprio nome depois de verificar o cenário completo.
+
+## Verificação adicional das integrações
+
+A consulta Java a nif.pt para a empresa de ensaio devolveu a denominação esperada e quatro CAE. Não houve gravação na escola. Ainda falta repetir a consulta através do formulário e comprovar a reutilização do fornecedor já gravado.
+
+No Mac, uma caixa SMTP descartável aceitou **20 mensagens** com STARTTLS e autenticação. O cliente usou EnvioSmtp, os modelos do instalador e o MySQL local. Não foram enviadas mensagens externas. O ensaio verifica os serviços e o conteúdo recebido localmente. Não comprova entregabilidade externa, pastas de spam ou todos os eventos dos botões.
+
+| Percurso | Mensagens | Resultado |
+|---|---:|---|
+| Ajuda | 2 | Confirmados os contactos de visitante e da conta autenticada |
+| Recuperação | 1 | Uma segunda JVM usou a mensagem recebida com chave de ensaio comum. Senha nova aceite, anterior e código reutilizado recusados |
+| Convites | 2 | Convite e reenvio entregues ao mesmo endereço de ensaio |
+| Orçamento | 9 | Três eventos chamados diretamente, cada um com três destinatários ativos |
+| Divisão | 6 | Duas parcelas individuais, duas respostas ao autor e uma divisão 40/60 com dois destinatários. A soma manteve os 100,01 € |
+
+## Ficheiros e atualização entre clientes
+
+Num MySQL descartável, criei dois movimentos em meses diferentes. O filtro de janeiro, por rubrica e texto, produziu uma única linha CSV com «Água janeiro» e 23,45 €. A referência do anexo voltou a apontar para o mesmo PDF em disco. Os dois PDF de orçamento abriram com uma página, o ano e a rubrica acentuada. Verifiquei o estado confirmado após recarregar o plano. Os 12 meses no CSV de execução somaram 360,00 € de orçamento e 24,45 € de gastos. O desvio de 335,55 € coincidiu com o total anual. Este ensaio usou os serviços, sem manipular o seletor nativo.
+
+Em T15, duas JVMs abertas ao mesmo tempo usaram contas diferentes na mesma base local. Após o gestor gravar, a sessão do membro releu apenas o movimento partilhado. O pessoal permaneceu separado. A consulta do histórico devolveu um movimento em 12,79, 10,83 e 9,18 ms. Mediana de **10,83 ms**, sem tempo de desenho da janela. Falta a medição Mac–Windows na VPN com a mesma base de testes autorizada.
 
 ## Problemas reproduzidos e corrigidos
 
@@ -31,7 +53,7 @@ Os 16 resultados automáticos estão em [T00](https://trello.com/c/nvj3mHYI). Ca
 - **Propostas** — a confirmação e a recusa estão no percurso de PropostasController.java, linha 107. Validar o aviso ao gestor e a sugestão de valores em UC10. Não eliminar o plano do agregado.
 - **Cópias de segurança** — [F02](https://trello.com/c/TRZnThrz). RF-ADM-04 descreve ações do administrador e RNF-FIA-05 pede cópias diárias no servidor, externas à aplicação. São duas verificações diferentes. A equipa deve confirmar o âmbito e ensaiar o restauro numa base descartável.
 - **Permissões e configuração** — comparar RN-05 com os limiares por participação e RF-ADM-02 com as integrações locais. Manter a decisão atual até à confirmação da equipa. Verificar T06 com criança, adulto e gestor e T16 com um administrador de ensaio.
-- **Compatibilidade** — RNF-COM-01 refere Windows e Linux. Mac é a plataforma adicional pedida nesta ronda. Falta evidência em Windows e Linux. O teste de concorrência SQL não mede a atualização do painel entre clientes na VPN.
+- **Compatibilidade** — RNF-COM-01 refere Windows e Linux. Mac é a plataforma adicional pedida nesta ronda. Falta evidência em Linux. O teste de concorrência SQL não mede a atualização do painel entre clientes na VPN.
 
 ## Recomendações para decisão da equipa
 
@@ -40,7 +62,7 @@ Os 16 resultados automáticos estão em [T00](https://trello.com/c/nvj3mHYI). Ca
 - [D03](https://trello.com/c/7ksNSZrL) — Uma referência local não abre o PDF noutro PC. Recomendo mostrar «ficheiro indisponível neste computador» e só implementar armazenamento partilhado se a equipa exigir acesso remoto, com permissões por agregado.
 - [D04](https://trello.com/c/ai4DqaEQ) — RF-DOC-03 exige PDF digitalizado. MovimentosController passa ao OCR uma função que devolve texto vazio. Recomendo um leitor de imagem local e revisão manual do NIF, data e total antes de gravar. Testar com um PDF sem camada de texto.
 - [D05](https://trello.com/c/miU1AW80) — UC23 prevê percentagem ou valor. Recomendo entrada por montante em cêntimos com soma exata ao total. Manter divisão igual e percentagens. Impedir gravação enquanto houver diferença.
-- [D06](https://trello.com/c/hWl4Qk3Y) — Recomendo bloquear alterações do total ou dos participantes depois de uma resposta até a equipa definir o tratamento das parcelas. Preservar respostas, histórico e meses fechados. Não recalcular em silêncio.
+- [D06](https://trello.com/c/hWl4Qk3Y) — MovimentoService.java, linhas 472–475, já impede alterar o total logo após a divisão. Recomendo manter essa regra mesmo antes da primeira resposta. Não recalcular parcelas sem definir o efeito nas respostas e nos meses fechados.
 - [D07](https://trello.com/c/4ZSSlPKN) — UC21 e UC23 descrevem ações separadas. Recomendo manter os fluxos separados nesta entrega. Se forem combinados, decidir antes quem participa quando há entradas e saídas do agregado.
 - [D08](https://trello.com/c/Nane0XyS) — UC31 e UC32 preveem alertas atuais calculados no momento, filtros e detalhe com o movimento de origem. Recomendo verificar esses percursos sem criar histórico permanente nem tabela adicional.
 - [D09](https://trello.com/c/dzWKbM3m) — O âmbito do v15 fixa português e euro. Recomendo manter pt-PT e EUR e retirar da entrega a conversão de moeda e a tradução, salvo alteração formal da equipa.
@@ -49,7 +71,7 @@ Os 16 resultados automáticos estão em [T00](https://trello.com/c/nvj3mHYI). Ca
 
 ## Instalação para os seis
 
-1. Usar a mesma revisão do PR. Confirmar Java 17 com `java -version` e `mvn -v`. O Maven resolve JavaFX. No Mac, verificar também `/usr/libexec/java_home -v 17`. No Windows, ter java e mvn.cmd no PATH.
+1. Usar a mesma revisão do PR. Usar JDK 17 como referência de compilação. O ensaio Windows também passou com JDK 25. Confirmar as versões com `java -version` e `mvn -v`. O Maven resolve JavaFX. No Mac, verificar também `/usr/libexec/java_home -v 17`. No Windows, ter java e mvn.cmd no PATH.
 2. Escolher a base antes de arrancar. Para uma instalação nova e descartável usar MySQL 8 e o script database/gestao_financeira_sql.sql, que seleciona gestao_financeira. Na escola ligar a VPN e usar a configuração fornecida. Nunca executar o instalador sobre a base partilhada.
 3. Copiar src/main/resources/db.properties.example para db.properties na mesma pasta e integracoes.properties.example para integracoes.properties na raiz, apenas se os destinos ainda não existirem. Preencher localmente a ligação, NIF, SMTP e suporte. Para alternar a base usar DB_URL, DB_USER e DB_PASSWORD no processo. Evitar misturar servidores durante um teste.
 4. O responsável distribui por canal privado a mesma RECUPERACAO_OTP_HMAC_SECRET a quem usa a mesma base. Usar a chave existente em Base64 com pelo menos 32 bytes descodificados. O lançador Mac só usa a chave pessoal se faltar a variável. Não gerar uma chave diferente por computador. Não publicar os valores. Pedir um código num cliente e usá-lo no outro com uma conta autorizada. Confirmar que a reutilização falha.
@@ -100,7 +122,7 @@ Os nomes de ecrã identificam onde testar. Um teste de serviço cobre apenas a o
 | UC05 | Recuperar palavra-passe | RF-AUT-03 | recuperar-senha | [T03](https://trello.com/c/Ag7kY4qy), [T04](https://trello.com/c/lGTGqhW2) | Limite, consumo e nova senha por JDBC. Falta entrega real |
 | UC06 | Eliminar conta | RF-AUT-06 | perfil | [T02](https://trello.com/c/srHXzrVS) | Desativação, histórico e único gestor por JDBC |
 | UC07 | Definir orçamento anual | RF-ORC-01, 02, 04, 06, 07, 08, RF-RUB-03, RF-AGR-04 | budget | [T09](https://trello.com/c/BouREHj0) | Verificar diferença entre montante anual e edição mensal |
-| UC08 | Notificar membros do orçamento anual | RF-ORC-05, 09, RF-AGR-06 | budget | [T09](https://trello.com/c/BouREHj0) | Confirmar destinatários e receção real |
+| UC08 | Notificar membros do orçamento anual | RF-ORC-05, 09, RF-AGR-06 | budget | [T09](https://trello.com/c/BouREHj0) | Destinatários confirmados localmente. Falta receção real |
 | UC09 | Aceitar proposta de orçamento anual | RF-ORC-05 | propostas | [T10](https://trello.com/c/P8yoNjxR) | Aceitação persistida e segunda resposta recusada |
 | UC10 | Sugerir alterações à proposta de orçamento anual | RF-ORC-11 | proposta-detalhe | [T10](https://trello.com/c/P8yoNjxR) | Lacuna D01. Enviar sugestão ao gestor |
 | UC11 | Eliminar proposta de orçamento anual | RF-ORC-10 | proposta-detalhe | [T10](https://trello.com/c/P8yoNjxR) | Recusa testada. Confirmar aviso ao gestor em D02 |
@@ -109,20 +131,20 @@ Os nomes de ecrã identificam onde testar. Um teste de serviço cobre apenas a o
 | UC14 | Visualizar detalhe do orçamento | RF-ORC-01 | budget / orcamento-detalhe | [T09](https://trello.com/c/BouREHj0) | Verificar lista e detalhe com dois agregados |
 | UC15 | Editar orçamento anual | RF-ORC-06, 07, 09 | orcamento-detalhe | [T09](https://trello.com/c/BouREHj0) | Edição bloqueada e desativação lógica testadas |
 | UC16 | Eliminar orçamento anual | RF-ORC-09 | orcamento-detalhe | [T09](https://trello.com/c/BouREHj0) | Edição bloqueada e desativação lógica testadas |
-| UC17 | Exportar orçamentos para Excel | RF-REL-03 | orcamento-exportar | [T13](https://trello.com/c/9JbfY9YX) | PDF e CSV. Falta validar a exigência de XLSX |
+| UC17 | Exportar orçamentos para Excel | RF-REL-03 | orcamento-exportar | [T13](https://trello.com/c/9JbfY9YX) | PDF e CSV reabertos. XLSX pendente em RF-REL-03 |
 | UC18 | Registar movimento (manual ou por OCR) | RF-MOV-01, 02, 03, 06, 07, RF-VAL-02, 03, 04, RF-DOC-01, 02, 03, 06, 07, 08, RF-CRI-03 | registar-movimento / ocr-preview | [T07](https://trello.com/c/ehv2zp4l) | Movimento persistido. PDF digitalizado pendente em D04 |
-| UC19 | Validar fornecedor pelo NIF | RF-DOC-04, 05 | registar-movimento | [T07](https://trello.com/c/ehv2zp4l) | Validação local do NIF. Falta resposta real e cache |
+| UC19 | Validar fornecedor pelo NIF | RF-DOC-04, 05 | registar-movimento | [T07](https://trello.com/c/ehv2zp4l) | API real confirmada. Falta testar cache na interface |
 | UC20 | Gerar alerta | RF-VAL-01, 05, 06, RF-AGR-06 | dashboard | [T08](https://trello.com/c/9jaJDo9U) | Limiares JDBC. Testar fronteiras e destinatários |
 | UC21 | Registar despesa recorrente | RF-REC-01, 02 | registar-movimento | [T08](https://trello.com/c/9jaJDo9U) | Série, preservação das ocorrências anteriores e fim |
 | UC22 | Justificar movimento excecional | RF-DES-03 | fecho | [T12](https://trello.com/c/kBq2gdDO) | Justificação associada ao movimento em JDBC |
 | UC23 | Dividir despesa comum | RF-AGR-05, 08 | registar-movimento | [T11](https://trello.com/c/tnNyNl0A) | D05 a D07. Falta introdução por montante |
-| UC24 | Notificar membros da despesa imputada | RF-AGR-11 | registar-movimento | [T11](https://trello.com/c/tnNyNl0A) | Confirmar apenas destinatários com parcela |
+| UC24 | Notificar membros da despesa imputada | RF-AGR-11 | registar-movimento | [T11](https://trello.com/c/tnNyNl0A) | Destinatários com parcela confirmados em SMTP local |
 | UC25 | Aceitar ou rejeitar despesa imputada | RF-AGR-11 | movements | [T11](https://trello.com/c/tnNyNl0A) | Recusas concorrentes e conservação do total. Falta e-mail |
 | UC26 | Consultar histórico de movimentos | RF-MOV-05, RF-AGR-05, RF-CRI-05 | movements / movimento-detalhe | [T07](https://trello.com/c/ehv2zp4l) | Conferir filtros, detalhe e permissões após alteração |
 | UC27 | Visualizar movimento | RF-MOV-05, RF-DES-05 | movements / movimento-detalhe | [T07](https://trello.com/c/ehv2zp4l) | Conferir filtros, detalhe e permissões após alteração |
 | UC28 | Editar movimento | RF-MOV-04, RF-REC-04 | movements / movimento-detalhe | [T07](https://trello.com/c/ehv2zp4l) | Conferir filtros, detalhe e permissões após alteração |
 | UC29 | Eliminar movimento | RF-MOV-04, RF-REC-05 | movements / movimento-detalhe | [T07](https://trello.com/c/ehv2zp4l) | Conferir filtros, detalhe e permissões após alteração |
-| UC30 | Exportar movimentos para Excel | RF-REL-01 | movements | [T13](https://trello.com/c/9JbfY9YX) | CSV admitido em RF-REL-01. Cruzar linhas com filtros |
+| UC30 | Exportar movimentos para Excel | RF-REL-01 | movements | [T13](https://trello.com/c/9JbfY9YX) | CSV filtrado confirmado com uma linha em dois movimentos |
 | UC31 | Consultar alertas | RF-VAL-05, RF-AGR-06 | dashboard / analysis | [T08](https://trello.com/c/9jaJDo9U) | D08. Validar filtros e ligação ao movimento |
 | UC32 | Visualizar detalhe do alerta | RF-VAL-05 | dashboard / analysis | [T08](https://trello.com/c/9jaJDo9U) | D08. Validar filtros e ligação ao movimento |
 | UC33 | Consultar dashboard | RF-DSH-01 a 05, RF-DES-01, 02, RF-CRI-02, 04 | dashboard | [T06](https://trello.com/c/sOxwyUkF), [T15](https://trello.com/c/VjWQdfco) | Verificar dados por perfil e tempos em dois clientes |
@@ -133,7 +155,7 @@ Os nomes de ecrã identificam onde testar. Um teste de serviço cobre apenas a o
 | UC38 | Eliminar objetivos de poupança | RF-POU-07 | goals | [T08](https://trello.com/c/9jaJDo9U) | Metas por agregado testadas. Validar progresso e eliminação na interface |
 | UC39 | Consultar objetivos de poupança | RF-POU-02, 03 | goals | [T08](https://trello.com/c/9jaJDo9U) | Metas por agregado testadas. Validar progresso e eliminação na interface |
 | UC40 | Visualizar detalhe do objetivo | RF-POU-02, 05 | goals | [T08](https://trello.com/c/9jaJDo9U) | Metas por agregado testadas. Validar progresso e eliminação na interface |
-| UC41 | Exportar execução orçamental para Excel | RF-REL-02 | analysis | [T13](https://trello.com/c/9JbfY9YX) | Lacuna RF-REL-02. CSV atual não fornece três folhas |
+| UC41 | Exportar execução orçamental para Excel | RF-REL-02 | analysis | [T13](https://trello.com/c/9JbfY9YX) | CSV anual e mensal conciliados. Faltam as três folhas Excel |
 | UC42 | Criar agregado | RF-AGR-01 | group | [T05](https://trello.com/c/6JIA07YV) | Criação de agregado e reversão testadas |
 | UC43 | Convidar membro | RF-AGR-02, 03, RF-CRI-01 | membros / group | [T05](https://trello.com/c/6JIA07YV) | Falha, reenvio e reversão testados. Confirmar entrega |
 | UC44 | Responder ao convite | RF-AGR-02, 03, RF-CRI-01, RF-ORC-05 | membros / group | [T05](https://trello.com/c/6JIA07YV) | Falha, reenvio e reversão testados. Confirmar entrega |
@@ -162,4 +184,4 @@ Os nomes de ecrã identificam onde testar. Um teste de serviço cobre apenas a o
 | UC67 | Eliminar utilizador | RF-ADM-03 | utilizadores-admin | [T16](https://trello.com/c/A1JJ7TrA) | Gestão de contas testada em parte. Repetir operações pela interface |
 | UC68 | Consultar ajuda | RF-AJD-01 | help | [T14](https://trello.com/c/5fod1ME2) | Pesquisa de FAQ e resposta do chatbot em JDBC. Verificar manual |
 | UC69 | Consultar ajuda (chatbot) | RF-AJD-03 | help | [T14](https://trello.com/c/5fod1ME2) | Pesquisa de FAQ e resposta do chatbot em JDBC. Verificar manual |
-| UC70 | Contactar o suporte | RF-AJD-02 | help | [T14](https://trello.com/c/5fod1ME2) | Destinatário configurado. Faltam envios e receção |
+| UC70 | Contactar o suporte | RF-AJD-02 | help | [T14](https://trello.com/c/5fod1ME2) | Dois contactos recebidos em SMTP local. Falta entrega externa |
