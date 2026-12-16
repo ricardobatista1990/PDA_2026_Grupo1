@@ -12,11 +12,18 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 17 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 18 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
+### Análise e preferências
+
+- A consulta de alertas de execução usa o mês do documento, a rubrica e os movimentos ativos e visíveis da participação selecionada. A configuração efetiva é lida uma vez por abertura da análise. Os avisos, excessos e gastos sem orçamento permitem consultar os movimentos e abrir o detalhe com justificações. A View recalcula o estado atual, pois o esquema não conserva um histórico de alertas.
+- Na interface com MySQL local, confirmei oito movimentos num excesso com limites de 80% e 100%. Com outra conta, confirmei os limites de 75% e 95%, uma despesa sem orçamento e a exclusão de um movimento desativado. Abri o detalhe em ambos os percursos. O teste JDBC confirma a separação por mês e rubrica.
+- A máscara de aviso rejeitava valores acima de 100% e o excesso aceitava decimais. Os dois campos passam a aceitar inteiros de acordo com o Model e o SQL, que exigem aviso positivo inferior ao excesso. Verifiquei os valores de 120% e 150% em dois processos JavaFX sucessivos com MySQL.
+- A gravação das preferências passou para `AgregadoService.guardarPreferenciasPersistidas`. Relê a participação ativa da sessão na transação, grava o membro e a configuração e só depois atualiza a cópia da interface. Um teste JDBC verifica criação, atualização, rejeição de limites iguais e recusa de alteração por outra conta.
 
 ### Administração, convites e propostas em JavaFX com MySQL local
 
@@ -315,7 +322,7 @@ O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal,
 
 - `MovimentoService.registarMovimentoComAlerta` guarda a despesa e devolve o aviso calculado na mesma transação. A avaliação usa o histórico autorizado do mês e da rubrica, as linhas do orçamento anual e os limiares da participação guardados na base. O cálculo continua em `AlertaService`, segundo a regra existente do UC20.
 - O teste JDBC isolado confirmou o aviso no primeiro limiar, o excesso no segundo, a ausência de repetição depois de atingir o excesso, a exclusão de movimentos de outro mês e o caso de despesa sem orçamento.
-- A operação está disponível para ligação ao formulário. A consulta e o detalhe dos alertas atuais (UC31 e UC32), os avisos de receitas ou recorrências em falta e a distribuição de notificações continuam pendentes.
+- O registo simples apresenta o aviso. A análise mensal permite consultar os alertas atuais de execução e abrir o detalhe dos movimentos. Os avisos de receitas ou recorrências em falta e a distribuição de notificações continuam pendentes.
 
 
 ## Preferências e encerramento de participações

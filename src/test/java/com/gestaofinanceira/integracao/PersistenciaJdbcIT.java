@@ -2,6 +2,7 @@ package com.gestaofinanceira.integracao;
 
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService;
 import com.gestaofinanceira.controller.alertas.Alerta;
+import com.gestaofinanceira.controller.alertas.AlertaService;
 import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaService;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
@@ -405,6 +406,31 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void preferenciasGuardamOsDoisLimiaresApenasNaParticipacaoDaSessao() {
+        var auth = autenticacao();
+        var agregado = auth.registarContaPersistida("Titular", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var membro = auth.consultarParticipacaoPessoalPersistida();
+        var servico = AgregadoService.paraMySql(auth);
+        var valor = new BigDecimal("1200.00");
+        servico.guardarPreferenciasPersistidas(agregado.getId(), membro.getId(), null, valor, 120, 150, true);
+        var dao = new ConfiguracaoAlertasDaoImpl();
+        assertEquals(120, dao.procurarPorMembro(membro.getId()).orElseThrow().getLimiarAviso());
+        assertThrows(IllegalArgumentException.class, () -> servico.guardarPreferenciasPersistidas(
+                agregado.getId(), membro.getId(), null, null, 150, 150, true));
+        var outro = autenticacao();
+        outro.registarContaPersistida("Outro", "outro@example.net", SENHA);
+        outro.iniciarSessaoPersistida("outro@example.net", SENHA);
+        var externo = AgregadoService.paraMySql(outro);
+        assertThrows(SecurityException.class, () -> externo.guardarPreferenciasPersistidas(
+                agregado.getId(), membro.getId(), null, null, 50, 90, false));
+        assertEquals(valor, auth.consultarParticipacaoPessoalPersistida().getRendimentoMensal());
+        assertEquals(150, dao.procurarPorMembro(membro.getId()).orElseThrow().getLimiarExcesso());
+        servico.guardarPreferenciasPersistidas(agregado.getId(), membro.getId(), null, valor, 70, 95, false);
+        assertFalse(dao.procurarPorMembro(membro.getId()).orElseThrow().isAtivo());
+    }
+
+    @Test
     void alertasDoRegistoUsamOsLimiaresEOMesDosMovimentosGuardados() {
         var auth = autenticacao();
         var agregado = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
@@ -439,6 +465,16 @@ class PersistenciaJdbcIT {
         assertTrue(depoisDoExcesso.alerta().isEmpty());
         assertEquals(Alerta.Tipo.SEM_ORCAMENTO, foraDoOrcamento.alerta().orElseThrow().tipo());
         assertTrue(new MovimentoDaoImpl().procurarPorId(excesso.movimento().getId()).isPresent());
+
+        var alertas = new AlertaService();
+        var lista = new MovimentoDaoImpl().listarPorAgregado(agregado.getId());
+        var mes = YearMonth.from(data);
+        var detalhe = alertas.movimentosDaRubrica(agregado, rubrica, mes, lista);
+        assertEquals(4, detalhe.size());
+        assertEquals(new BigDecimal("10.00"), alertas.gastoDoMes(agregado, rubrica, mes, detalhe));
+        var outros = alertas.movimentosDaRubrica(agregado, semOrcamento, mes, lista);
+        assertEquals(1, outros.size());
+        assertEquals(foraDoOrcamento.movimento().getId(), outros.get(0).getId());
     }
 
     private Rubrica inserirRubricaDespesa() {

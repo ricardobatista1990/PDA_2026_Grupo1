@@ -327,7 +327,7 @@ public final class ViewPreview extends Application {
                 }
             }
             case "dashboard" -> movimentos.ligarPainel(vista, navegar, orcamentos.linhasPessoais());
-            case "analysis" -> movimentos.ligarAnalise(vista, orcamentos.linhasPessoais());
+            case "analysis" -> movimentos.ligarAnalise(vista, orcamentos.linhasPessoais(), navegar);
             case "goals" -> movimentos.ligarPoupanca(vista, orcamentos.linhasPessoais());
             case "budget" -> orcamentos.ligarResumo(vista);
             case "orcamento-detalhe" -> orcamentos.ligarDetalhe(vista, navegar);
@@ -425,31 +425,15 @@ public final class ViewPreview extends Application {
                         .findFirst().orElse(null);
                 boolean ativo = "Ativo".equals(modo.getValue());
                 ControlosView.executarConta(vista, guardar, status, () -> {
-                    configuracao.definirLimiares(aviso, excesso);
-                    configuracao.setAtivo(ativo);
-                    var tipoAnterior = membro.getTipoTrabalhador();
-                    var rendimentoAnterior = membro.getRendimentoMensal();
+                    var servico = com.gestaofinanceira.service.AgregadoService.paraMySql(conta.autenticacao());
+                    servico.guardarPreferenciasPersistidas(membro.getAgregado().getId(), membro.getId(),
+                            tipoEscolhido, valor, aviso, excesso, ativo);
+                    return "Preferências guardadas no MySQL.";
+                }, mensagem -> {
                     membro.setTipoTrabalhador(tipoEscolhido);
                     membro.setRendimentoMensal(valor);
-                    try {
-                        com.gestaofinanceira.dao.DatabaseConnection.inTransaction(() -> {
-                            if (!new com.gestaofinanceira.dao.membro.MembroDaoImpl().atualizar(membro)) {
-                                throw new IllegalStateException("A participação deixou de existir.");
-                            }
-                            if (configuracao.getId() == null) {
-                                dao.inserir(configuracao);
-                            } else if (!dao.atualizar(configuracao)) {
-                                throw new IllegalStateException("A configuração de alertas deixou de existir.");
-                            }
-                            return null;
-                        });
-                        return "Preferências guardadas no MySQL.";
-                    } catch (RuntimeException erro) {
-                        membro.setTipoTrabalhador(tipoAnterior);
-                        membro.setRendimentoMensal(rendimentoAnterior);
-                        throw erro;
-                    }
-                }, status::setText);
+                    status.setText(mensagem);
+                });
             } catch (NumberFormatException erro) {
                 status.setText("Indica rendimento e limiares em formato válido.");
             } catch (RuntimeException erro) {
@@ -771,14 +755,16 @@ public final class ViewPreview extends Application {
         var amountFields = List.of(
                 "movement-amount", "member-income", "ocr-amount", "proposal-income-annual",
                 "proposal-housing-annual", "proposal-food-annual", "proposal-transport-annual",
-                "proposal-other-annual", "goal-target", "settings-income", "budget-warning-euros");
+                "proposal-other-annual", "goal-target", "settings-income");
         for (String id : amountFields) {
             boolean mustBePositive = List.of("movement-amount", "ocr-amount", "goal-target").contains(id);
             ViewInputRules.configureNumberInput(view, id, true, 12, null,
                     mustBePositive ? new BigDecimal("0.01") : BigDecimal.ZERO, mustBePositive);
         }
-        ViewInputRules.configureNumberInput(view, "budget-warning-percent", false, 3,
-                new BigDecimal("100"), BigDecimal.ZERO, true);
+        for (String id : List.of("budget-warning-percent", "budget-warning-euros")) {
+            ViewInputRules.configureNumberInput(view, id, false, 10,
+                    BigDecimal.valueOf(Integer.MAX_VALUE), BigDecimal.ONE, true);
+        }
         ViewInputRules.configureNifInput(view);
 
         CheckBox sharing = (CheckBox) view.lookup("#movement-share-toggle");
@@ -1041,9 +1027,13 @@ public final class ViewPreview extends Application {
         contextScene.getRoot().applyCss();
         contextScene.getRoot().layout();
         TextField percentage = (TextField) activeView.lookup("#budget-warning-percent");
-        percentage.replaceText(0, percentage.getLength(), "101");
-        if (!"80".equals(percentage.getText())) {
-            throw new IllegalStateException("O limiar percentual deve ficar entre zero e cem.");
+        TextField excess = (TextField) activeView.lookup("#budget-warning-euros");
+        percentage.setText("120");
+        excess.setText("150");
+        percentage.replaceText(0, percentage.getLength(), "2147483648");
+        excess.replaceText(0, excess.getLength(), "150,5");
+        if (!"120".equals(percentage.getText()) || !"150".equals(excess.getText())) {
+            throw new IllegalStateException("Os limiares têm de aceitar percentagens inteiras representáveis.");
         }
 
         navigate("perfil", contextScene);

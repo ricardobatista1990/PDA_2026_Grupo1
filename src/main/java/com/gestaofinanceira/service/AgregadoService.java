@@ -3,6 +3,8 @@ package com.gestaofinanceira.service;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
+import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
@@ -393,6 +395,35 @@ public final class AgregadoService {
                 throw new DaoException("A participação deixou de estar aberta.");
             }
         }
+    }
+
+    /** Relê a participação dentro da transação para não repor o estado antigo do formulário. */
+    public void guardarPreferenciasPersistidas(Long agregadoId, Long membroId, TipoTrabalhador tipo,
+                                              BigDecimal rendimento, int aviso, int excesso, boolean ativo) {
+        DatabaseConnection.inTransaction(() -> {
+            new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalStateException("O agregado está indisponível."));
+            var conta = exigirContaPersistida();
+            var membros = new MembroDaoImpl();
+            var membro = membros.procurarAtivoPorUtilizadorEAgregado(conta.getId(), agregadoId)
+                    .filter(atual -> atual.getId().equals(membroId))
+                    .orElseThrow(() -> new SecurityException("A participação deixou de estar disponível."));
+            var alertas = new ConfiguracaoAlertasDaoImpl();
+            var configuracao = alertas.procurarPorMembro(membroId).orElseGet(() -> new ConfiguracaoAlertas(membro));
+            configuracao.definirLimiares(aviso, excesso);
+            configuracao.setAtivo(ativo);
+            membro.setRendimentoMensal(rendimento);
+            membro.setTipoTrabalhador(tipo);
+            if (!membros.atualizar(membro)) {
+                throw new IllegalStateException("A participação deixou de existir.");
+            }
+            if (configuracao.getId() == null) {
+                alertas.inserir(configuracao);
+            } else if (!alertas.atualizar(configuracao)) {
+                throw new IllegalStateException("A configuração de alertas deixou de existir.");
+            }
+            return null;
+        });
     }
 
     private Utilizador exigirContaPersistida() {

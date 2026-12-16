@@ -6,6 +6,8 @@ import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
 import com.gestaofinanceira.model.movimentos.Periodicidade;
 import com.gestaofinanceira.controller.analise.Indicadores;
 import com.gestaofinanceira.controller.alertas.AlertaService;
+import com.gestaofinanceira.controller.alertas.CorSemaforo;
+import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaService;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
@@ -668,7 +670,8 @@ final class MovimentosController {
         var semaforo = (Label) vista.lookup("#traffic-light-value");
         semaforo.textProperty().unbind();
         if (totais.gastosOrcamentados().signum() > 0) {
-            String estadoSemaforo = estadoAlerta(participacao, totais.gastos(), totais.gastosOrcamentados());
+            String estadoSemaforo = estadoAlerta(alertas.corDoGasto(totais.gastos(),
+                    totais.gastosOrcamentados(), configuracaoAlertas(participacao)));
             semaforo.setWrapText(true);
             semaforo.setText(estadoSemaforo + " · " + totais.taxaExecucaoGastos().stripTrailingZeros().toPlainString().replace('.', ',') + "%");
             semaforo.setAccessibleText("Execução da despesa: " + semaforo.getText());
@@ -693,7 +696,7 @@ final class MovimentosController {
         preencherLinhas(linhas, lista.stream().limit(5).toList(), navegar, "transaction");
     }
 
-    void ligarAnalise(BorderPane vista, List<LinhaOrcamento> linhasOrcamento) {
+    void ligarAnalise(BorderPane vista, List<LinhaOrcamento> linhasOrcamento, Consumer<String> navegar) {
         Membro participacao = membro();
         var lista = consultar(participacao, conta.autenticacao().listarMembros(), new FiltroMovimentos());
         var agregado = participacao.getAgregado();
@@ -701,30 +704,61 @@ final class MovimentosController {
         YearMonth mes = YearMonth.from(hoje);
         var totais = analise.doMes(agregado, mes, lista, linhasOrcamento);
         boolean temOrcamento = linhasOrcamento.stream().anyMatch(linha -> linha.getOrcamentoAnual().getAno() == mes.getYear());
-        texto(vista, "page-subtitle", "Análise dos movimentos desta execução");
+        texto(vista, "page-subtitle", mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", PORTUGAL)) + " · " + agregado.getNome());
         texto(vista, "analysis-expenses", moeda(totais.gastos()));
         texto(vista, "analysis-budget", temOrcamento ? moeda(totais.gastosOrcamentados()) : "—");
         texto(vista, "analysis-difference-title", "Desvio do orçamento");
         texto(vista, "analysis-difference", temOrcamento ? moeda(totais.desvioGastos()) : "—");
 
         VBox categorias = (VBox) vista.lookup("#category-execution");
-        categorias.getChildren().setAll(ControlosView.mensagem("Despesa por rubrica"));
+        var painel = (VBox) vista.lookup("#forecast-alerts");
+        categorias.getChildren().remove(1, categorias.getChildren().size());
+        painel.getChildren().remove(1, painel.getChildren().size());
+        var configuracao = configuracaoAlertas(participacao);
         for (var rubrica : totais.rubricas()) {
-            if (!rubrica.rendimento()) {
-                String estado = rubrica.orcamentado().signum() == 0 ? "" : " · "
-                        + estadoAlerta(participacao, rubrica.real(), rubrica.orcamentado());
-                categorias.getChildren().add(ControlosView.mensagem(
-                        rubrica.rubrica().getNome() + " · " + moeda(rubrica.real()) + estado));
+            if (rubrica.rendimento()) continue;
+            String nome = rubrica.rubrica().getNome();
+            var linha = new VBox(6);
+            linha.getStyleClass().add("budget-row");
+            categorias.getChildren().add(linha);
+            if (rubrica.orcamentado().signum() <= 0) {
+                linha.getChildren().add(ControlosView.mensagem(nome + " · " + moeda(rubrica.real()) + " · Sem orçamento"));
+                var itens = alertas.movimentosDaRubrica(agregado, rubrica.rubrica(), mes, lista);
+                if (!itens.isEmpty()) {
+                    adicionarAlerta(painel, nome, "Sem orçamento · " + moeda(rubrica.real()), itens, navegar);
+                }
+                continue;
+            }
+            var cor = alertas.corDoGasto(rubrica.real(), rubrica.orcamentado(), configuracao);
+            String taxa = rubrica.taxaExecucao().stripTrailingZeros().toPlainString().replace('.', ',') + "%";
+            var descricao = ControlosView.mensagem(nome + " · " + taxa + " · " + estadoAlerta(cor));
+            descricao.getStyleClass().add(switch (cor) {
+                case VERDE -> "positive";
+                case LARANJA -> "warning";
+                case VERMELHO -> "negative";
+            });
+            var barra = new javafx.scene.control.ProgressBar(Math.min(1, rubrica.taxaExecucao().movePointLeft(2).doubleValue()));
+            barra.setMaxWidth(Double.MAX_VALUE);
+            if (cor != CorSemaforo.VERDE) barra.getStyleClass().add("warning");
+            String valores = moeda(rubrica.real()) + " de " + moeda(rubrica.orcamentado());
+            linha.getChildren().addAll(descricao, barra, ControlosView.mensagem(valores));
+            if (cor != CorSemaforo.VERDE) {
+                adicionarAlerta(painel, nome + " · " + taxa, estadoAlerta(cor) + " · " + valores,
+                        alertas.movimentosDaRubrica(agregado, rubrica.rubrica(), mes, lista), navegar);
             }
         }
         if (categorias.getChildren().size() == 1) {
             categorias.getChildren().add(ControlosView.mensagem("Sem despesas registadas neste mês."));
         }
-        var alertas = (VBox) vista.lookup("#forecast-alerts");
-        alertas.getChildren().setAll(ControlosView.mensagem("Previsão de despesas para o fim do mês"),
-                ControlosView.mensagem(moeda(analise.previsaoFimDeMes(agregado, null, hoje, lista))),
-                ControlosView.mensagem(temOrcamento ? "A execução por rubrica usa os limiares predefinidos do serviço."
-                        : "Sem orçamento anual associado ao mês em análise."));
+        if (painel.getChildren().size() == 1) {
+            painel.getChildren().add(ControlosView.mensagem(temOrcamento ? "Sem alertas de execução este mês."
+                    : "Sem orçamento anual associado ao mês em análise."));
+        }
+        var limites = ControlosView.mensagem("Aviso a partir de " + configuracao.getLimiarAviso()
+                + "% · Excesso a partir de " + configuracao.getLimiarExcesso() + "%");
+        limites.setId("analysis-thresholds");
+        painel.getChildren().addAll(limites, ControlosView.mensagem("Previsão de despesas para o fim do mês"),
+                ControlosView.mensagem(moeda(analise.previsaoFimDeMes(agregado, null, hoje, lista))));
 
         @SuppressWarnings("unchecked")
         LineChart<String, Number> grafico = (LineChart<String, Number>) vista.lookup("#monthly-expenses-chart");
@@ -738,16 +772,33 @@ final class MovimentosController {
         }
         grafico.getData().setAll(List.of(serie));
         grafico.setAccessibleText("Gráfico das despesas dos últimos seis meses");
-        texto(vista, "analysis-chart-caption", "Despesas mensais desta execução · euros");
+        texto(vista, "analysis-chart-caption", "Despesas dos últimos seis meses · euros");
     }
 
-    private String estadoAlerta(Membro membro, BigDecimal despesa, BigDecimal previsto) {
+    private void adicionarAlerta(VBox painel, String titulo, String resumo,
+                                 List<Movimento> itens, Consumer<String> navegar) {
+        var detalhe = new VBox(6);
+        detalhe.setVisible(false);
+        detalhe.managedProperty().bind(detalhe.visibleProperty());
+        var abrir = ControlosView.botao(titulo, () -> {
+            if (detalhe.getChildren().isEmpty()) preencherLinhas(detalhe, itens, navegar, "transaction");
+            detalhe.setVisible(!detalhe.isVisible());
+        });
+        abrir.setWrapText(true);
+        abrir.setAccessibleText("Consultar movimentos de " + titulo);
+        painel.getChildren().addAll(abrir, ControlosView.mensagem(resumo), detalhe);
+    }
+
+    private ConfiguracaoAlertas configuracaoAlertas(Membro membro) {
         var configuracoes = conta.usaPersistencia()
                 ? new com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl()
                     .procurarPorMembro(membro.getId()).stream().toList()
-                : List.<com.gestaofinanceira.model.alertas.ConfiguracaoAlertas>of();
-        var configuracao = alertas.configuracaoDoMembro(membro, configuracoes);
-        return switch (alertas.corDoGasto(despesa, previsto, configuracao)) {
+                : List.<ConfiguracaoAlertas>of();
+        return alertas.configuracaoDoMembro(membro, configuracoes);
+    }
+
+    private String estadoAlerta(CorSemaforo cor) {
+        return switch (cor) {
             case VERDE -> "Dentro do limite";
             case LARANJA -> "Atenção";
             case VERMELHO -> "Limite atingido";
