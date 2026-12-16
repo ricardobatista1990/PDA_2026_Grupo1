@@ -3,6 +3,8 @@ package com.gestaofinanceira.service;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
+import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
@@ -14,6 +16,7 @@ import com.gestaofinanceira.model.convite.EstadoConvite;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.membro.TipoTrabalhador;
+import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import java.math.BigDecimal;
@@ -306,6 +309,90 @@ public final class AgregadoService {
             }
             return copiarMembroDestacado(alvo);
         });
+    }
+
+    /** Encerra o agregado partilhado e os seus convites sem apagar o histórico. */
+    public Agregado eliminarAgregadoPersistido(Long agregadoId) {
+        var agregadosDao = new AgregadoDaoImpl();
+        return DatabaseConnection.inTransaction(() -> {
+            var agregado = agregadosDao.procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+            var conta = exigirContaPersistida();
+            if (agregadosDao.isPessoal(agregadoId)) {
+                throw new IllegalStateException("Não é possível eliminar o agregado pessoal.");
+            }
+            var gestor = validarEObterGestorAtivo(agregado, new MembroDaoImpl().listarPorAgregado(agregadoId));
+            if (!conta.getId().equals(gestor.getUtilizador().getId())) {
+                throw new SecurityException("Apenas o gestor ativo pode encerrar o agregado.");
+            }
+            var convitesDao = new ConviteDaoImpl();
+            var pendentes = convitesDao.listarPorAgregado(agregadoId).stream()
+                    .filter(c -> EstadoConvite.PENDENTE.equals(c.getEstado().getDesignacao())).toList();
+            if (!pendentes.isEmpty()) {
+                var estados = new EstadoConviteDaoImpl();
+                var expirado = estados.procurarPorDesignacao(EstadoConvite.EXPIRADO).orElseThrow();
+                var cancelado = estados.procurarPorDesignacao(EstadoConvite.CANCELADO).orElseThrow();
+                var servico = new ConviteService(expirado, relogio);
+                for (Convite convite : pendentes) {
+                    if (LocalDateTime.now(relogio).isBefore(convite.getDataEnvio())) {
+                        throw new IllegalStateException("A data do convite é posterior à data de encerramento.");
+                    }
+                    if (EstadoConvite.PENDENTE.equals(servico.consultarEstado(convite).getDesignacao())) {
+                        servico.cancelar(convite, cancelado);
+                    }
+                    if (!convitesDao.atualizarPendente(convite)) {
+                        throw new IllegalStateException("O estado de um convite mudou. Volta a tentar.");
+                    }
+                }
+            }
+            if (!agregadosDao.eliminar(agregadoId)) {
+                throw new DaoException("Não foi possível encerrar o agregado.");
+            }
+            agregado.desativar();
+            return agregado;
+        });
+    }
+
+    /** Executado na transação de eliminação da conta, com os agregados afetados bloqueados. */
+    void encerrarParticipacoesPersistidas(Long utilizadorId, LocalDateTime agora, List<Long> agregadosBloqueados) {
+        var dao = new MembroDaoImpl();
+        var agregadosDao = new AgregadoDaoImpl();
+        var estado = exigirEstadoRemovidoConfigurado();
+        List<Membro> aEncerrar = new ArrayList<>();
+        for (Membro membro : dao.listarPorUtilizador(utilizadorId)) {
+            var designacao = membro.getEstadoParticipacao().getDesignacao();
+            if (!EstadoParticipacao.DESIGNACAO_ATIVA.equalsIgnoreCase(designacao)
+                    && !EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(designacao)) {
+                if (!EstadoParticipacao.DESIGNACAO_SAIU.equalsIgnoreCase(designacao)
+                        && !EstadoParticipacao.DESIGNACAO_REMOVIDO.equalsIgnoreCase(designacao)
+                        && !EstadoProposta.REJEITADA.getEstadoParticipacao().equalsIgnoreCase(designacao)) {
+                    throw new IllegalStateException("Uma participação tem um estado que não pode ser encerrado.");
+                }
+                continue;
+            }
+
+            var agregado = membro.getAgregado();
+            if (!agregadosBloqueados.contains(agregado.getId())) {
+                throw new IllegalStateException("As participações foram alteradas. Volta a tentar.");
+            }
+            AuthService.validarParticipacaoParaRemocao(membro, agora);
+            if (agregado.isAtivo() && membro.isAtivo() && isPapelGestor(membro.getPapelAgregado())
+                    && !agregadosDao.isPessoal(agregado.getId())) {
+                long gestores = dao.listarPorAgregado(agregado.getId()).stream()
+                        .filter(Membro::isAtivo).filter(m -> isPapelGestor(m.getPapelAgregado())).count();
+                if (gestores == 1) {
+                    throw new IllegalStateException(
+                            "Não é possível eliminar esta conta enquanto for o único gestor ativo de um agregado partilhado.");
+                }
+            }
+            aEncerrar.add(membro);
+        }
+        for (Membro membro : aEncerrar) {
+            membro.registarSaida(estado, agora);
+            if (!dao.atualizar(membro)) {
+                throw new DaoException("A participação deixou de existir.");
+            }
+        }
     }
 
     private Utilizador exigirContaPersistida() {

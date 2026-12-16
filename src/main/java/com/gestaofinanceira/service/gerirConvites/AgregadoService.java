@@ -130,7 +130,7 @@ public class AgregadoService {
     }
 
     public List<Convite> listarConvitesPendentesPersistidos() {
-        var conta = exigirContaPersistida();
+        var conta = exigirContaPersistida(false);
         return new ConviteDaoImpl().listarPendentesPorEmail(conta.getEmail()).stream()
                 .filter(convite -> conta.getTipoUtilizador().getId().equals(convite.getTipoUtilizadorId()))
                 .filter(convite -> {
@@ -155,7 +155,7 @@ public class AgregadoService {
         String estado = DatabaseConnection.inTransaction(() -> {
             var agregado = new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
                     .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
-            var conta = exigirContaPersistida();
+            var conta = exigirContaPersistida(true);
             var convite = convites.procurarPorId(conviteId)
                     .orElseThrow(() -> new IllegalArgumentException("O convite está indisponível."));
             var membros = membrosDao.listarPorAgregado(agregadoId);
@@ -232,13 +232,17 @@ public class AgregadoService {
         }
     }
 
-    private Utilizador exigirContaPersistida() {
+    private Utilizador exigirContaPersistida(boolean bloquear) {
         var conta = autenticacao.obterSessaoAtiva().orElseThrow(
                 () -> new SecurityException("Inicia sessão para consultar ou responder a convites.")).getUtilizador();
         if (conta.getId() == null) {
             throw new SecurityException("É necessária uma conta guardada.");
         }
-        return new UtilizadorDaoImpl().procurarPorId(conta.getId()).filter(Utilizador::podeManterSessao)
+        var dao = new UtilizadorDaoImpl();
+        if (bloquear && !dao.bloquearParaAlterar(conta.getId())) {
+            throw new SecurityException("A conta está indisponível.");
+        }
+        return dao.procurarPorId(conta.getId()).filter(Utilizador::podeManterSessao)
                 .orElseThrow(() -> new SecurityException("A conta está indisponível."));
     }
 

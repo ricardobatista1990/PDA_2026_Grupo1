@@ -73,6 +73,20 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
         }
     }
 
+    /** Bloqueia a conta até ao fim da transação do chamador. */
+    public boolean bloquearParaAlterar(Long id) {
+        String sql = "SELECT id FROM utilizador WHERE id = ? FOR UPDATE";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao bloquear a conta para alteração.", e);
+        }
+    }
+
     @Override
     public Optional<Utilizador> procurarPorId(Long id) {
         try (Connection conn = DatabaseConnection.getConnection();

@@ -1,6 +1,9 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
@@ -773,6 +776,47 @@ public final class AuthService {
         sessaoEncerrada.terminar(agora);
         sessaoAtual = null;
         return utilizador;
+    }
+
+    /** Desativa a conta e encerra as suas participações numa única transação JDBC. */
+    public Utilizador eliminarContaPersistida(boolean confirmada) {
+        if (!confirmada) {
+            throw new IllegalStateException("A eliminação da conta tem de ser confirmada.");
+        }
+        Sessao sessao = obterSessaoAtiva().orElseThrow(
+                () -> new SecurityException("É necessário ter uma sessão ativa para eliminar a própria conta."));
+        var atual = (UtilizadorRegistado) sessao.getUtilizador();
+        Long id = atual.getId();
+        if (id == null) {
+            throw new SecurityException("É necessária uma conta guardada.");
+        }
+        var agora = LocalDateTime.now(relogio);
+        if (agora.isBefore(sessao.getDataHoraInicio())) {
+            throw new IllegalStateException("A hora atual não pode ser anterior ao início da sessão.");
+        }
+        var agregados = AgregadoService.paraMySql(this);
+        var agregadosDao = new AgregadoDaoImpl();
+        var ids = new MembroDaoImpl().listarPorUtilizador(id).stream()
+                .map(m -> m.getAgregado().getId()).distinct().sorted().toList();
+        DatabaseConnection.inTransaction(() -> {
+            for (Long agregadoId : ids) {
+                agregadosDao.procurarParaAlterar(agregadoId)
+                        .orElseThrow(() -> new DaoException("Um agregado da conta deixou de existir."));
+            }
+            var conta = new ContasMySql().procurarParaEditar(id);
+            if (conta == null || contaBloqueadaAdministrativamente(conta) || !conta.utilizador().podeManterSessao()) {
+                throw new SecurityException("A conta está indisponível.");
+            }
+            agregados.encerrarParticipacoesPersistidas(id, agora, ids);
+            if (!new UtilizadorDaoImpl().eliminar(id)) {
+                throw new DaoException("Não foi possível desativar a conta.");
+            }
+            return null;
+        });
+        atual.desativarInterno();
+        sessao.terminar(agora);
+        sessaoAtual = null;
+        return atual;
     }
 
     /**

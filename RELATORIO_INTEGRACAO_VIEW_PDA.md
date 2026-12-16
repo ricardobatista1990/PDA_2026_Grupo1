@@ -29,7 +29,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 | Área | Dependência |
 | --- | --- |
 | Recuperação de acesso e conta administrativa | A recuperação mantém o armazenamento em memória por decisão da equipa. A gestão administrativa de contas não foi ligada porque os papéis, bloqueios administrativos e fluxo de autorização continuam pendentes de validação funcional. |
-| Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, encerramento do agregado, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
+| Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar e encerrar agregados, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
 | Propostas e respostas ao orçamento | Orçamentos pessoais estão persistidos. As propostas partilhadas ainda dependem do fluxo de participação e respostas pendente. No fecho anual, o Service calcula valores do ano seguinte quando aplicável; a View não aplica uma proposta automaticamente. |
 | Administração e edição de rubricas | A escrita no catálogo e a administração de utilizadores requerem uma sessão persistida de Administrador e os respetivos percursos de autorização. A View mantém a leitura do catálogo e não apresenta ações de escrita indisponíveis. |
 | Partilha, recorrências, fornecedor associado, anexo e justificações | A versão funcional trata movimentos simples. Os controlos adicionais dependem da identidade e do contexto persistidos. A equipa ainda precisa de fechar o regime de armazenamento dos PDFs. O leitor de PDFs digitalizados e o transporte do ficheiro entre computadores também continuam pendentes. |
@@ -122,3 +122,12 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 - A aceitação de um adulto grava a participação pendente de proposta de orçamento. A lógica da criança reutiliza a participação existente e mantém as regras de ativação ou desativação da conta. A resposta e as alterações relacionadas pertencem à mesma transação. O DAO atualiza apenas convites que ainda estão pendentes.
 - A suite Maven passou os 122 testes. O percurso JDBC em H2 confirmou a aceitação de adulto, rejeição de outro destinatário e da segunda resposta, expiração, cancelamento e rollback do membro quando falha a escrita do convite. A recusa e o percurso da criança não foram exercitados nesta validação JDBC.
 - A lista omite convites fora do prazo. A expiração é gravada quando há uma tentativa de resposta ou cancelamento. A criação e o envio continuam dependentes da decisão de recuperação de falhas de entrega. A ligação dos ecrãs e a escrita num MySQL de testes ainda estão pendentes.
+
+
+## Encerramento de conta e agregado partilhado em JDBC
+
+- `AuthService` valida a confirmação, bloqueia os agregados da conta por ordem de ID e desativa a conta na mesma transação em que encerra as participações abertas. A sessão termina após o commit. A operação é recusada se deixar um agregado partilhado ativo sem o seu único gestor.
+- `AgregadoService` permite ao gestor encerrar logicamente o agregado partilhado e resolver os convites pendentes na mesma transação. Cancela os válidos e marca como expirados os que passaram do prazo. Os convites com estado terminal e o histórico financeiro são preservados.
+- `UtilizadorDaoImpl` disponibiliza o bloqueio da conta para a resposta a convites e permite coordenar a criação da participação com a desativação da conta.
+- Os 122 testes Maven passaram. No percurso JDBC em H2, verifiquei a confirmação obrigatória, a recusa de desativação do único gestor, a recusa de encerramento por uma conta sem autorização, a releitura dos estados finais, a preservação do histórico e o fim da sessão.
+- A ligação dos botões da View e as gravações num MySQL de testes ainda estão por validar. O computador tem Homebrew, mas não encontrei um servidor MySQL local ou um motor de contentores instalado.
