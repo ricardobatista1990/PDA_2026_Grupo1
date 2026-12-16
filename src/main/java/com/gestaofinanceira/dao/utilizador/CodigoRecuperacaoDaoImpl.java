@@ -48,6 +48,35 @@ public class CodigoRecuperacaoDaoImpl implements CodigoRecuperacaoDao {
         }
     }
 
+    /** Soma uma falha e desativa o código ao atingir o limite. */
+    public boolean registarTentativaFalhada(Long id, int limite) {
+        String sql = "UPDATE codigo_recuperacao SET "
+                + "ativo = CASE WHEN tentativas_falhadas + 1 >= ? THEN FALSE ELSE ativo END, "
+                + "tentativas_falhadas = tentativas_falhadas + 1 WHERE id = ? AND ativo = TRUE AND usado = FALSE";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, limite);
+            ps.setLong(2, id);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao gravar a tentativa de recuperação.", e);
+        }
+    }
+
+    /** Invalida os restantes pedidos confirmados da mesma conta. */
+    public void desativarOutrosPedidos(Long utilizadorId, Long manterId) {
+        String sql = "UPDATE codigo_recuperacao SET ativo = FALSE "
+                + "WHERE utilizador_id = ? AND id <> ? AND ativo = TRUE AND usado = FALSE";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, utilizadorId);
+            ps.setLong(2, manterId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao invalidar os pedidos anteriores.", e);
+        }
+    }
+
     @Override
     public Optional<CodigoRecuperacao> procurarPorId(Long id) {
         String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo FROM codigo_recuperacao WHERE id = ?";

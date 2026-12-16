@@ -28,7 +28,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 | Área | Dependência |
 | --- | --- |
-| Recuperação de acesso e conta administrativa | A recuperação mantém o armazenamento em memória por decisão da equipa. Criação, edição, alteração de tipo, desativação, reativação e gestão de bloqueios já usam JDBC no serviço. A ligação ao ecrã administrativo continua pendente. |
+| Recuperação de acesso e conta administrativa | O serviço de recuperação grava códigos HMAC e tentativas no esquema do dump de 16/12. Faltam entrega real, recuperação de criança pelo gestor e ligação ao ecrã. As operações de gestão administrativa já têm percurso JDBC no serviço, por ligar à View. |
 | Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar e encerrar agregados, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
 | Propostas e respostas ao orçamento | Orçamentos pessoais estão persistidos. As propostas partilhadas ainda dependem do fluxo de participação e respostas pendente. No fecho anual, o Service calcula valores do ano seguinte quando aplicável; a View não aplica uma proposta automaticamente. |
 | Administração e edição de rubricas | A escrita no catálogo e a administração de utilizadores requerem uma sessão persistida de Administrador e os respetivos percursos de autorização. A View mantém a leitura do catálogo e não apresenta ações de escrita indisponíveis. |
@@ -149,3 +149,12 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 - A promoção para Administrador é recusada se a conta ainda tiver uma participação de Gestor num agregado partilhado ativo. Esta proteção adicional no percurso JDBC evita deixar o agregado com um gestor que já não cumpre o requisito de ser Adulto.
 - Os 122 testes Maven passaram. Em H2, confirmei edição e releitura, recusa de edição de conta inativa, desativação, reativação, criação do agregado pessoal na transição e reutilização do mesmo agregado ao repetir a transição. Verifiquei a recusa de despromoção da própria conta e da promoção de um gestor partilhado.
 - As ações desta etapa estão no serviço e ainda não são chamadas pelo ecrã administrativo. Falta a validação de escrita num MySQL de testes.
+
+
+## Recuperação de palavra-passe em JDBC
+
+- O dump de 16/12 já inclui `codigo_recuperacao.tentativas_falhadas`. O serviço usa o DAO de recuperação para gravar o verificador HMAC, contar falhas, aplicar o limite existente e consumir o código. O segredo mantém-se na configuração externa.
+- O código e a palavra-passe são alterados na mesma transação com a conta bloqueada por registo. O reset limpa tentativas e o bloqueio temporário identificado. Preserva bloqueios administrativos e bloqueios antigos sem classificação para evitar contornar uma decisão administrativa.
+- O pedido guarda o código, chama o serviço de notificações e invalida pedidos anteriores na mesma transação. Uma exceção na notificação reverte o pedido e preserva o anterior. Depois de uma entrega real, uma falha de commit ainda pode exigir um novo pedido. O projeto ainda usa uma caixa de saída em memória e o envio real depende do canal aprovado.
+- Os 122 testes Maven passaram. Em H2, confirmei HMAC sem OTP na tabela, rollback com falha simulada na notificação, cinco falhas persistidas entre instâncias, uso único, preservação do bloqueio administrativo e entrada com a nova palavra-passe após desbloqueio.
+- A recuperação de crianças pelo gestor, a entrega real, a ligação ao ecrã e a verificação de escrita com o dump num MySQL de testes ainda estão pendentes.

@@ -1,5 +1,9 @@
 package com.gestaofinanceira.service.recuperarPassword;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
@@ -39,7 +43,7 @@ import java.util.Map;
  * ({@link #redefinirPeloGestor}).
  * <p>
  * Os códigos são guardados através de um {@link ArmazenamentoCodigos} (contrato explícito).
- * Sem JDBC/MySQL nesta fase: usa-se {@link ArmazenamentoCodigosEmMemoria}.
+ * Os percursos JDBC usam o DAO da aplicação, com o mesmo gerador e verificador HMAC.
  */
 public class RecuperacaoPasswordService {
 
@@ -127,6 +131,113 @@ public class RecuperacaoPasswordService {
         this.relogio = relogio;
     }
 
+    /** Guarda o pedido e confirma-o depois de o serviço de notificações aceitar o envio. */
+    public CodigoRecuperacao pedirRecuperacaoPersistida(String email) {
+        return DatabaseConnection.inTransaction(() -> {
+            Utilizador conta = bloquearContaParaRecuperacao(email);
+            if (conta == null) {
+                return null;
+            }
+            var pedido = prepararPedido(conta);
+            var dao = new CodigoRecuperacaoDaoImpl();
+            var codigo = dao.inserir(pedido.codigo());
+            if (codigo.getId() == null) {
+                throw new DaoException("Não foi possível guardar o pedido de recuperação.");
+            }
+            notificacaoService.enviarEmail(conta.getEmail(), templateRecuperacao, pedido.marcadores());
+            dao.desativarOutrosPedidos(conta.getId(), codigo.getId());
+            return codigo;
+        });
+    }
+
+    public CodigoRecuperacao validarCodigoPersistido(String email, String codigoTexto) {
+        return DatabaseConnection.inTransaction(() ->
+                validarCodigoGuardado(bloquearContaParaRecuperacao(email), codigoTexto, new CodigoRecuperacaoDaoImpl()));
+    }
+
+    /** Consome o código e grava o novo hash juntos. Uma tentativa incorreta é confirmada antes do erro. */
+    public Utilizador redefinirPalavraPassePersistida(String email, String codigoTexto, String novaPalavraPasse,
+                                                     String confirmacao) {
+        Utilizador atualizado = DatabaseConnection.inTransaction(() -> {
+            var conta = bloquearContaParaRecuperacao(email);
+            var codigos = new CodigoRecuperacaoDaoImpl();
+            var codigo = validarCodigoGuardado(conta, codigoTexto, codigos);
+            if (codigo == null) {
+                return null;
+            }
+            String hash = validarNovaPalavraPasse(novaPalavraPasse, confirmacao);
+            codigo.marcarComoUsado(LocalDateTime.now(relogio));
+            if (!codigos.atualizar(codigo)) {
+                throw new DaoException("Não foi possível consumir o código de recuperação.");
+            }
+            codigos.desativarOutrosPedidos(conta.getId(), codigo.getId());
+
+            var utilizadores = new UtilizadorDaoImpl();
+            if (!utilizadores.redefinirPalavraPasse(conta.getId(), hash)) {
+                throw new DaoException("Não foi possível gravar a nova palavra-passe.");
+            }
+            return utilizadores.procurarPorId(conta.getId()).orElseThrow();
+        });
+        if (atualizado == null) {
+            throw new IllegalArgumentException("O código é inválido ou já expirou. Peça um novo código.");
+        }
+        return atualizado;
+    }
+
+    private Utilizador bloquearContaParaRecuperacao(String email) {
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+        var dao = new UtilizadorDaoImpl();
+        var endereco = email.trim().toLowerCase(Locale.ROOT);
+        // Bloqueia a conta antes de ler o conjunto de códigos, também entre instâncias da aplicação.
+        var id = dao.bloquearPorEmail(endereco);
+        return id.flatMap(dao::procurarPorId)
+                .filter(conta -> conta.isAtivo() && conta.getTipoUtilizador().isAtivo() && !isCrianca(conta))
+                .filter(conta -> endereco.equalsIgnoreCase(conta.getEmail())).orElse(null);
+    }
+
+    private CodigoRecuperacao validarCodigoGuardado(Utilizador conta, String texto, CodigoRecuperacaoDaoImpl dao) {
+        if (conta == null) {
+            return null;
+        }
+        var agora = LocalDateTime.now(relogio);
+        var candidatos = dao.listarPorUtilizador(conta.getId()).stream().filter(c -> c.isValido(agora)).toList();
+        var limpo = texto == null ? "" : texto.trim();
+        for (CodigoRecuperacao codigo : candidatos) {
+            if (verificarCodigo(limpo, codigo.getCodigo())) {
+                return codigo;
+            }
+        }
+        for (CodigoRecuperacao codigo : candidatos) {
+            if (!dao.registarTentativaFalhada(codigo.getId(), MAX_TENTATIVAS_CODIGO)) {
+                throw new IllegalStateException("O código deixou de estar disponível.");
+            }
+        }
+        return null;
+    }
+
+    private record Pedido(CodigoRecuperacao codigo, Map<String, String> marcadores) {
+    }
+
+    private Pedido prepararPedido(Utilizador conta) {
+        String texto = gerarCodigo();
+        var codigo = new CodigoRecuperacao(conta, gerarHashCodigo(texto),
+                LocalDateTime.now(relogio).plusMinutes(validadeMinutos));
+        Map<String, String> valores = new LinkedHashMap<>();
+        valores.put(MARCADOR_NOME, conta.getNome());
+        valores.put(MARCADOR_CODIGO, texto);
+        valores.put(MARCADOR_MINUTOS, String.valueOf(validadeMinutos));
+        return new Pedido(codigo, valores);
+    }
+
+    private static String validarNovaPalavraPasse(String novaPalavraPasse, String confirmacao) {
+        if (novaPalavraPasse == null || !novaPalavraPasse.equals(confirmacao)) {
+            throw new IllegalArgumentException("A nova palavra-passe e a confirmação não coincidem.");
+        }
+        return AuthService.criarHashPalavraPasse(novaPalavraPasse);
+    }
+
     // ---------------------------------------------------------------- passo 1
 
     /**
@@ -158,16 +269,9 @@ public class RecuperacaoPasswordService {
             return null;
         }
 
-        // 1) Preparar (nada muda ainda)
-        LocalDateTime agora = LocalDateTime.now(relogio);
-        String codigoTexto = gerarCodigo();
-        CodigoRecuperacao codigo = new CodigoRecuperacao(utilizador, gerarHashCodigo(codigoTexto),
-                agora.plusMinutes(validadeMinutos));
-        List<CodigoRecuperacao> anteriores = codigosValidos(utilizador, agora);
-        Map<String, String> valores = new LinkedHashMap<>();
-        valores.put(MARCADOR_NOME, utilizador.getNome());
-        valores.put(MARCADOR_CODIGO, codigoTexto);
-        valores.put(MARCADOR_MINUTOS, String.valueOf(validadeMinutos));
+        var pedido = prepararPedido(utilizador);
+        var codigo = pedido.codigo();
+        List<CodigoRecuperacao> anteriores = codigosValidos(utilizador, LocalDateTime.now(relogio));
 
         // 2) Guardar. Se falhar, nada foi enviado nem alterado.
         try {
@@ -178,7 +282,7 @@ public class RecuperacaoPasswordService {
 
         // 3) Enviar. Se falhar, desfaz o passo 2 (os anteriores ainda não foram mexidos).
         try {
-            notificacaoService.enviarEmail(utilizador.getEmail(), templateRecuperacao, valores);
+            notificacaoService.enviarEmail(utilizador.getEmail(), templateRecuperacao, pedido.marcadores());
         } catch (RuntimeException e) {
             armazenamento.anularPedido(codigo);
             throw e;
@@ -240,11 +344,7 @@ public class RecuperacaoPasswordService {
         if (codigo == null) {
             throw new IllegalArgumentException("O código é inválido ou já expirou. Peça um novo código.");
         }
-        if (novaPalavraPasse == null || !novaPalavraPasse.equals(confirmacao)) {
-            throw new IllegalArgumentException("A nova palavra-passe e a confirmação não coincidem.");
-        }
-        // Calcula o hash antes de mexer em qualquer coisa (se a palavra-passe for fraca, nada muda)
-        String hash = AuthService.criarHashPalavraPasse(novaPalavraPasse);
+        String hash = validarNovaPalavraPasse(novaPalavraPasse, confirmacao);
 
         codigo.marcarComoUsado(LocalDateTime.now(relogio));
         Utilizador utilizador = codigo.getUtilizador();

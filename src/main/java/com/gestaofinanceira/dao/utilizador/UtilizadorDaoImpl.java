@@ -73,6 +73,37 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
         }
     }
 
+    /** Guarda o novo hash e levanta apenas um bloqueio temporário identificado. */
+    public boolean redefinirPalavraPasse(Long id, String hash) {
+        String temporario = "bloqueio_administrativo = FALSE AND bloqueio_temporario_ate IS NOT NULL";
+        String sql = "UPDATE utilizador SET palavra_passe = ?, tentativas_falhadas = 0, "
+                + "data_bloqueio = CASE WHEN " + temporario + " THEN NULL ELSE data_bloqueio END, "
+                + "bloqueado = CASE WHEN " + temporario + " THEN FALSE ELSE bloqueado END, "
+                + "bloqueio_temporario_ate = NULL WHERE id = ? AND ativo = TRUE";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, hash);
+            ps.setLong(2, id);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao gravar a palavra-passe de recuperação.", e);
+        }
+    }
+
+    /** Obtém a identidade atual pelo endereço e bloqueia a conta na transação do chamador. */
+    public Optional<Long> bloquearPorEmail(String email) {
+        String sql = "SELECT id FROM utilizador WHERE email = ? FOR UPDATE";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, email);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(rs.getLong("id")) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao consultar a conta de recuperação.", e);
+        }
+    }
+
     /** Bloqueia a conta até ao fim da transação do chamador. */
     public boolean bloquearParaAlterar(Long id) {
         String sql = "SELECT id FROM utilizador WHERE id = ? FOR UPDATE";
