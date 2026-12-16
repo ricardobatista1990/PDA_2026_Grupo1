@@ -770,6 +770,54 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void falhaNaGravacaoDosAlertasReverteORendimentoDoMembro() throws Exception {
+        var auth = autenticacao();
+        auth.registarContaPersistida("Titular", EMAIL, SENHA);
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var membro = auth.consultarParticipacaoPessoalPersistida();
+        var grupo = membro.getAgregado().getId();
+        var id = membro.getId();
+        var servico = AgregadoService.paraMySql(auth);
+        var anterior = new BigDecimal("1200.00");
+        var novo = new BigDecimal("1400.00");
+        servico.guardarPreferenciasPersistidas(grupo, id, null, anterior, 80, 100, true);
+        var inicial = servico.consultarPreferenciasPersistidas(grupo, id).alertas();
+        assertNotNull(inicial.getId());
+
+        // Outra ligação bloqueia só a segunda escrita, depois de atualizar o membro.
+        try (var configurar = base.createStatement()) {
+            configurar.execute("SET DEFAULT_LOCK_TIMEOUT 250");
+        }
+        base.setAutoCommit(false);
+        try (var bloquear = base.prepareStatement("SELECT id FROM configuracao_alertas WHERE membro_id = ? FOR UPDATE")) {
+            bloquear.setLong(1, id);
+            try (var resultado = bloquear.executeQuery()) {
+                assertTrue(resultado.next());
+                var falha = assertThrows(DaoException.class, () ->
+                        servico.guardarPreferenciasPersistidas(grupo, id, null, novo, 70, 90, false));
+                assertEquals(50200, assertInstanceOf(SQLException.class, falha.getCause()).getErrorCode());
+            }
+        } finally {
+            base.rollback();
+            base.setAutoCommit(true);
+        }
+
+        var mantida = servico.consultarPreferenciasPersistidas(grupo, id).alertas();
+        assertEquals(anterior, mantida.getMembro().getRendimentoMensal());
+        assertEquals(80, mantida.getLimiarAviso());
+        assertEquals(100, mantida.getLimiarExcesso());
+        assertTrue(mantida.isAtivo());
+
+        servico.guardarPreferenciasPersistidas(grupo, id, null, novo, 70, 90, false);
+        var alterada = servico.consultarPreferenciasPersistidas(grupo, id).alertas();
+        assertEquals(inicial.getId(), alterada.getId());
+        assertEquals(novo, alterada.getMembro().getRendimentoMensal());
+        assertEquals(70, alterada.getLimiarAviso());
+        assertEquals(90, alterada.getLimiarExcesso());
+        assertFalse(alterada.isAtivo());
+    }
+
+    @Test
     void preferenciasGuardamOsDoisLimiaresApenasNaParticipacaoDaSessao() {
         var auth = autenticacao();
         var agregado = auth.registarContaPersistida("Titular", EMAIL, SENHA).getAgregado();

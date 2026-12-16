@@ -25,9 +25,14 @@ public class ConfiguracaoAlertasDaoImpl implements ConfiguracaoAlertasDao {
             ps.setInt(2, c.getLimiarAviso());
             ps.setInt(3, c.getLimiarExcesso());
             ps.setBoolean(4, c.isAtivo());
-            ps.executeUpdate();
+            if (ps.executeUpdate() != 1) {
+                throw new DaoException("Não foi possível inserir a configuração de alertas.");
+            }
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) c.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID da configuração de alertas.");
+                }
+                c.setId(rs.getLong(1));
             }
             return c;
         } catch (SQLException e) {
