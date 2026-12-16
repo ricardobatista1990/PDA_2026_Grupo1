@@ -135,6 +135,26 @@ class ExportarExecucaoServiceTest {
     class ExportacaoFuncional {
 
         @Test
+        void excelTemTresFolhasNumericasETotaisCoerentes(@TempDir Path pasta) throws Exception {
+            var linhas = List.of(new LinhaOrcamento(orcamento2026, rubricaAgua, new BigDecimal("120.00")));
+            var compras = List.of(movimento(agregadoCasa, rubricaAgua, "15.25", LocalDate.of(2026, 1, 5), "Água"));
+            for (boolean mensal : List.of(false, true)) {
+                var dados = service.exportar(membroGestorCasa, orcamento2026, linhas, compras, mensal);
+                var destino = service.guardar(dados, pasta.resolve("execucao.xlsx"));
+                try (var livro = new org.apache.poi.xssf.usermodel.XSSFWorkbook(destino.toFile())) {
+                    assertEquals(3, livro.getNumberOfSheets());
+                    assertEquals(120.0, livro.getSheet("Orçamento").getRow(1).getCell(3).getNumericCellValue());
+                    assertEquals(15.25, livro.getSheet("Execução").getRow(1).getCell(3).getNumericCellValue());
+                    var desvios = livro.getSheet("Desvios");
+                    assertEquals("Água", desvios.getRow(1).getCell(2).getStringCellValue());
+                    assertEquals(104.75, desvios.getRow(1).getCell(5).getNumericCellValue());
+                    assertEquals(mensal ? 52 : 4, desvios.getLastRowNum());
+                    if (mensal) assertEquals(-5.25, desvios.getRow(5).getCell(5).getNumericCellValue());
+                }
+            }
+        }
+
+        @Test
         @DisplayName("Exportação anual produz BOM, cabeçalho PT e números idênticos ao AnaliseService (D20)")
         void exportarAnualCoerenteComD20() {
             List<LinhaOrcamento> linhas = List.of(

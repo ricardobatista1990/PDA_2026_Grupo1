@@ -78,6 +78,7 @@ public final class IntegracoesConfig {
     }
 
     private static LeitorConfiguracao ler(Path ficheiro, Map<String, String> ambiente, Properties propriedadesSistema) {
+        if ("1".equals(System.getenv("PDA_DEMO_LOCAL"))) return new LeitorConfiguracao(new Properties(), Map.of(), new Properties());
         Objects.requireNonNull(ficheiro, "Indica o ficheiro de configuração.");
         Objects.requireNonNull(ambiente, "Indica as variáveis de ambiente.");
         Objects.requireNonNull(propriedadesSistema, "Indica as propriedades do sistema.");

@@ -1,5 +1,8 @@
 # Revisão final da integração JavaFX, DAOs e MySQL
 
+> **Atualização do [PR #65](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/65)** · Consulta o [README](README.md) para os comandos atuais, demonstração MySQL local e Excel. As referências a PRs anteriores abaixo documentam as fases em que foram recolhidas as evidências.
+
+
 16 de dezembro de 2026 · PR [#62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62) · branch `feature/integracao-view-pda` para `develop`
 
 ## Resultado e limites

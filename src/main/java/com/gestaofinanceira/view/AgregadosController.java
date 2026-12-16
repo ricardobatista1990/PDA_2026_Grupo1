@@ -311,7 +311,7 @@ final class AgregadosController {
 
     private void painel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar) {
         var servico = new DespesaDivididaService(conta.autenticacao());
-        carregarPagina(vista, () -> {
+        carregarPagina(vista, conta.usaPersistencia(), () -> {
             var mes = YearMonth.now();
             var linhas = orcamentos.linhasPessoais();
             var totais = movimentos.indicadores(mes, linhas);

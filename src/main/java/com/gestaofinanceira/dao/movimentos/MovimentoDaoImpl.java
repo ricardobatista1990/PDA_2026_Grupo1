@@ -259,7 +259,13 @@ public class MovimentoDaoImpl implements MovimentoDao {
     private List<Movimento> lerLista(ResultSet rs) throws SQLException {
         var referencias = new Referencias();
         List<Movimento> lista = new ArrayList<>();
-        while (rs.next()) lista.add(mapear(rs, referencias));
+        while (rs.next()) {
+            // O catálogo inclui rubricas desativadas que ainda fazem parte do histórico.
+            if (lista.isEmpty()) {
+                for (var rubrica : rubricaDao.listarTodos()) referencias.rubricas.put(rubrica.getId(), rubrica);
+            }
+            lista.add(mapear(rs, referencias));
+        }
         return lista;
     }
 

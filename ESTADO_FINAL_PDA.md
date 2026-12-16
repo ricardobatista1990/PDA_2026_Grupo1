@@ -1,5 +1,8 @@
 # PDA — preparação para os testes de 16/12/2026
 
+> **Atualização do [PR #65](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/65)** · Consulta o [README](README.md) para os comandos atuais, demonstração MySQL local e Excel. As referências a PRs anteriores abaixo documentam as fases em que foram recolhidas as evidências.
+
+
 A aplicação está pronta para testes manuais no MySQL local. A ligação à escola e a entrega de e-mails reais ainda precisam de validação.
 
 ## O que fiz

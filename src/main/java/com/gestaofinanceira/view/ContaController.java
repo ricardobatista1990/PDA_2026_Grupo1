@@ -124,7 +124,7 @@ final class ContaController {
                         }
                         // Carrega os catálogos na mesma ligação que confirmou o destino.
                         autenticacao();
-                        return nome;
+                        return DatabaseConnection.demonstracaoLocal() ? "Demonstração local" : nome;
                     }
                 });
             }

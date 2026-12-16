@@ -1,6 +1,7 @@
 package com.gestaofinanceira.service.exportarexecucao;
 
 import com.gestaofinanceira.controller.analise.Indicadores;
+import java.util.List;
 
 /**
  * O que a exportação produziu: o texto do CSV e os indicadores do ano inteiro (D20),
@@ -13,8 +14,14 @@ public final class ResultadoExecucao {
     private final int linhas;
     private final boolean detalheMensal;
     private final Indicadores totaisDoAno;
+    private final List<Indicadores> meses;
 
-    ResultadoExecucao(String conteudo, int ano, int linhas, boolean detalheMensal, Indicadores totaisDoAno) {
+    public List<Indicadores> getMeses() {
+        return meses;
+    }
+
+    ResultadoExecucao(String conteudo, int ano, int linhas, boolean detalheMensal, Indicadores totaisDoAno, List<Indicadores> meses) {
+        this.meses = List.copyOf(meses);
         this.conteudo = conteudo;
         this.ano = ano;
         this.linhas = linhas;

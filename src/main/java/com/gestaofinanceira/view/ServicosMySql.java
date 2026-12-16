@@ -1,5 +1,7 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.model.rubrica.Rubrica;
+import java.util.List;
 import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
@@ -36,6 +38,24 @@ final class ServicosMySql {
     final PropostaOrcamentoService propostas;
     final DespesaRecorrenteService recorrencias = new DespesaRecorrenteService(true);
     final FechoService fechos;
+
+    // A instância pertence a uma única sessão. A atualização manual ignora a cache.
+    private volatile List<Rubrica> ativas;
+    private long ultimaLeitura;
+
+    List<Rubrica> rubricasAtivas(boolean atualizar) {
+        var lista = ativas;
+        if (atualizar || lista == null || System.nanoTime() - ultimaLeitura >= 30_000_000_000L) {
+            lista = rubricas().listar(false);
+            ultimaLeitura = System.nanoTime();
+            ativas = lista;
+        }
+        return lista;
+    }
+
+    void invalidarRubricas() {
+        ativas = null;
+    }
 
     private CatalogoRubricasService rubricas;
     private AgregadoService agregados;

@@ -158,6 +158,9 @@ public final class AplicacaoPda extends Application {
         stage.setMinWidth(650);
         stage.setMinHeight(400);
         stage.setTitle(demonstracao ? "PDA — Pré-visualização da View" : "Margem — PDA");
+        if (com.gestaofinanceira.dao.DatabaseConnection.demonstracaoLocal()) {
+            stage.setTitle("Margem — Demonstração local");
+        }
         if (modoVerificacao) {
             verificarEcras();
             Platform.runLater(Platform::exit);

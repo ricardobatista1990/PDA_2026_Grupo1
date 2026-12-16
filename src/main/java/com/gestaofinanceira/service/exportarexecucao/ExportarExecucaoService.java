@@ -141,6 +141,7 @@ public class ExportarExecucaoService {
 
         StringBuilder csv = new StringBuilder(CelulaExecucaoCsv.BOM_UTF8);
         csv.append(LinhaExecucaoCsv.cabecalho());
+        var meses = new ArrayList<Indicadores>();
         int escritas = 0;
         if (!detalheMensal) {
             for (IndicadorRubrica indicador : ordenar(doAno.rubricas())) {
@@ -151,13 +152,14 @@ public class ExportarExecucaoService {
             for (int m = 1; m <= 12; m++) {
                 YearMonth mes = YearMonth.of(ano, m);
                 Indicadores doMes = analise.doMes(agregado, mes, movimentos, linhas);
+                meses.add(doMes);
                 for (IndicadorRubrica indicador : ordenar(doMes.rubricas())) {
                     csv.append(LinhaExecucaoCsv.de(LinhaExecucaoCsv.mes(mes), indicador));
                     escritas++;
                 }
             }
         }
-        return new ResultadoExecucao(csv.toString(), ano, escritas, detalheMensal, doAno);
+        return new ResultadoExecucao(csv.toString(), ano, escritas, detalheMensal, doAno, meses);
     }
 
     /**
@@ -184,7 +186,11 @@ public class ExportarExecucaoService {
         Path temporario = null;
         try {
             temporario = Files.createTempFile(pasta, "exportacao-", ".tmp");
-            Files.writeString(temporario, resultado.getConteudo(), StandardCharsets.UTF_8);
+            if (destino.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".xlsx")) {
+                ExcelExecucao.escrever(resultado, temporario);
+            } else {
+                Files.writeString(temporario, resultado.getConteudo(), StandardCharsets.UTF_8);
+            }
             mover(temporario, destino);
             return destino;
         } catch (IOException e) {

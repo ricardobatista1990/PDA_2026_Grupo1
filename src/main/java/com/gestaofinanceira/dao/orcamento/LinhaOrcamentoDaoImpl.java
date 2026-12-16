@@ -98,7 +98,13 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
             ps.setLong(1, orcamentoAnualId);
             try (ResultSet rs = ps.executeQuery()) {
                 var referencias = new Referencias();
-                while (rs.next()) lista.add(mapear(rs, referencias));
+                while (rs.next()) {
+                    // O catálogo inclui rubricas desativadas que ainda fazem parte do histórico.
+                    if (lista.isEmpty()) {
+                        for (var rubrica : rubricaDao.listarTodos()) referencias.rubricaPorId.put(rubrica.getId(), rubrica);
+                    }
+                    lista.add(mapear(rs, referencias));
+                }
             }
             return lista;
         } catch (SQLException e) {
@@ -114,7 +120,13 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             var referencias = new Referencias();
-            while (rs.next()) lista.add(mapear(rs, referencias));
+            while (rs.next()) {
+                // O catálogo inclui rubricas desativadas que ainda fazem parte do histórico.
+                if (lista.isEmpty()) {
+                    for (var rubrica : rubricaDao.listarTodos()) referencias.rubricaPorId.put(rubrica.getId(), rubrica);
+                }
+                lista.add(mapear(rs, referencias));
+            }
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar todas as LinhaOrcamento", e);

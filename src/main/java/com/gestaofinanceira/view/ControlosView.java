@@ -1,5 +1,6 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.dao.DatabaseConnection;
 import javafx.concurrent.Task;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -32,15 +33,29 @@ final class ControlosView {
 
     /** Oculta os exemplos do FXML até dispor dos dados da sessão atual. */
     static <T> void carregarPagina(BorderPane vista, Callable<T> consulta, Consumer<T> mostrar) {
+        carregarPagina(vista, false, consulta, mostrar);
+    }
+
+    /** As leituras do ecrã podem partilhar a ligação sem bloquear a barra de navegação. */
+    static <T> void carregarPagina(BorderPane vista, boolean mysql, Callable<T> consulta, Consumer<T> mostrar) {
         var conteudo = vista.getCenter();
         var estado = mensagem("");
         estado.setPadding(new javafx.geometry.Insets(12));
         vista.setBottom(estado);
         conteudo.setVisible(false);
-        executarConta(vista, null, estado, consulta, resultado -> {
+        Callable<T> leitura = mysql ? () -> DatabaseConnection.inTransaction(consulta::call) : consulta;
+        var tarefa = executar(vista, null, estado, leitura, resultado -> {
             conteudo.setVisible(true);
             vista.setBottom(null);
             mostrar.accept(resultado);
+        }, false);
+        // Abandonar a página cancela apenas a sua leitura, nunca gravações.
+        javafx.beans.value.ChangeListener<javafx.scene.Scene> cancelar = (obs, anterior, atual) -> {
+            if (atual == null && !tarefa.isDone()) tarefa.cancel(false);
+        };
+        vista.sceneProperty().addListener(cancelar);
+        tarefa.stateProperty().addListener((obs, anterior, atual) -> {
+            if (tarefa.isDone()) vista.sceneProperty().removeListener(cancelar);
         });
     }
 
@@ -59,7 +74,7 @@ final class ControlosView {
         executar(vista, botao, estado, operacao, sucesso, true);
     }
 
-    private static <T> void executar(BorderPane vista, Button botao, Label estado,
+    private static <T> Task<T> executar(BorderPane vista, Button botao, Label estado,
                                      Callable<T> operacao, Consumer<T> sucesso, boolean bloquearVista) {
         var tarefa = new Task<T>() {
             @Override
@@ -97,6 +112,7 @@ final class ControlosView {
             }
         });
         executarEmSegundoPlano(tarefa);
+        return tarefa;
     }
 
     static void erro(Label estado, String texto) {

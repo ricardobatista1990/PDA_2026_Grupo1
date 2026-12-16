@@ -1,5 +1,8 @@
 # Integração funcional da View do PDA
 
+> **Atualização do [PR #65](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/65)** · Consulta o [README](README.md) para os comandos atuais, demonstração MySQL local e Excel. As referências a PRs anteriores abaixo documentam as fases em que foram recolhidas as evidências.
+
+
 16 de dezembro de 2026 · `feature/integracao-view-pda` · base `develop` em `e14b3273`
 
 ## Atualização depois da auditoria de 16/12
@@ -273,7 +276,7 @@ No JavaFX com MySQL local, janeiro de 2027 manteve-se ao voltar das definições
 - [D13](https://trello.com/c/HNFw39lR) · A consulta por NIF usa o catálogo MySQL. A classificação sugerida vem do último movimento acessível desse fornecedor quando a rubrica ainda está vazia. O registo manual usa NIF, denominação e CAE e mantém o fornecedor sem validação externa. Confirmei a rejeição de NIF inválido, a reutilização do mesmo ID em dois movimentos simples, numa série e numa despesa dividida, e a reversão da criação de fornecedor quando o registo falhou.
 - [D14](https://trello.com/c/aQUTBXfA) · O detalhe permite escolher um motivo do catálogo e adicionar uma nota opcional. A gravação usa a sessão e a participação validadas por `JustificacaoService`. Uma despesa apresentou o alerta de excesso e, depois de gravar, a nota apareceu no detalhe. Confirmei a ligação à despesa por consulta SQL.
 - [M08](https://trello.com/c/bRAj74j8) · O botão Escolher PDF solicita confirmação antes de associar o nome e caminho local. Ler PDF continua a servir apenas para preencher o formulário. O anexo é de um movimento individual, incluindo uma ocorrência já criada. A referência fica na transação do movimento. No MySQL local confirmei a releitura e a reversão da edição ao tentar gravar um segundo PDF. No macOS, selecionei a fatura, confirmei o aviso do caminho e retirei o anexo do rascunho antes de gravar. O ficheiro não é enviado para outro computador.
-- `DocumentoView` e `FornecedorView` são novos. As alterações desta fase abrangem `ContaController`, `AgregadosController`, `MovimentosController`, `ViewInputRules`, `ConsultaMovimentoService`, `MovimentoService`, `RegistoFaturaService` e `PersistenciaJdbcIT`. Reutilizei os DAOs, as validações e as transações existentes, sem mudar o esquema, o FXML ou o CSS.
+- `DocumentoView` e `FornecedorView` são novos. As alterações desta fase abrangem `ContaController`, `AgregadosController`, `MovimentosController`, `ValidacaoCampos`, `ConsultaMovimentoService`, `MovimentoService`, `RegistoFaturaService` e `PersistenciaJdbcIT`. Reutilizei os DAOs, as validações e as transações existentes, sem mudar o esquema, o FXML ou o CSS.
 
 ## Funcionalidades e validação
 
@@ -305,7 +308,7 @@ No JavaFX com MySQL local, janeiro de 2027 manteve-se ao voltar das definições
 
 ## Alterações e deduções
 
-- `ViewPreview` continua a abrir e redimensionar os FXML existentes. O modo normal liga-se ao MySQL. `ContaController`, `MovimentosController`, `OrcamentosController` e `AjudaController` ligam os controlos aos Services e mantêm o estado necessário à execução.
+- `AplicacaoPda` continua a abrir e redimensionar os FXML existentes. O modo normal liga-se ao MySQL. `ContaController`, `MovimentosController`, `OrcamentosController` e `AjudaController` ligam os controlos aos Services e mantêm o estado necessário à execução.
 - O login persistido mantém a identidade como instância canónica do `AuthService`; perfil, participação e operações seguintes reutilizam a sessão. A edição do perfil grava pelo DAO dentro de uma transação.
 - Fechos, metas e preferências usam os respetivos Services/DAOs existentes. Não é calculado um saldo individual por meta, pois o Model não guarda contribuições por objetivo, nem se persiste moeda sem suporte no esquema.
 - Reutilizei o caminho em memória já implementado para as operações pessoais. Os dados vêm dos campos preenchidos pelo utilizador, dos catálogos consultados e dos cálculos do domínio. A View não cria identificadores persistidos nem atribui permissões para contornar os Services.
@@ -351,7 +354,7 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 ## Inventário e correções
 
-- Criei `AgregadosController`, `PropostasController`, `DivisaoView` e `AdministracaoController`. Adaptei `ViewPreview`, `ControlosView`, `ContaController`, `MovimentosController`, `OrcamentosController` e `AjudaController`. Mantive os FXML e CSS. Os controlos de listas e formulários são preenchidos em Java com os registos disponíveis.
+- Criei `AgregadosController`, `PropostasController`, `DivisaoView` e `AdministracaoController`. Adaptei `AplicacaoPda`, `ControlosView`, `ContaController`, `MovimentosController`, `OrcamentosController` e `AjudaController`. Mantive os FXML e CSS. Os controlos de listas e formulários são preenchidos em Java com os registos disponíveis.
 - `PropostaOrcamentoService` lista as propostas pendentes da própria conta e reutiliza a resposta transacional. `ConsultaMovimentoService` obtém os dados do detalhe. `PersistenciaJdbcIT` cobre o isolamento das propostas, a segunda resposta e a precisão do fecho.
 - O login exigia uma participação pessoal também para administradores. O tipo da sessão passa a determinar a entrada. Quando só há um agregado partilhado ativo, a interface seleciona-o. Havendo vários, aguarda uma escolha explícita. As preferências dizem respeito à participação selecionada.
 - O MySQL arredondava um fecho com 876 ms para o segundo seguinte. Reproduzi a rejeição de uma reabertura 10 ms depois. `FechoMensalDaoImpl` passou a enviar segundos inteiros, em conformidade com DATETIME do dump. A repetição imediata, o teste JDBC e o percurso JavaFX passaram sem alterar o esquema.

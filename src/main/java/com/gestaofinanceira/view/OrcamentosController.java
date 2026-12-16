@@ -112,7 +112,7 @@ final class OrcamentosController {
     private record DadosAnalise(List<OrcamentoAnual> ativos, MovimentosController.DadosPainel painel) {}
 
     void ligarAnalise(BorderPane vista, Consumer<String> navegar) {
-        ControlosView.carregarPagina(vista, () -> {
+        ControlosView.carregarPagina(vista, movimentos.usaPersistencia(), () -> {
             var ativos = planosPessoais().stream().filter(OrcamentoAnual::isAtivo).toList();
             var detalhes = ativos.stream().flatMap(plano -> consultarLinhas(plano).stream()).toList();
             return new DadosAnalise(ativos, movimentos.lerAnalise(detalhes));
@@ -136,25 +136,31 @@ final class OrcamentosController {
         mensal.setId("execution-monthly");
         var estado = ControlosView.mensagem("");
         estado.setId("execution-status");
-        var exportar = new Button("Exportar execução CSV");
+        var formato = new ComboBox<String>();
+        formato.setId("execution-format");
+        formato.setAccessibleText("Formato de exportação");
+        formato.getItems().addAll("CSV", "Excel");
+        formato.setValue("CSV");
+        formato.getStyleClass().add("soft-field");
+        var exportar = new Button("Exportar execução");
         exportar.setId("execution-export");
         exportar.getStyleClass().add("outline-button");
         ControlosView.acao(exportar, () -> {
             var plano = ativos.stream().filter(p -> p.getAno() == anos.getValue()).findFirst().orElseThrow();
-            exportarExecucao(vista, exportar, estado, plano, mensal.isSelected());
+            exportarExecucao(vista, exportar, estado, plano, mensal.isSelected(), formato.getValue());
         });
 
         var fecho = (Button) vista.lookup("#go-fecho");
         var conteudo = (VBox) fecho.getParent();
         int indice = conteudo.getChildren().indexOf(fecho);
         conteudo.getChildren().remove(fecho);
-        var acoes = new FlowPane(10, 8, fecho, anos, mensal, exportar, estado);
+        var acoes = new FlowPane(10, 8, fecho, anos, mensal, formato, exportar, estado);
         acoes.getStyleClass().add("responsive-actions");
         conteudo.getChildren().add(indice, acoes);
     }
 
     private void exportarExecucao(BorderPane vista, Button botao, Label estado,
-                                  OrcamentoAnual plano, boolean mensal) {
+                                  OrcamentoAnual plano, boolean mensal, String formato) {
         var servico = movimentos.servicos().exportarExecucao;
         ControlosView.executar(vista, botao, estado, () -> servico.exportar(plano.getId(), mensal), resultado -> {
             if (resultado.getLinhas() == 0) {
@@ -163,10 +169,16 @@ final class OrcamentosController {
             }
             var seletor = new FileChooser();
             seletor.setTitle("Exportar execução de " + resultado.getAno());
-            seletor.setInitialFileName("execucao_" + resultado.getAno() + (mensal ? "_mensal.csv" : ".csv"));
-            seletor.getExtensionFilters().add(new FileChooser.ExtensionFilter("Ficheiro CSV", "*.csv"));
+            String extensao = "Excel".equals(formato) ? ".xlsx" : ".csv";
+            seletor.setInitialFileName("execucao_" + resultado.getAno() + (mensal ? "_mensal" : "") + extensao);
+            seletor.getExtensionFilters().add(new FileChooser.ExtensionFilter(formato, "*" + extensao));
             var destino = seletor.showSaveDialog(vista.getScene().getWindow());
             if (destino != null) {
+                String nome = destino.getName().toLowerCase(Locale.ROOT);
+                if (!nome.endsWith(extensao)) {
+                    estado.setText("Escolhe um nome terminado em " + extensao);
+                    return;
+                }
                 ControlosView.executar(vista, botao, estado,
                         () -> servico.guardar(resultado, destino.toPath()),
                         ficheiro -> estado.setText("Exportação guardada em " + ficheiro.getFileName() + "."));
@@ -200,7 +212,7 @@ final class OrcamentosController {
         }
         Runnable atualizar = () -> {
             periodo = YearMonth.of(ano.getValue(), mes.getValue());
-            ControlosView.carregarPagina(vista, () -> {
+            ControlosView.carregarPagina(vista, movimentos.usaPersistencia(), () -> {
                 var dados = lerPlano(false);
                 return new DadosResumo(dados, movimentos.indicadores(periodo, dados.linhas()));
             }, resultado -> {
@@ -260,7 +272,7 @@ final class OrcamentosController {
         var projecao = (GridPane) vista.lookup("#annual-month-projection");
         var estado = ControlosView.mensagem("");
         boolean gerir = movimentos.gestorAtual();
-        ControlosView.carregarPagina(vista, () -> lerPlano(gerir),
+        ControlosView.carregarPagina(vista, movimentos.usaPersistencia(), () -> lerPlano(gerir),
                 dados -> mostrarDetalhe(vista, navegar, resumo, editor, projecao, estado, gerir, dados));
     }
 
@@ -489,8 +501,10 @@ final class OrcamentosController {
         };
         tipo.valueProperty().addListener((obs, anterior, atual) -> filtrar.run());
         var carregar = botao("Carregar catálogo", "outline-button", () -> { });
-        ControlosView.acao(carregar, () -> ControlosView.executar(vista, carregar, estado,
-                () -> movimentos.catalogo().listar(false), lista -> {
+        ControlosView.acao(carregar, () -> {
+            boolean atualizarCatalogo = !catalogo.isEmpty();
+            ControlosView.executar(vista, carregar, estado,
+                () -> movimentos.rubricasAtivas(atualizarCatalogo), lista -> {
                     catalogo.clear();
                     for (var linha : doAno) catalogo.add(linha.getRubrica());
                     for (var rubrica : lista) {
@@ -498,7 +512,8 @@ final class OrcamentosController {
                     }
                     filtrar.run();
                     if (lista.isEmpty()) estado.setText("O catálogo não tem rubricas ativas.");
-                }));
+                });
+        });
         var acoes = new FlowPane(8, 8, carregar, adicionar, alterar, retirar, confirmar,
                 acaoRascunho(vista, plano, estado, navegar));
         acoes.getStyleClass().add("responsive-actions");
@@ -584,7 +599,7 @@ final class OrcamentosController {
         Runnable atualizar = () -> {
             excessos.getChildren().clear();
             periodo = meses.getValue();
-            ControlosView.carregarPagina(vista, () -> {
+            ControlosView.carregarPagina(vista, movimentos.usaPersistencia(), () -> {
                 var faltam = fecho.mesesPorFecharNoAno(agregado, periodo.getYear(), movimentos.fechosPessoais());
                 var plano = planoSelecionado();
                 int seguinte = periodo.getYear() + 1;
@@ -728,7 +743,7 @@ final class OrcamentosController {
 
     void ligarExportacao(BorderPane vista) {
         atualizarContexto();
-        ControlosView.carregarPagina(vista, () -> lerPlano(false), dados -> mostrarExportacao(vista, dados));
+        ControlosView.carregarPagina(vista, movimentos.usaPersistencia(), () -> lerPlano(false), dados -> mostrarExportacao(vista, dados));
     }
 
     private void mostrarExportacao(BorderPane vista, DadosPlano dados) {
@@ -738,11 +753,12 @@ final class OrcamentosController {
         var estado = ControlosView.mensagem("");
         var previa = new VBox(10);
         painel.getChildren().setAll(titulo("Resumo da exportação"), estado, previa);
-        texto(vista, "page-subtitle", "Exportação do orçamento anual em CSV ou PDF");
+        texto(vista, "page-subtitle", "Exportação do orçamento anual");
         texto(vista, "budget-export-description", "As previsões anuais por rubrica são sempre incluídas. "
                 + "Podes acrescentar a repartição pelos doze meses.");
         ComboBox<String> formato = escolha(vista, "export-format");
         formato.getItems().setAll("CSV", "PDF");
+        if (movimentos.usaPersistencia()) formato.getItems().add("Excel");
         formato.setValue("CSV");
         ComboBox<String> periodos = escolha(vista, "export-period");
         String ano = "Ano completo · " + periodo.getYear();
@@ -764,7 +780,17 @@ final class OrcamentosController {
         ControlosView.acao(visualizar, () -> {
             limpar.run();
             boolean mensal = meses.isSelected();
-            if ("PDF".equals(formato.getValue())) {
+            if ("Excel".equals(formato.getValue())) {
+                ControlosView.executarConta(vista, visualizar, estado,
+                        () -> movimentos.servicos().exportarExecucao.exportar(plano.getId(), mensal),
+                        resultado -> {
+                            var resumo = resultado.getTotaisDoAno();
+                            previa.getChildren().addAll(titulo("Orçamento · Execução · Desvios"),
+                                    linha("Saldo previsto", moeda(resumo.saldoOrcamentado())),
+                                    linha("Saldo realizado", moeda(resumo.saldo())),
+                                    linha("Desvio", moeda(resumo.desvioTotal())));
+                        });
+            } else if ("PDF".equals(formato.getValue())) {
                 ControlosView.executarConta(vista, visualizar, estado,
                         () -> new PreviaOrcamentoPdf(exportacao.gerarPdf(plano, doAno, mensal), 0),
                         documento -> documento.mostrar(vista, previa, estado));
@@ -778,7 +804,8 @@ final class OrcamentosController {
         ControlosView.acao(guardar, () -> {
             boolean pdf = "PDF".equals(formato.getValue());
             boolean mensal = meses.isSelected();
-            String extensao = pdf ? ".pdf" : ".csv";
+            boolean excel = "Excel".equals(formato.getValue());
+            String extensao = excel ? ".xlsx" : pdf ? ".pdf" : ".csv";
             var seletor = new FileChooser();
             seletor.setTitle("Exportar orçamento anual");
             seletor.setInitialFileName("orcamento-" + plano.getAno() + extensao);
@@ -791,6 +818,10 @@ final class OrcamentosController {
                 return;
             }
             ControlosView.executarConta(vista, guardar, estado, () -> {
+                if (excel) {
+                    var servico = movimentos.servicos().exportarExecucao;
+                    return servico.guardar(servico.exportar(plano.getId(), mensal), destino.toPath());
+                }
                 if (pdf) {
                     return exportacao.guardarPdf(exportacao.gerarPdf(plano, doAno, mensal), destino.toPath());
                 }

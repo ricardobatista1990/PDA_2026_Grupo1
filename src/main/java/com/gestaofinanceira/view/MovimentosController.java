@@ -494,7 +494,8 @@ final class MovimentosController {
         ControlosView.acao(carregar, () -> {
             guardar.setDisable(true);
             boolean carregarPeriodos = conta.usaPersistencia() && original == null;
-            ControlosView.executar(vista, carregar, estado, () -> new Catalogos(catalogo().listar(false),
+            boolean atualizarCatalogo = !categorias.isEmpty();
+            ControlosView.executar(vista, carregar, estado, () -> new Catalogos(rubricasAtivas(atualizarCatalogo),
                     carregarPeriodos ? servicos().periodicidadeDao.listarTodos() : List.of()), catalogos -> {
                 var lista = catalogos.rubricas();
                 periodos.clear();
@@ -772,7 +773,7 @@ final class MovimentosController {
     }
 
     void ligarPainel(BorderPane vista, Consumer<String> navegar, Supplier<List<LinhaOrcamento>> linhas) {
-        ControlosView.carregarPagina(vista, () -> lerPainel(linhas.get(), new FiltroMovimentos()),
+        ControlosView.carregarPagina(vista, conta.usaPersistencia(), () -> lerPainel(linhas.get(), new FiltroMovimentos()),
                 dados -> mostrarPainel(vista, navegar, dados));
     }
 
@@ -1051,7 +1052,7 @@ final class MovimentosController {
 
     void ligarPoupanca(BorderPane vista, Supplier<List<LinhaOrcamento>> linhas) {
         var servico = conta.usaPersistencia() ? new ObjetivosPoupancaService(conta.autenticacao()) : null;
-        ControlosView.carregarPagina(vista, () -> lerMetas(linhas.get(), servico),
+        ControlosView.carregarPagina(vista, conta.usaPersistencia(), () -> lerMetas(linhas.get(), servico),
                 dados -> mostrarMetas(vista, linhas, servico, dados));
     }
 
@@ -1259,11 +1260,16 @@ final class MovimentosController {
             ControlosView.executarConta(vista, guardar, estado, () -> original == null
                     ? servico.criar(sessao, texto, escolhido.get())
                     : servico.editarNomeEEstado(sessao, original, texto, ativo), nova -> {
+                if (conta.usaPersistencia()) servicos().invalidarRubricas();
                 selecionarRubrica(formulario, null);
                 estado.setText("Rubrica guardada · " + nova.getNome());
                 carregar.fire();
             });
         });
+    }
+
+    List<Rubrica> rubricasAtivas(boolean atualizar) {
+        return conta.usaPersistencia() ? servicos().rubricasAtivas(atualizar) : catalogo().listar(false);
     }
 
     CatalogoRubricasService catalogo() {
