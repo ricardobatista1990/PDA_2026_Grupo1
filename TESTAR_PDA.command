@@ -1,17 +1,38 @@
 #!/bin/zsh
 set -e
 
+modo="${1:-}"
+uso='Uso: ./TESTAR_PDA.command [--memoria | --preview | --check | --verificar-bd | --ajuda]'
+if (( $# > 1 )); then
+    print -u2 -- "$uso"
+    exit 2
+fi
+
+case "$modo" in
+    --ajuda|--help|-h)
+        print -- "$uso"
+        exit 0
+        ;;
+    ""|--memoria|--preview|--check|--verificar-bd) ;;
+    *)
+        print -u2 -- "$uso"
+        exit 2
+        ;;
+esac
+
 cd -- "${0:A:h}"
 export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
 
-if [[ "${1:-}" == "--verificar-bd" ]]; then
-    exec mvn -B -ntp compile org.codehaus.mojo:exec-maven-plugin:3.5.0:exec \
-        -Dexec.executable="$JAVA_HOME/bin/java" \
-        '-Dexec.args=-classpath %classpath com.gestaofinanceira.diagnostico.VerificarBaseDados'
-fi
-
-if [[ "${1:-}" == "--memoria" ]]; then
-    exec mvn javafx:run -Djavafx.args=--memoria
-fi
-
-exec mvn javafx:run
+case "$modo" in
+    --verificar-bd)
+        exec mvn -B -ntp compile org.codehaus.mojo:exec-maven-plugin:3.5.0:exec \
+            -Dexec.executable="$JAVA_HOME/bin/java" \
+            '-Dexec.args=-classpath %classpath com.gestaofinanceira.diagnostico.VerificarBaseDados'
+        ;;
+    "")
+        exec mvn javafx:run
+        ;;
+    *)
+        exec mvn javafx:run "-Djavafx.args=$modo"
+        ;;
+esac

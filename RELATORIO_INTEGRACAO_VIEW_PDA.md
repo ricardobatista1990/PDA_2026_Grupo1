@@ -305,3 +305,7 @@ O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal,
 
 - As gravações de objetivos seguem a mesma ordem de bloqueios que os fechos e as alterações de orçamento. Uma mudança de orçamento bloqueia a origem e o destino e confirma que o objetivo ainda pertence à origem antes de gravar.
 - O teste JDBC isolado confirmou que uma alteração aguarda o desbloqueio do agregado de destino. Após uma tentativa que excedeu esse prazo, o objetivo continuou no orçamento de origem. Ao repetir, a mudança e a desativação foram gravadas e relidas. O percurso JavaFX confirmou a criação e a leitura das metas.
+
+## Opções do lançador
+
+`./TESTAR_PDA.command --ajuda` mostra os modos disponíveis. O lançador encaminha `--memoria`, `--preview` e `--check` para o JavaFX e mantém `--verificar-bd` para o diagnóstico em leitura. Uma opção desconhecida ou vários argumentos fazem o comando terminar com código 2 antes de abrir a aplicação. Foram verificados oito percursos do lançador. A execução real com `--check` confirmou a verificação de 25 ecrãs.
