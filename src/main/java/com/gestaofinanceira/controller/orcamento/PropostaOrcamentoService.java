@@ -74,6 +74,24 @@ public class PropostaOrcamentoService {
         this.estadoDao = new EstadoParticipacaoDaoImpl();
     }
 
+    /** Cria o rascunho e as linhas numa só transação, após revisão pelo gestor. */
+    public OrcamentoAnual criarRascunhoPeloAnoAnterior(Long agregadoId, int ano, List<LinhaOrcamento> revistas) {
+        exigirSessao();
+        return DatabaseConnection.inTransaction(() -> {
+            var destino = new OrcamentoService(autenticacao).criarOrcamento(agregadoId, ano);
+            var gravadas = guardarPropostaPeloAnoAnterior(destino.getId());
+            // Se o catálogo mudou durante a revisão, reverter também a criação do orçamento.
+            for (var linha : gravadas) {
+                var revista = procurarLinha(revistas, linha.getRubrica());
+                if (revistas.size() != gravadas.size() || revista == null
+                        || revista.getValorPrevisto().compareTo(linha.getValorPrevisto()) != 0) {
+                    throw new IllegalStateException("A proposta mudou. Revê os valores antes de guardar.");
+                }
+            }
+            return destino;
+        });
+    }
+
     /** Copia as linhas elegíveis do ano anterior para o orçamento em preparação. */
     public List<LinhaOrcamento> guardarPropostaPeloAnoAnterior(Long orcamentoId) {
         var linhasDao = new LinhaOrcamentoDaoImpl();

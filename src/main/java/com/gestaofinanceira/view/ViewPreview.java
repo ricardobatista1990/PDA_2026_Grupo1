@@ -332,7 +332,7 @@ public final class ViewPreview extends Application {
             case "budget" -> orcamentos.ligarResumo(vista);
             case "orcamento-detalhe" -> orcamentos.ligarDetalhe(vista, navegar);
             case "orcamento-exportar" -> orcamentos.ligarExportacao(vista);
-            case "fecho" -> orcamentos.ligarFechos(vista);
+            case "fecho" -> orcamentos.ligarFechos(vista, navegar);
             case "settings" -> {
                 setLabelText(vista, "#page-subtitle", "Conta e opções de gestão");
                 ligarPreferencias(vista);

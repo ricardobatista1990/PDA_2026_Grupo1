@@ -587,6 +587,19 @@ class PersistenciaJdbcIT {
         assertEquals(valor, concluido.linhasPropostas().get(0).getValorPrevisto());
         assertTrue(dao.procurarPorAgregadoEAno(agregadoId, ano + 1).isEmpty());
         assertThrows(IllegalStateException.class, () -> fechos.reabrirMes(agregadoId, dezembro, agora.plusMinutes(1)));
+
+        var propostas = new PropostaOrcamentoService(auth);
+        assertThrows(IllegalStateException.class,
+                () -> propostas.criarRascunhoPeloAnoAnterior(agregadoId, ano + 1, List.of()));
+        assertTrue(dao.procurarPorAgregadoEAno(agregadoId, ano + 1).isEmpty());
+        var rascunho = propostas.criarRascunhoPeloAnoAnterior(agregadoId, ano + 1, concluido.linhasPropostas());
+        assertFalse(dao.procurarPorId(rascunho.getId()).orElseThrow().isConfirmado());
+        var copiadas = orcamentos.consultarDetalhe(rascunho.getId());
+        assertEquals(1, copiadas.size());
+        assertEquals(valor, copiadas.get(0).getValorPrevisto());
+        assertThrows(IllegalStateException.class,
+                () -> propostas.criarRascunhoPeloAnoAnterior(agregadoId, ano + 1, concluido.linhasPropostas()));
+        assertEquals(1, orcamentos.consultarDetalhe(rascunho.getId()).size());
     }
 
     @Test
