@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.chart.CategoryAxis?>
+<?import javafx.scene.chart.LineChart?>
+<?import javafx.scene.chart.NumberAxis?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.RowConstraints?>
+<?import javafx.scene.layout.VBox?>
+
+<!-- Análise e alertas · referência Fidelidade Codex · dados da demonstração -->
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900"
+            stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center>
+        <VBox spacing="20" styleClass="content">
+            <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+            <Button id="go-fecho" text="Fechar mês ou ano" styleClass="outline-button"/>
+            <GridPane id="analysis-grid" hgap="16" vgap="16" VBox.vgrow="ALWAYS" styleClass="page-grid">
+                <columnConstraints>
+                    <ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.334"/>
+                </columnConstraints>
+                <rowConstraints><RowConstraints/><RowConstraints vgrow="ALWAYS"/></rowConstraints>
+                <VBox spacing="8" styleClass="card, annual-metric">
+                    <Label text="Despesa real" styleClass="section-title"/><Label id="analysis-expenses" text="1.215,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
+                </VBox>
+                <VBox GridPane.columnIndex="1" spacing="8" styleClass="card, annual-metric">
+                    <Label text="Orçamento" styleClass="section-title"/><Label id="analysis-budget" text="1.550,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
+                </VBox>
+                <VBox GridPane.columnIndex="2" spacing="8" styleClass="card, annual-metric, deviation-card">
+                    <Label id="analysis-difference-title" text="Desvio favorável" styleClass="section-title"/><Label id="analysis-difference" text="+335,00 €" styleClass="metric-value, compact-value"/>
+                </VBox>
+                <VBox id="category-execution" GridPane.rowIndex="1" spacing="26" styleClass="card, dashboard-panel">
+                    <Label text="Execução por categoria" styleClass="section-title"/>
+                    <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
+                        <HBox alignment="CENTER_LEFT"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="83% · Atenção" styleClass="caption, warning"/></HBox>
+                        <ProgressBar progress="0.83" maxWidth="Infinity" styleClass="warning"/>
+                    </VBox>
+                    <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
+                        <HBox alignment="CENTER_LEFT"><Label text="Alimentação"/><Region HBox.hgrow="ALWAYS"/><Label text="71% · Dentro do limite" styleClass="caption, positive"/></HBox>
+                        <ProgressBar progress="0.71" maxWidth="Infinity" styleClass="positive"/>
+                    </VBox>
+                    <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
+                        <HBox alignment="CENTER_LEFT"><Label text="Transportes"/><Region HBox.hgrow="ALWAYS"/><Label text="73% · Dentro do limite" styleClass="caption, positive"/></HBox>
+                        <ProgressBar progress="0.73" maxWidth="Infinity" styleClass="positive"/>
+                    </VBox>
+                </VBox>
+                <VBox id="forecast-alerts" GridPane.rowIndex="1" GridPane.columnIndex="2" spacing="16" styleClass="card, alert-panel">
+                    <Label text="Alertas e previsão" styleClass="section-title"/>
+                    <Label text="Habitação · 83%" styleClass="warning"/>
+                    <Label text="Estás perto do limite de 900 €." wrapText="true" styleClass="caption, muted"/>
+                    <Region VBox.vgrow="ALWAYS"/>
+                    <VBox spacing="6" styleClass="soft-summary">
+                        <Label text="Previsão de fim do mês" styleClass="caption, muted"/><Label text="2.144,12 €" styleClass="section-title"/>
+                    </VBox>
+                    <Label text="Previsão: extrapolação da média diária até 30/11, dados de 17/11." wrapText="true" styleClass="caption, muted"/>
+                    <Button text="Simular um excesso" maxWidth="Infinity" styleClass="action-button"/>
+                </VBox>
+                <VBox GridPane.rowIndex="2" GridPane.columnSpan="3" spacing="10" styleClass="card, chart-panel">
+                    <Label text="Evolução das despesas" styleClass="section-title"/>
+                    <Label id="analysis-chart-caption" text="Valores mensais de demonstração · euros" styleClass="caption, muted"/>
+                    <LineChart id="monthly-expenses-chart" accessibleText="Gráfico de linha com as despesas mensais de junho a novembro de 2026" animated="false" createSymbols="true" legendVisible="false" minHeight="220" VBox.vgrow="ALWAYS" styleClass="margem-chart">
+                        <xAxis><CategoryAxis label="Mês"/></xAxis>
+                        <yAxis><NumberAxis label="Despesas (€)" lowerBound="0" upperBound="1600" tickUnit="400" forceZeroInRange="true"/></yAxis>
+                    </LineChart>
+                </VBox>
+            </GridPane>
+        </VBox>
+    </center>
+</BorderPane>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.PasswordField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center><VBox spacing="20" styleClass="content">
+        <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+        <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
+
+            <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
+                <VBox spacing="10" styleClass="card"><Label text="Dados pessoais" styleClass="section-title"/>
+                    <GridPane hgap="12" vgap="10" styleClass="form-grid">
+                        <VBox spacing="5"><Label text="Nome" styleClass="caption, muted"/><TextField id="profile-name" styleClass="soft-field"/></VBox>
+                        <VBox spacing="5" GridPane.columnIndex="1"><Label text="E-mail" styleClass="caption, muted"/><TextField id="profile-email" styleClass="soft-field"/></VBox>
+                        <VBox spacing="5" GridPane.rowIndex="1"><Label text="NIF (opcional)" styleClass="caption, muted"/><TextField id="profile-nif" promptText="9 algarismos" styleClass="soft-field"/></VBox>
+                        <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Idioma" styleClass="caption, muted"/><ComboBox id="profile-language" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                        <VBox spacing="5" GridPane.rowIndex="2"><Label text="Palavra-passe atual" styleClass="caption, muted"/><PasswordField id="profile-password" styleClass="soft-field"/></VBox>
+                        <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="1"><Label text="Nova palavra-passe (opcional)" styleClass="caption, muted"/><PasswordField id="profile-new-password" styleClass="soft-field"/></VBox>
+                    </GridPane>
+                    <Label id="profile-status" wrapText="true" styleClass="caption, muted"/><Button id="profile-save" text="Guardar alterações" styleClass="action-button"/>
+                </VBox>
+                <VBox spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Zona de atenção" styleClass="section-title"/><Label text="Desativar conta" styleClass="danger-title"/><Label text="Ao desativar a conta, perdes o acesso. Confirma esta ação antes de avançar." wrapText="true" styleClass="small, muted"/><Button id="go-definicoes" text="Ver opções de desativação" styleClass="outline-button"/></VBox>
+            </GridPane>
+        </VBox>
+    </VBox></center>
+</BorderPane>

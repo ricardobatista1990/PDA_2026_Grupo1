@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.PasswordField?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem, public-page">
+    <center><VBox id="auth-shell" maxWidth="720" spacing="20" styleClass="auth-content">
+        <fx:include source="auth-header.fxml"/>
+        <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
+
+            <VBox spacing="10" styleClass="card, prototype-card">
+                <Label text="Bem-vindo de volta" styleClass="section-title"/>
+                <GridPane hgap="12" vgap="12" styleClass="form-grid">
+                    <VBox spacing="5"><Label text="E-mail" styleClass="caption, muted"/><TextField id="login-email" promptText="nome@exemplo.pt" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.columnIndex="1"><Label text="Palavra-passe" styleClass="caption, muted"/><PasswordField id="login-password" promptText="A tua palavra-passe" styleClass="soft-field"/></VBox>
+                </GridPane>
+                <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="login-submit" text="Entrar" styleClass="action-button"/><Button id="go-criar-conta" text="Criar conta" styleClass="outline-button"/><Button id="go-recuperar-senha" text="Esqueci-me da palavra-passe" styleClass="outline-button"/><Button id="go-ajuda" text="Ajuda" styleClass="outline-button"/></FlowPane>
+                <Label id="login-status" wrapText="true" text="As contas desta versão existem apenas enquanto a aplicação está aberta." styleClass="caption, muted"/>
+            </VBox>
+        </VBox>
+    </VBox></center>
+</BorderPane>

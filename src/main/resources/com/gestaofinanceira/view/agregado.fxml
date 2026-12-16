@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.image.Image?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.RowConstraints?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<!-- Visão geral do agregado · Fidelidade Codex · dados da demonstração -->
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900"
+            stylesheets="@margem.css" styleClass="margem, agregado">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center>
+        <VBox spacing="20" styleClass="content">
+            <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+            <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-membros" text="Gerir membros e convites" styleClass="outline-button"/><Button id="go-registar-movimento" text="Dividir nova despesa" styleClass="action-button"/></FlowPane>
+            <GridPane id="group-grid" hgap="16" vgap="16" VBox.vgrow="ALWAYS" styleClass="page-grid">
+                <columnConstraints>
+                    <ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.334"/>
+                </columnConstraints>
+                <rowConstraints><RowConstraints/><RowConstraints vgrow="ALWAYS"/><RowConstraints/></rowConstraints>
+                <VBox spacing="8" styleClass="card, annual-metric, group-metric">
+                    <Label text="Saldo do agregado" styleClass="caption, muted"/><Label text="1.540,00 €" styleClass="metric-value, compact-value"/>
+                </VBox>
+                <VBox GridPane.columnIndex="1" spacing="8" styleClass="card, annual-metric, group-metric">
+                    <Label text="Taxa de poupança" styleClass="caption, muted"/><Label text="32,1%" styleClass="metric-value, compact-value"/>
+                </VBox>
+                <VBox GridPane.columnIndex="2" spacing="8" styleClass="card, annual-metric, group-metric">
+                    <Label text="Desvio favorável" styleClass="caption, muted"/><Label text="+140,00 €" styleClass="metric-value, compact-value"/>
+                </VBox>
+                <VBox id="group-budget" GridPane.rowIndex="1" spacing="22" styleClass="card, dashboard-panel, group-panel">
+                    <Label text="Orçamento comum" styleClass="section-title"/>
+                    <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
+                        <HBox alignment="CENTER_LEFT" maxWidth="Infinity"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="1.050 € / 1.200 €" styleClass="caption, muted"/></HBox>
+                        <ProgressBar progress="0.88" maxWidth="Infinity" styleClass="warning"/><Label text="88% do limite" styleClass="caption, warning"/>
+                    </VBox>
+                    <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
+                        <HBox alignment="CENTER_LEFT" maxWidth="Infinity"><Label text="Alimentação"/><Region HBox.hgrow="ALWAYS"/><Label text="550 € / 700 €" styleClass="caption, muted"/></HBox>
+                        <ProgressBar progress="0.79" maxWidth="Infinity" styleClass="group-progress"/><Label text="79% do limite" styleClass="caption, group-accent"/>
+                    </VBox>
+                    <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
+                        <HBox alignment="CENTER_LEFT" maxWidth="Infinity"><Label text="Transportes"/><Region HBox.hgrow="ALWAYS"/><Label text="180 € / 220 €" styleClass="caption, muted"/></HBox>
+                        <ProgressBar progress="0.82" maxWidth="Infinity" styleClass="warning"/><Label text="82% do limite" styleClass="caption, warning"/>
+                    </VBox>
+                </VBox>
+                <VBox id="shared-expenses" GridPane.rowIndex="1" GridPane.columnIndex="2" spacing="12" styleClass="card, shared-panel">
+                    <Label text="Despesas partilhadas" styleClass="section-title"/>
+                    <HBox id="shared-expense-market" accessibleRole="BUTTON" accessibleText="Abrir detalhe da despesa partilhada Compras para casa" focusTraversable="true" alignment="CENTER_LEFT" spacing="8" styleClass="shared-expense">
+                        <StackPane styleClass="transaction-icon"><ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/receipt.png"/></ImageView></StackPane>
+                        <VBox spacing="3"><Label text="Compras para casa" styleClass="caption"/><Label text="Ana · Pendente" styleClass="caption, muted"/></VBox>
+                        <Region HBox.hgrow="ALWAYS"/><Label text="60,00 €" styleClass="caption"/>
+                    </HBox>
+                    <HBox id="shared-expense-home" accessibleRole="BUTTON" accessibleText="Abrir detalhe da despesa partilhada Luz e água" focusTraversable="true" alignment="CENTER_LEFT" spacing="8" styleClass="shared-expense">
+                        <StackPane styleClass="transaction-icon"><ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/house.png"/></ImageView></StackPane>
+                        <VBox spacing="3"><Label text="Luz e água" styleClass="caption"/><Label text="Ryan · Aceite" styleClass="caption, muted"/></VBox>
+                        <Region HBox.hgrow="ALWAYS"/><Label text="96,00 €" styleClass="caption"/>
+                    </HBox>
+                    <Region VBox.vgrow="ALWAYS"/>
+                    <Button id="go-registar-movimento" text="Dividir nova despesa" maxWidth="Infinity" styleClass="action-button"/>
+                </VBox>
+                <GridPane id="group-summary" GridPane.rowIndex="2" GridPane.columnSpan="3" hgap="20" vgap="10" styleClass="summary-panel, group-summary">
+                    <columnConstraints>
+                        <ColumnConstraints percentWidth="25"/><ColumnConstraints percentWidth="25"/><ColumnConstraints percentWidth="25"/><ColumnConstraints percentWidth="25"/>
+                    </columnConstraints>
+                    <HBox alignment="CENTER_LEFT" spacing="6">
+                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/income.png"/></ImageView><Label text="Receitas" styleClass="caption"/></HBox><Label text="4.800,00 €" styleClass="small"/></VBox>
+                    </HBox>
+                    <HBox GridPane.columnIndex="1" alignment="CENTER_LEFT" spacing="6">
+                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/expenses.png"/></ImageView><Label text="Despesas" styleClass="caption"/></HBox><Label text="3.260,00 €" styleClass="small"/></VBox>
+                    </HBox>
+                    <HBox GridPane.columnIndex="2" alignment="CENTER_LEFT" spacing="6">
+                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/calendar-days.png"/></ImageView><Label text="Previsão · 30/11" styleClass="caption"/></HBox><Label text="5.752,94 €" styleClass="small"/></VBox>
+                    </HBox>
+                    <HBox GridPane.columnIndex="3" alignment="CENTER_LEFT" spacing="6">
+                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/traffic-light.png"/></ImageView><Label text="Semáforo" styleClass="caption"/></HBox><Label text="Atenção · 87,5%" styleClass="small"/></VBox>
+                    </HBox>
+                </GridPane>
+            </GridPane>
+        </VBox>
+    </center>
+</BorderPane>

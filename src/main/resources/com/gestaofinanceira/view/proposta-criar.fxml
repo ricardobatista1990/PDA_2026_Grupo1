@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center><VBox spacing="20" styleClass="content">
+        <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+        <VBox spacing="16" styleClass="page-body">
+            <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-propostas" text="Voltar às propostas" styleClass="outline-button"/><Button id="go-orcamento-detalhe" text="Ver orçamento anual" styleClass="outline-button"/></FlowPane>
+            <VBox spacing="12" styleClass="card">
+                <Label text="Valores anuais" styleClass="section-title"/>
+                <Label text="Os valores desta demonstração são exemplos fixos. A média mensal não é recalculada ao editar os campos." wrapText="true" styleClass="small, muted"/>
+                <GridPane hgap="16" vgap="12" styleClass="form-grid">
+                    <VBox spacing="5"><Label text="Nome da proposta" styleClass="caption, muted"/><TextField text="Proposta equilibrada" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.columnIndex="1"><Label text="Ano" styleClass="caption, muted"/><ComboBox id="proposal-year" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1"><Label text="Rendimento anual previsto (€)" styleClass="caption, muted"/><TextField id="proposal-income-annual" text="24000,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Habitação anual (€)" styleClass="caption, muted"/><TextField id="proposal-housing-annual" text="10800,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="2"><Label text="Alimentação anual (€)" styleClass="caption, muted"/><TextField id="proposal-food-annual" text="5400,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="1"><Label text="Transportes anual (€)" styleClass="caption, muted"/><TextField id="proposal-transport-annual" text="2400,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="3"><Label text="Outras rubricas anual (€)" styleClass="caption, muted"/><TextField id="proposal-other-annual" promptText="0,00" styleClass="soft-field"/></VBox>
+                </GridPane>
+                <Label text="A projeção mensal real será calculada a partir dos valores anuais pelo serviço. Esta demonstração não atualiza os valores automaticamente." wrapText="true" styleClass="caption, info"/>
+            </VBox>
+            <VBox spacing="10" styleClass="card">
+                <Label text="Pré-visualização" styleClass="section-title"/>
+                <Label text="Despesas anuais previstas · 18.600 €" styleClass="small"/>
+                <Label text="Média mensal calculada · 1.550 €" styleClass="small, muted"/>
+                <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-propostas" text="Cancelar" styleClass="outline-button"/><Button text="Guardar proposta" styleClass="action-button"/></FlowPane>
+                <Label text="Guardar é apenas visual nesta versão; os dados não são persistidos." wrapText="true" styleClass="caption, muted"/>
+            </VBox>
+        </VBox>
+    </VBox></center>
+</BorderPane>

@@ -1,0 +1,457 @@
+package com.gestaofinanceira.view;
+
+import com.gestaofinanceira.controller.orcamento.OrcamentoService;
+import com.gestaofinanceira.controller.fecho.FechoService;
+import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
+import com.gestaofinanceira.controller.alertas.AlertaService;
+import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.service.exportarOrcamento.ExportService;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ProgressBar;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
+
+import java.math.BigDecimal;
+import java.text.NumberFormat;
+import java.time.LocalDateTime;
+import java.time.Month;
+import java.time.YearMonth;
+import java.time.format.TextStyle;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+import java.util.stream.IntStream;
+
+final class OrcamentosController {
+    private static final Locale PORTUGAL = Locale.forLanguageTag("pt-PT");
+
+    private final OrcamentoService orcamentos = new OrcamentoService();
+    private final ExportService exportacao = new ExportService();
+    private final FechoService fecho = new FechoService(new DespesaRecorrenteService(true));
+    private final AlertaService alertas = new AlertaService();
+    private final MovimentosController movimentos;
+    private final List<OrcamentoAnual> planos = new ArrayList<>();
+    private final List<LinhaOrcamento> linhas = new ArrayList<>();
+    private YearMonth periodo = YearMonth.now();
+
+    OrcamentosController(MovimentosController movimentos) {
+        this.movimentos = movimentos;
+    }
+
+    private List<OrcamentoAnual> planosPessoais() {
+        return orcamentos.consultarOrcamentos(movimentos.membro(), planos);
+    }
+
+    private OrcamentoAnual planoSelecionado() {
+        return planosPessoais().stream().filter(p -> p.getAno() == periodo.getYear()).findFirst().orElse(null);
+    }
+
+    List<LinhaOrcamento> linhasPessoais() {
+        var agregado = movimentos.membro().getAgregado();
+        return linhas.stream().filter(l -> l.getOrcamentoAnual().isAtivo()
+                && l.getOrcamentoAnual().getAgregado() == agregado).toList();
+    }
+
+    void ligarResumo(BorderPane vista) {
+        texto(vista, "page-subtitle", "Orçamentos desta execução · valores anuais por rubrica");
+        ComboBox<Integer> ano = escolha(vista, "budget-year");
+        ComboBox<Month> mes = escolha(vista, "budget-month");
+        ano.getItems().setAll(IntStream.rangeClosed(OrcamentoAnual.ANO_MINIMO, OrcamentoAnual.ANO_MAXIMO).boxed().toList());
+        mes.getItems().setAll(Month.values());
+        mes.setCellFactory(ignored -> celulaMes());
+        mes.setButtonCell(celulaMes());
+        ano.setValue(periodo.getYear());
+        mes.setValue(periodo.getMonth());
+        for (ComboBox<?> escolha : List.of(ano, mes)) {
+            escolha.setDisable(false);
+            escolha.setTooltip(null);
+            escolha.setAccessibleHelp(null);
+        }
+        Runnable atualizar = () -> {
+            periodo = YearMonth.of(ano.getValue(), mes.getValue());
+            var plano = planoSelecionado();
+            var doAno = consultarLinhas(plano);
+            var totais = movimentos.indicadores(periodo, doAno);
+            texto(vista, "budget-income-value", plano == null ? "—" : moeda(totais.ganhosOrcamentados()));
+            texto(vista, "budget-expected-value", plano == null ? "—" : moeda(totais.gastosOrcamentados()));
+            texto(vista, "budget-actual-value", moeda(totais.gastos()));
+            var painel = (VBox) vista.lookup("#budget-execution");
+            painel.getChildren().removeIf(node -> node.getStyleClass().contains("budget-row"));
+            if (totais.rubricas().isEmpty()) {
+                painel.getChildren().add(ControlosView.mensagem("Sem dados de execução para este mês."));
+                painel.getChildren().get(painel.getChildren().size() - 1).getStyleClass().add("budget-row");
+            }
+            for (var rubrica : totais.rubricas()) {
+                var linha = new VBox(8, linha(rubrica.rubrica().getNome(),
+                        moeda(rubrica.real()) + " / " + moeda(rubrica.orcamentado())));
+                linha.getStyleClass().add("budget-row");
+                BigDecimal taxa = rubrica.taxaExecucao();
+                if (taxa != null) {
+                    var barra = new ProgressBar(Math.min(1, taxa.movePointLeft(2).doubleValue()));
+                    barra.setMaxWidth(Double.MAX_VALUE);
+                    linha.getChildren().add(barra);
+                }
+                painel.getChildren().add(linha);
+            }
+            var resumo = orcamentos.calcularResumo(doAno);
+            texto(vista, "budget-annual-title", "Previsão anual · " + periodo.getYear());
+            texto(vista, "budget-annual-income", plano == null ? "—" : moeda(resumo.totalRendimentos()));
+            texto(vista, "budget-annual-expenses", plano == null ? "—" : moeda(resumo.totalGastos()));
+            texto(vista, "budget-annual-balance", plano == null ? "—" : moeda(resumo.saldoPrevisto()));
+            texto(vista, "budget-annual-status", plano == null ? "Ainda não existe orçamento para este ano."
+                    : estadoPlano(plano) + (resumo.isDeficitario() ? " · previsão deficitária" : ""));
+        };
+        ano.setOnAction(e -> atualizar.run());
+        mes.setOnAction(e -> atualizar.run());
+        atualizar.run();
+    }
+
+    private ListCell<Month> celulaMes() {
+        return new ListCell<>() {
+            @Override
+            protected void updateItem(Month mes, boolean vazio) {
+                super.updateItem(mes, vazio);
+                setText(vazio || mes == null ? null : mes.getDisplayName(TextStyle.FULL, PORTUGAL));
+            }
+        };
+    }
+
+    void ligarDetalhe(BorderPane vista, Consumer<String> navegar) {
+        texto(vista, "page-subtitle", "Previsão anual · " + periodo.getYear() + " · dados desta execução");
+        var resumo = (VBox) vista.lookup("#budget-detail-summary");
+        var editor = (VBox) vista.lookup("#budget-detail-lines");
+        var projecao = (GridPane) vista.lookup("#annual-month-projection");
+        var estado = ControlosView.mensagem("");
+        var plano = planoSelecionado();
+        texto(vista, "budget-projection-info", "A projeção divide o valor anual pelos 12 meses segundo a regra do orçamento.");
+        botao(vista, "go-orcamento-exportar").setDisable(plano == null || consultarLinhas(plano).isEmpty());
+
+        if (plano == null) {
+            var criar = botao("Criar orçamento para " + periodo.getYear(), "action-button", () -> {
+                OrcamentoAnual novo = orcamentos.criarOrcamento(movimentos.membro().getAgregado(),
+                        periodo.getYear(), planosPessoais());
+                planos.add(novo);
+                navegar.accept("orcamento-detalhe");
+            });
+            resumo.getChildren().setAll(titulo("Orçamento anual"), ControlosView.mensagem("Sem orçamento para este ano."));
+            editor.getChildren().setAll(titulo("Rubricas"), criar);
+            atualizarProjecao(vista, projecao, null);
+            return;
+        }
+
+        var doAno = consultarLinhas(plano);
+        var totais = orcamentos.calcularResumo(doAno);
+        resumo.getChildren().setAll(titulo("Resumo anual · " + plano.getAno()),
+                linha("Receitas previstas", moeda(totais.totalRendimentos())),
+                linha("Despesas previstas", moeda(totais.totalGastos())),
+                linha("Saldo previsto", moeda(totais.saldoPrevisto())),
+                ControlosView.mensagem(estadoPlano(plano) + (totais.isDeficitario() ? " · previsão deficitária" : "")));
+        editor.getChildren().setAll(titulo("Rubricas e valores anuais"), estado);
+        ComboBox<LinhaOrcamento> selecionada = new ComboBox<>();
+        selecionada.setId("budget-selected-line");
+        selecionada.setPromptText("Selecionar linha");
+        selecionada.getStyleClass().add("soft-field");
+        selecionada.setMaxWidth(Double.MAX_VALUE);
+        selecionada.setCellFactory(ignored -> celulaLinha());
+        selecionada.setButtonCell(celulaLinha());
+        selecionada.getItems().setAll(doAno);
+        selecionada.getSelectionModel().selectFirst();
+        selecionada.setOnAction(e -> atualizarProjecao(vista, projecao, selecionada.getValue()));
+        atualizarProjecao(vista, projecao, selecionada.getValue());
+        editor.getChildren().add(selecionada);
+        if (plano.isConfirmado() || !plano.isEditavel()) {
+            return;
+        }
+        montarEditor(vista, editor, plano, doAno, selecionada, estado, navegar);
+    }
+
+    private void montarEditor(BorderPane vista, VBox editor, OrcamentoAnual plano, List<LinhaOrcamento> doAno,
+                              ComboBox<LinhaOrcamento> selecionada, Label estado, Consumer<String> navegar) {
+        var valores = new TextField();
+        valores.setId("budget-line-value");
+        valores.setPromptText("Valor anual (€)");
+        valores.getStyleClass().add("soft-field");
+        var rubricas = new ComboBox<Rubrica>();
+        rubricas.setId("budget-line-rubric");
+        rubricas.getStyleClass().add("soft-field");
+        rubricas.setMaxWidth(Double.MAX_VALUE);
+        MovimentosController.prepararRubricas(rubricas, "Selecionar nova rubrica");
+        Runnable atualizar = () -> navegar.accept("orcamento-detalhe");
+        var adicionar = botao("Adicionar rubrica", "outline-button", () -> guardar(estado, () -> {
+            linhas.add(orcamentos.adicionarLinha(plano, doAno, rubricas.getValue(), valorAnual(valores)));
+            atualizar.run();
+        }));
+        adicionar.setDisable(true);
+        var carregar = botao("Carregar catálogo", "outline-button", () -> { });
+        ControlosView.acao(carregar, () -> ControlosView.executar(vista, carregar, estado,
+                () -> movimentos.catalogo().listar(false), lista -> {
+                    rubricas.getItems().setAll(lista);
+                    adicionar.setDisable(lista.isEmpty());
+                    if (lista.isEmpty()) {
+                        estado.setText("O catálogo não tem rubricas ativas.");
+                    }
+                }));
+        var alterar = botao("Alterar valor anual", "outline-button", () -> guardar(estado, () -> {
+            orcamentos.alterarValor(plano, doAno, selecionada.getValue(), valorAnual(valores));
+            atualizar.run();
+        }));
+        var retirar = botao("Retirar rubrica", "outline-button", () -> guardar(estado, () -> {
+            var linha = selecionada.getValue();
+            orcamentos.removerLinha(plano, doAno, linha);
+            linhas.removeIf(existente -> existente == linha);
+            atualizar.run();
+        }));
+        var confirmar = botao("Confirmar orçamento", "action-button", () -> guardar(estado, () -> {
+            if (confirmar(vista, "Confirmar os valores anuais deste orçamento?")) {
+                orcamentos.confirmarOrcamento(plano, doAno);
+                atualizar.run();
+            }
+        }));
+        confirmar.setId("budget-confirm");
+        for (Button operacao : List.of(alterar, retirar, confirmar)) {
+            operacao.setDisable(doAno.isEmpty());
+        }
+        var acoes = new FlowPane(8, 8, carregar, adicionar, alterar, retirar, confirmar);
+        acoes.getStyleClass().add("responsive-actions");
+        editor.getChildren().addAll(rubricas, valores, acoes);
+        ViewInputRules.configureNumberInput(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, true);
+        carregar.fire();
+    }
+
+    private void atualizarProjecao(BorderPane vista, GridPane projecao, LinhaOrcamento selecionada) {
+        texto(vista, "budget-projection-title", selecionada == null ? "Previsão mensal"
+                : "Previsão mensal · " + selecionada.getRubrica().getNome());
+        for (int indice = 0; indice < projecao.getChildren().size(); indice++) {
+            HBox mes = (HBox) projecao.getChildren().get(indice);
+            ((Label) mes.getChildren().get(2)).setText(selecionada == null ? "—"
+                    : moeda(selecionada.getValorDoMes(indice + 1)));
+        }
+    }
+
+    void ligarFechos(BorderPane vista) {
+        texto(vista, "page-subtitle", "Fechos desta execução · o período selecionado aplica-se às três ações");
+        var fecharMes = (VBox) vista.lookup("#close-month-card");
+        var reabrirMes = (VBox) vista.lookup("#reopen-month-card");
+        var fecharAno = (VBox) vista.lookup("#close-year-card");
+        var estado = (Label) vista.lookup("#close-status");
+        estado.setText("O fecho impede alterações aos movimentos do mês. Podes reabrir um mês enquanto o ano estiver aberto.");
+        var membro = movimentos.membro();
+        var agregado = membro.getAgregado();
+
+        var meses = new ComboBox<YearMonth>();
+        meses.setId("close-period");
+        var atual = YearMonth.now();
+        for (YearMonth selecao = atual; !selecao.isBefore(YearMonth.of(OrcamentoAnual.ANO_MINIMO, 1));
+             selecao = selecao.minusMonths(1)) {
+            meses.getItems().add(selecao);
+        }
+        meses.setValue(periodo.isAfter(atual) ? atual : periodo);
+        periodo = meses.getValue();
+        meses.getStyleClass().add("soft-field");
+        meses.setAccessibleText("Ano e mês do fecho");
+        var mensal = ControlosView.mensagem("");
+        var anual = ControlosView.mensagem("");
+        var fechar = new Button("Fechar mês");
+        fechar.setId("close-month");
+        fechar.getStyleClass().add("action-button");
+        var reabrir = new Button("Reabrir mês");
+        reabrir.setId("reopen-month");
+        reabrir.getStyleClass().add("outline-button");
+        var anualBotao = new Button("Fechar ano");
+        anualBotao.setId("close-year");
+        anualBotao.getStyleClass().add("action-button");
+        Button rever = botao(vista, "go-orcamento-detalhe");
+        fecharMes.getChildren().setAll(titulo("Fecho mensal"), meses, mensal, fechar);
+        reabrirMes.getChildren().setAll(titulo("Reabrir período"), ControlosView.mensagem("Usa o mês selecionado."), reabrir);
+        fecharAno.getChildren().setAll(titulo("Fecho anual"), anual, rever, anualBotao);
+        Runnable atualizar = () -> {
+            periodo = meses.getValue();
+            boolean bloqueado = movimentos.fechosPessoais().stream().anyMatch(registo ->
+                    registo.getAno() == periodo.getYear() && registo.getMes() == periodo.getMonthValue()
+                            && registo.isBloqueado());
+            var plano = planoSelecionado();
+            boolean anoFechado = plano != null && plano.isFechado();
+            var mes = movimentos.indicadores(periodo, consultarLinhas(plano));
+            mensal.setText((bloqueado ? "Fechado" : "Aberto") + " · receitas " + moeda(mes.ganhos())
+                    + " · despesas " + moeda(mes.gastos()) + " · saldo " + moeda(mes.saldo()));
+            anual.setText(plano == null ? "Sem orçamento anual" : estadoPlano(plano));
+            fechar.setDisable(bloqueado || anoFechado);
+            reabrir.setDisable(!bloqueado || anoFechado);
+            anualBotao.setDisable(plano == null || !plano.isConfirmado() || anoFechado);
+        };
+        ControlosView.acao(fechar, () -> guardar(estado, () -> {
+            if (confirmar(vista, "Fechar o mês " + periodo + "?")) {
+                var configuracao = alertas.configuracaoDoMembro(membro, List.of());
+                var resultado = fecho.fecharMes(agregado, periodo, LocalDateTime.now(), movimentos.fechosPessoais(),
+                        planosPessoais(), movimentos.movimentosPessoais(), linhasPessoais(), configuracao, List.of());
+                if (resultado.novo()) {
+                    movimentos.acrescentarFecho(resultado.fecho());
+                }
+                estado.setText("Mês fechado · " + resultado.movimentosAssociados().size()
+                        + " movimentos associados · " + resultado.excessosPorJustificar().size() + " excessos por justificar.");
+                atualizar.run();
+            }
+        }));
+        ControlosView.acao(reabrir, () -> guardar(estado, () -> {
+            if (confirmar(vista, "Reabrir o mês " + periodo + "?")) {
+                fecho.reabrirMes(agregado, periodo, LocalDateTime.now(), movimentos.fechosPessoais(), planosPessoais());
+                estado.setText("Mês reaberto. Podes voltar a alterar os movimentos deste período.");
+                atualizar.run();
+            }
+        }));
+        ControlosView.acao(anualBotao, () -> guardar(estado, () -> {
+            if (confirmar(vista, "Fechar o ano " + periodo.getYear() + "?")) {
+                var plano = planoSelecionado();
+                var resultado = fecho.fecharAno(plano, LocalDateTime.now(), consultarLinhas(plano), linhasPessoais(),
+                        planosPessoais(), movimentos.fechosPessoais(), movimentos.movimentosPessoais());
+                estado.setText("Ano fechado · saldo " + moeda(resultado.visaoAnual().saldo())
+                        + (resultado.temProposta() ? " · valores calculados para o próximo ano: "
+                        + resultado.linhasPropostas().size() + " rubricas. A proposta não foi aplicada." : ""));
+                atualizar.run();
+            }
+        }));
+        meses.setOnAction(e -> atualizar.run());
+        atualizar.run();
+    }
+
+    void ligarExportacao(BorderPane vista) {
+        var plano = planoSelecionado();
+        var doAno = consultarLinhas(plano);
+        var painel = (VBox) vista.lookup("#budget-export-state");
+        var estado = ControlosView.mensagem("");
+        var previa = new TextArea();
+        previa.setEditable(false);
+        previa.setVisible(false);
+        previa.setManaged(false);
+        painel.getChildren().setAll(titulo("Resumo da exportação"), estado, previa);
+        texto(vista, "page-subtitle", "Exportação do orçamento anual em CSV");
+        texto(vista, "budget-export-description", "As previsões anuais por rubrica são sempre incluídas. "
+                + "Podes acrescentar a repartição pelos doze meses.");
+        ComboBox<String> formato = escolha(vista, "export-format");
+        formato.getItems().setAll("CSV");
+        formato.setValue("CSV");
+        ComboBox<String> periodos = escolha(vista, "export-period");
+        String ano = "Ano completo · " + periodo.getYear();
+        periodos.getItems().setAll(ano);
+        periodos.setValue(ano);
+        vista.lookup("#budget-export-annual").setDisable(true);
+        if (plano == null || doAno.isEmpty()) {
+            estado.setText("Não há linhas de orçamento para exportar no ano escolhido.");
+            return;
+        }
+        CheckBox meses = (CheckBox) vista.lookup("#budget-export-monthly");
+        ControlosView.acao(botao(vista, "budget-export-preview"), () -> {
+            previa.setText(exportacao.exportarOrcamentos(List.of(plano), doAno, meses.isSelected()).strip());
+            previa.setManaged(true);
+            previa.setVisible(true);
+        });
+        Button guardar = botao(vista, "budget-export-save");
+        ControlosView.acao(guardar, () -> {
+            var seletor = new FileChooser();
+            seletor.setTitle("Exportar orçamento anual");
+            seletor.setInitialFileName("orcamento-" + plano.getAno() + ".csv");
+            seletor.getExtensionFilters().add(new FileChooser.ExtensionFilter("Ficheiro CSV", "*.csv"));
+            var destino = seletor.showSaveDialog(vista.getScene().getWindow());
+            if (destino != null) {
+                String csv = exportacao.exportarOrcamentos(List.of(plano), doAno, meses.isSelected());
+                ControlosView.executar(vista, guardar, estado, () -> exportacao.guardar(csv, destino.toPath()),
+                        ficheiro -> estado.setText("Exportação guardada em " + ficheiro.getFileName() + "."));
+            }
+        });
+    }
+
+    private List<LinhaOrcamento> consultarLinhas(OrcamentoAnual plano) {
+        return plano == null ? List.of() : orcamentos.consultarDetalhe(movimentos.membro(), plano,
+                linhas.stream().filter(linha -> linha.getOrcamentoAnual() == plano).toList());
+    }
+
+    private void guardar(Label estado, Runnable operacao) {
+        try {
+            operacao.run();
+        } catch (NumberFormatException erro) {
+            estado.setText("Indica um valor anual válido.");
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException erro) {
+            estado.setText(erro.getMessage());
+        }
+    }
+
+    private BigDecimal valorAnual(TextField campo) {
+        return new BigDecimal(campo.getText().replace(',', '.'));
+    }
+
+    private String estadoPlano(OrcamentoAnual plano) {
+        return plano.isFechado() ? "Fechado" : plano.isConfirmado() ? "Confirmado" : "Em preparação";
+    }
+
+    private boolean confirmar(BorderPane vista, String mensagem) {
+        var aviso = new Alert(Alert.AlertType.CONFIRMATION, mensagem, ButtonType.CANCEL, ButtonType.OK);
+        aviso.initOwner(vista.getScene().getWindow());
+        return aviso.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
+    }
+
+    private ListCell<LinhaOrcamento> celulaLinha() {
+        return new ListCell<>() {
+            @Override
+            protected void updateItem(LinhaOrcamento linha, boolean vazio) {
+                super.updateItem(linha, vazio);
+                setText(vazio || linha == null ? null : linha.getRubrica().getNome() + " · " + moeda(linha.getValorPrevisto()));
+            }
+        };
+    }
+
+    private HBox linha(String nome, String valor) {
+        var espaco = new Region();
+        HBox.setHgrow(espaco, Priority.ALWAYS);
+        var linha = new HBox(8, ControlosView.mensagem(nome), espaco, new Label(valor));
+        linha.getStyleClass().add("data-row");
+        return linha;
+    }
+
+    private Label titulo(String mensagem) {
+        var titulo = new Label(mensagem);
+        titulo.setWrapText(true);
+        titulo.getStyleClass().add("section-title");
+        return titulo;
+    }
+
+    private void texto(BorderPane vista, String id, String mensagem) {
+        ((Label) vista.lookup("#" + id)).setText(mensagem);
+    }
+
+    private String moeda(BigDecimal valor) {
+        return NumberFormat.getCurrencyInstance(PORTUGAL).format(valor);
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> ComboBox<T> escolha(BorderPane vista, String id) {
+        return (ComboBox<T>) vista.lookup("#" + id);
+    }
+
+    private Button botao(BorderPane vista, String id) {
+        return (Button) vista.lookup("#" + id);
+    }
+
+    private Button botao(String texto, String estilo, Runnable acao) {
+        var botao = new Button(texto);
+        botao.getStyleClass().add(estilo);
+        ControlosView.acao(botao, acao);
+        return botao;
+    }
+}

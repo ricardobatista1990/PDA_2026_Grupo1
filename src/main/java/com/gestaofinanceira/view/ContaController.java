@@ -1,0 +1,127 @@
+package com.gestaofinanceira.view;
+
+import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
+import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
+import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.BorderPane;
+
+import java.util.Optional;
+import java.util.function.Consumer;
+
+final class ContaController {
+    private AuthService autenticacao;
+    private String emailRegistado;
+
+    AuthService autenticacao() {
+        if (autenticacao == null) {
+            var adulto = new TipoUtilizadorDaoImpl().procurarPorDesignacao("Adulto").orElseThrow(
+                    () -> new IllegalStateException("O catálogo não contém o tipo Adulto."));
+            var gestor = new PapelAgregadoDaoImpl().procurarPorDesignacao("Gestor").orElseThrow(
+                    () -> new IllegalStateException("O catálogo não contém o papel Gestor."));
+            var ativa = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow(
+                    () -> new IllegalStateException("O catálogo não contém o estado Ativa."));
+            autenticacao = new AuthService(adulto, gestor, ativa);
+        }
+        return autenticacao;
+    }
+
+    Optional<Sessao> sessao() {
+        return autenticacao == null ? Optional.empty() : autenticacao.obterSessaoAtiva();
+    }
+
+    void ligarEntrada(BorderPane vista, Consumer<String> navegar) {
+        TextField email = campo(vista, "login-email");
+        TextField senha = campo(vista, "login-password");
+        Button entrar = (Button) vista.lookup("#login-submit");
+        Label estado = (Label) vista.lookup("#login-status");
+        if (emailRegistado != null) {
+            email.setText(emailRegistado);
+            estado.setText("Conta criada para esta execução. Introduz a palavra-passe para entrar.");
+            emailRegistado = null;
+        }
+        ControlosView.acao(entrar, () -> {
+            String endereco = email.getText();
+            String palavraPasse = senha.getText();
+            senha.clear();
+            ControlosView.executarConta(vista, entrar, estado,
+                    () -> autenticacao().iniciarSessao(endereco, palavraPasse),
+                    sessao -> navegar.accept("dashboard"));
+        });
+        senha.setOnAction(e -> entrar.fire());
+    }
+
+    void ligarRegisto(BorderPane vista, Consumer<String> navegar) {
+        TextField nome = campo(vista, "register-name");
+        TextField email = campo(vista, "register-email");
+        TextField senha = campo(vista, "register-password");
+        TextField confirmar = campo(vista, "register-confirm");
+        Button criar = (Button) vista.lookup("#register-submit");
+        Label estado = (Label) vista.lookup("#register-status");
+        ControlosView.acao(criar, () -> {
+            if (!senha.getText().equals(confirmar.getText())) {
+                estado.setText("As palavras-passe têm de coincidir.");
+                return;
+            }
+            String nomeConta = nome.getText();
+            String endereco = email.getText();
+            String palavraPasse = senha.getText();
+            senha.clear();
+            confirmar.clear();
+            ControlosView.executarConta(vista, criar, estado,
+                    () -> autenticacao().registarConta(nomeConta, endereco, palavraPasse), resultado -> {
+                        emailRegistado = resultado.getUtilizador().getEmail();
+                        navegar.accept("entrar");
+                    });
+        });
+        confirmar.setOnAction(e -> criar.fire());
+    }
+
+    void ligarPerfil(BorderPane vista, Consumer<String> navegar) {
+        Utilizador conta = sessao().orElseThrow().getUtilizador();
+        TextField nome = campo(vista, "profile-name");
+        TextField email = campo(vista, "profile-email");
+        TextField nif = campo(vista, "profile-nif");
+        TextField senha = campo(vista, "profile-password");
+        TextField novaSenha = campo(vista, "profile-new-password");
+        Button guardar = (Button) vista.lookup("#profile-save");
+        Label estado = (Label) vista.lookup("#profile-status");
+        nome.setText(conta.getNome());
+        email.setText(conta.getEmail());
+        nif.setText(conta.getNif());
+        vista.lookup("#profile-language").setDisable(true);
+        estado.setText("As alterações ficam em memória até fechares a aplicação.");
+        ControlosView.acao(guardar, () -> {
+            String nomeConta = nome.getText();
+            String endereco = email.getText();
+            String nifConta = nif.getText();
+            String palavraPasse = senha.getText();
+            String nova = novaSenha.getText().isEmpty() ? null : novaSenha.getText();
+            senha.clear();
+            novaSenha.clear();
+            ControlosView.executarConta(vista, guardar, estado, () -> {
+                try {
+                    return autenticacao.editarPerfil(conta, palavraPasse, nomeConta, endereco, nifConta, nova);
+                } finally {
+                    if (!autenticacao.temSessaoAtiva()) {
+                        javafx.application.Platform.runLater(() -> navegar.accept("entrar"));
+                    }
+                }
+            }, atualizado -> {
+                nome.setText(atualizado.getNome());
+                email.setText(atualizado.getEmail());
+                nif.setText(atualizado.getNif());
+                estado.setText("Perfil atualizado nesta execução.");
+            });
+        });
+    }
+
+    private TextField campo(BorderPane vista, String id) {
+        return (TextField) vista.lookup("#" + id);
+    }
+}

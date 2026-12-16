@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center><VBox spacing="20" styleClass="content">
+        <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+        <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
+
+            <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
+                <VBox spacing="10" styleClass="card"><Label text="Membros atuais" styleClass="section-title"/>
+                    <HBox id="member-row-ryan" accessibleRole="BUTTON" accessibleText="Editar os dados opcionais de Ryan Possan Rubi" focusTraversable="true" styleClass="data-row, member-row"><Label text="Ryan Possan Rubi · Administrador"/><Region HBox.hgrow="ALWAYS"/><Label text="Ativo" styleClass="positive"/></HBox>
+                    <HBox id="member-row-sebastian" accessibleRole="BUTTON" accessibleText="Editar os dados opcionais de Sebastian" focusTraversable="true" styleClass="data-row, member-row, member-selected"><VBox spacing="4"><Label text="Sebastian · Membro"/><Label text="Trabalhador por conta de outrem · 1.250 €/mês" styleClass="caption, muted"/></VBox><Region HBox.hgrow="ALWAYS"/><Label text="Ativo" styleClass="positive"/></HBox>
+                </VBox>
+                <VBox spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Convites pendentes" styleClass="section-title"/>
+                    <HBox styleClass="data-row"><Label text="ana@exemplo.pt"/><Region HBox.hgrow="ALWAYS"/><Label text="A aguardar" styleClass="warning"/></HBox>
+                    <GridPane hgap="10" vgap="8"><VBox spacing="5"><Label text="E-mail" styleClass="caption, muted"/><TextField promptText="pessoa@exemplo.pt" styleClass="soft-field"/></VBox><VBox spacing="5" GridPane.columnIndex="1"><Label text="Papel no agregado" styleClass="caption, muted"/><ComboBox id="member-role" promptText="Escolher papel" maxWidth="Infinity" styleClass="soft-field"/></VBox></GridPane>
+                    <Button text="Enviar convite" styleClass="action-button"/>
+                </VBox>
+            </GridPane>
+            <VBox spacing="12" styleClass="card">
+                <Label id="member-detail-title" text="Dados de Sebastian" styleClass="section-title"/>
+                <Label text="Tipo de trabalhador e rendimento mensal são opcionais." wrapText="true" styleClass="small, muted"/>
+                <GridPane id="member-form-grid" hgap="16" vgap="10" styleClass="form-grid">
+                    <VBox spacing="5"><Label text="Tipo de trabalhador (opcional)" styleClass="caption, muted"/><ComboBox id="member-worker-type" promptText="Escolher tipo" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.columnIndex="1"><Label text="Rendimento mensal (opcional, €)" styleClass="caption, muted"/><TextField id="member-income" promptText="0,00" styleClass="soft-field"/></VBox>
+                </GridPane>
+                <Label text="O rendimento serve para apresentar o contexto do agregado. Este formulário de demonstração não guarda alterações." wrapText="true" styleClass="caption, muted"/>
+            </VBox>
+        </VBox>
+    </VBox></center>
+</BorderPane>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center><VBox spacing="20" styleClass="content">
+        <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+        <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
+
+            <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-budget" text="Voltar ao orçamento" styleClass="outline-button"/><Button id="go-propostas" text="Propostas" styleClass="outline-button"/><Button id="go-orcamento-exportar" text="Exportar resumo" styleClass="action-button"/></FlowPane>
+            <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
+                <VBox id="budget-detail-summary" spacing="10" styleClass="card"><Label text="Resumo anual · 2026" styleClass="section-title"/>
+                    <HBox styleClass="data-row"><Label text="Receitas previstas"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €" styleClass="positive"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Despesas previstas"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Saldo previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 €" styleClass="positive"/></HBox>
+                </VBox>
+                <VBox id="budget-detail-lines" spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Habitação · 10.800 € / ano" styleClass="section-title"/><HBox styleClass="data-row"><Label text="Média mensal calculada"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox><ProgressBar progress="0.74" maxWidth="Infinity" styleClass="positive"/><HBox styleClass="data-row"><Label text="Realizado este mês"/><Region HBox.hgrow="ALWAYS"/><Label text="665 €"/></HBox></VBox>
+            </GridPane>
+            <VBox spacing="10" styleClass="card"><Label id="budget-projection-title" text="Previsão mensal · Habitação" styleClass="section-title"/>
+                <GridPane id="annual-month-projection" hgap="10" vgap="8" styleClass="responsive-grid">
+                    <HBox styleClass="month-cell"><Label text="Janeiro"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.columnIndex="1" styleClass="month-cell"><Label text="Fevereiro"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.columnIndex="2" styleClass="month-cell"><Label text="Março"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.columnIndex="3" styleClass="month-cell"><Label text="Abril"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.rowIndex="1" styleClass="month-cell"><Label text="Maio"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.rowIndex="1" GridPane.columnIndex="1" styleClass="month-cell"><Label text="Junho"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.rowIndex="1" GridPane.columnIndex="2" styleClass="month-cell"><Label text="Julho"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.rowIndex="1" GridPane.columnIndex="3" styleClass="month-cell"><Label text="Agosto"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.rowIndex="2" styleClass="month-cell"><Label text="Setembro"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.rowIndex="2" GridPane.columnIndex="1" styleClass="month-cell"><Label text="Outubro"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.rowIndex="2" GridPane.columnIndex="2" styleClass="month-cell"><Label text="Novembro"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                    <HBox GridPane.rowIndex="2" GridPane.columnIndex="3" styleClass="month-cell"><Label text="Dezembro"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>
+                </GridPane>
+                <Label id="budget-projection-info" text="Os valores mensais são uma projeção calculada a partir da previsão anual de 10.800 €. São apenas leitura e não criam linhas mensais persistentes." wrapText="true" styleClass="caption, muted"/>
+            </VBox>
+        </VBox>
+    </VBox></center>
+</BorderPane>

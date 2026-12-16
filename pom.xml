@@ -38,6 +38,12 @@
             <version>8.0.33</version>
         </dependency>
 
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>3.0.6</version>
+        </dependency>
+
         <!-- Testes Unitários JUnit 5 -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

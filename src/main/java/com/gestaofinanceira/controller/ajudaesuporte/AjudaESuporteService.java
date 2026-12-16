@@ -330,7 +330,17 @@ public class AjudaESuporteService {
 
     /** Usa as categorias e perguntas da base de dados. O visitante continua sem precisar de sessão. */
     public AjudaESuporteService(AuthService autenticacao, CanalEntregaSuporte canalEntregaSuporte) {
-        this.sessaoAtiva = Objects.requireNonNull(autenticacao, "Indica a autenticação.")::obterSessaoAtiva;
+        this(Objects.requireNonNull(autenticacao, "Indica a autenticação.")::obterSessaoAtiva,
+                canalEntregaSuporte);
+    }
+
+    /** Consulta pública de FAQs, com as mesmas regras de visibilidade da consulta autenticada. */
+    public static AjudaESuporteService consultaPublica() {
+        return new AjudaESuporteService(Optional::empty, null);
+    }
+
+    private AjudaESuporteService(Supplier<Optional<Sessao>> sessaoAtiva, CanalEntregaSuporte canalEntregaSuporte) {
+        this.sessaoAtiva = sessaoAtiva;
         this.canalEntregaSuporte = canalEntregaSuporte;
         this.categoriaDao = new CategoriaAjudaDaoImpl();
         this.perguntaDao = new PerguntaFrequenteDaoImpl();

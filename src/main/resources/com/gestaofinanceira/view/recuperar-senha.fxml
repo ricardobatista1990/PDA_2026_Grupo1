@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem, public-page">
+    <center><VBox id="auth-shell" maxWidth="720" spacing="20" styleClass="auth-content"><fx:include source="auth-header.fxml"/>
+        <VBox spacing="10" styleClass="card, prototype-card"><Label text="Recuperar acesso" styleClass="section-title"/><Label text="Indica o e-mail associado à conta. As instruções são apenas de demonstração." wrapText="true" styleClass="small, muted"/><TextField promptText="nome@exemplo.pt" styleClass="soft-field"/><Button text="Enviar instruções" styleClass="action-button"/><Button id="go-entrar" text="Voltar a iniciar sessão" styleClass="outline-button"/></VBox>
+    </VBox></center>
+</BorderPane>

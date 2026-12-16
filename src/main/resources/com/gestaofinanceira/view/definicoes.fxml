@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.RowConstraints?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900"
+            stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center><VBox spacing="20" styleClass="content">
+        <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+        <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
+            <GridPane id="settings-grid" hgap="16" vgap="16" styleClass="responsive-grid">
+                <VBox id="settings-preferences" spacing="16" styleClass="card, settings-card">
+                    <Label text="Perfil e preferências" styleClass="section-title"/>
+                    <GridPane hgap="16" vgap="12" styleClass="form-grid">
+                        <VBox spacing="5"><Label text="Tipo de trabalhador" styleClass="caption, muted"/><ComboBox id="settings-worker-type" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                        <VBox spacing="5" GridPane.columnIndex="1"><Label text="Rendimento habitual (€)" styleClass="caption, muted"/><TextField id="settings-income" text="2400,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                    </GridPane>
+                    <VBox spacing="6">
+                        <Label text="Avisos de orçamento" styleClass="caption, muted"/>
+                        <GridPane id="settings-alert-grid" hgap="10" vgap="8" styleClass="form-grid">
+                            <VBox spacing="5"><Label text="Estado" styleClass="caption, muted"/><ComboBox id="budget-alert-mode" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                            <VBox spacing="5" GridPane.columnIndex="1"><Label text="Limite (%) · 0–100" styleClass="caption, muted"/><TextField id="budget-warning-percent" text="80" promptText="80" styleClass="soft-field"/></VBox>
+                            <VBox spacing="5" GridPane.columnIndex="2"><Label text="Avisar a partir de (€)" styleClass="caption, muted"/><TextField id="budget-warning-euros" text="537,60" promptText="0,00" styleClass="soft-field"/></VBox>
+                        </GridPane>
+                        <Label text="Exemplo: 672,00 € × 80% = 537,60 € · valores demonstrativos" wrapText="true" styleClass="caption, muted"/>
+                    </VBox>
+                    <VBox spacing="5"><Label text="Moeda" styleClass="caption, muted"/><ComboBox id="settings-currency" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                    <Label text="Sessão iniciada · Conta protegida por palavra-passe." wrapText="true" styleClass="settings-status, small"/>
+                    <VBox spacing="8" styleClass="settings-admin">
+                        <Label text="Atalhos de gestão" styleClass="caption, muted"/>
+                        <FlowPane hgap="8" vgap="8" styleClass="settings-links">
+                            <Button id="go-perfil" text="Perfil" styleClass="outline-button"/><Button id="go-rubricas" text="Rubricas" styleClass="outline-button"/>
+                            <Button id="go-membros" text="Membros e convites" styleClass="outline-button"/>
+                            <Button id="go-utilizadores-admin" text="Utilizadores" styleClass="outline-button"/>
+                            <Button id="go-integracoes" text="Integrações" styleClass="outline-button"/>
+                            <Button id="go-ajuda" text="Ajuda e suporte" styleClass="outline-button"/>
+                        </FlowPane>
+                    </VBox>
+                    <HBox alignment="CENTER_RIGHT" styleClass="settings-save-row">
+                        <Button text="Guardar preferências" styleClass="action-button"/>
+                    </HBox>
+                </VBox>
+
+                <VBox id="settings-security" GridPane.columnIndex="2" spacing="14" styleClass="card, settings-security-card">
+                    <Label text="Segurança e privacidade" styleClass="section-title"/>
+                    <Label text="Protege o acesso à tua conta e gere os teus dados pessoais." wrapText="true" styleClass="small, muted"/>
+                    <Button id="go-recuperar-senha" text="Recuperar palavra-passe" maxWidth="Infinity" styleClass="outline-button"/>
+                    <Button id="logout" text="Terminar sessão" maxWidth="Infinity" styleClass="outline-button"/><Region VBox.vgrow="ALWAYS"/>
+                    <VBox spacing="10" styleClass="settings-risk">
+                        <Label text="Desativar conta" styleClass="danger-title, section-title"/>
+                        <Label text="Ao desativar a conta, perdes o acesso. Confirma esta ação antes de avançar." wrapText="true" styleClass="small, muted"/>
+                        <Button text="Pedir desativação" maxWidth="Infinity" styleClass="danger-button"/>
+                    </VBox>
+                </VBox>
+            </GridPane>
+        </VBox>
+    </VBox></center>
+</BorderPane>
