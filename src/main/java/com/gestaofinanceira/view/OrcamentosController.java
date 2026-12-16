@@ -50,6 +50,7 @@ final class OrcamentosController {
     private final List<OrcamentoAnual> planos = new ArrayList<>();
     private final List<LinhaOrcamento> linhas = new ArrayList<>();
     private YearMonth periodo = YearMonth.now();
+    private Long membroDoPeriodo;
 
     OrcamentosController(MovimentosController movimentos) {
         this.movimentos = movimentos;
@@ -70,7 +71,21 @@ final class OrcamentosController {
         return orcamentos.consultarOrcamentos(movimentos.membro(), planos);
     }
 
+    void limparPeriodo() {
+        membroDoPeriodo = null;
+        periodo = YearMonth.now();
+    }
+
+    private void atualizarContexto() {
+        Long membroAtual = movimentos.membro().getId();
+        if (!java.util.Objects.equals(membroAtual, membroDoPeriodo)) {
+            periodo = YearMonth.now();
+            membroDoPeriodo = membroAtual;
+        }
+    }
+
     void selecionarAno(int ano) {
+        atualizarContexto();
         periodo = periodo.withYear(ano);
     }
 
@@ -148,6 +163,7 @@ final class OrcamentosController {
     }
 
     void ligarResumo(BorderPane vista) {
+        atualizarContexto();
         texto(vista, "page-subtitle", movimentos.usaPersistencia() ? "Orçamentos MySQL · valores anuais por rubrica" : "Orçamentos desta execução · valores anuais por rubrica");
         ComboBox<Integer> ano = escolha(vista, "budget-year");
         ComboBox<Month> mes = escolha(vista, "budget-month");
@@ -212,6 +228,7 @@ final class OrcamentosController {
     }
 
     void ligarDetalhe(BorderPane vista, Consumer<String> navegar) {
+        atualizarContexto();
         texto(vista, "page-subtitle", "Previsão anual · " + periodo.getYear() + (movimentos.usaPersistencia() ? " · MySQL" : " · dados desta execução"));
         var resumo = (VBox) vista.lookup("#budget-detail-summary");
         var editor = (VBox) vista.lookup("#budget-detail-lines");
@@ -401,6 +418,7 @@ final class OrcamentosController {
     }
 
     void ligarFechos(BorderPane vista, Consumer<String> navegar) {
+        atualizarContexto();
         texto(vista, "page-subtitle", movimentos.usaPersistencia()
                 ? "Fechos guardados no MySQL · o período selecionado aplica-se às três ações"
                 : "Fechos desta execução · o período selecionado aplica-se às três ações");
@@ -584,6 +602,7 @@ final class OrcamentosController {
     }
 
     void ligarExportacao(BorderPane vista) {
+        atualizarContexto();
         var plano = planoSelecionado();
         var doAno = consultarLinhas(plano);
         var painel = (VBox) vista.lookup("#budget-export-state");

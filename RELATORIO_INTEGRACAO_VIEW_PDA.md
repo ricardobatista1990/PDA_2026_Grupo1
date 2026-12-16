@@ -74,6 +74,12 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - No teste `falhaNaGravacaoDosAlertasReverteORendimentoDoMembro`, uma segunda ligação H2 bloqueou a configuração durante a atualização. Após o erro de espera, confirmei a manutenção do rendimento, de ambos os limiares e do estado anterior. A repetição sem bloqueio guardou os novos dados com o mesmo ID.
 - No MySQL de ensaio, interrompi a primeira gravação antes do commit. A releitura confirmou a ausência da configuração e do rendimento. Repeti a operação, atualizei os limiares e removi o rendimento. A configuração conservou o ID.
 
+### Período do orçamento por participação
+
+Reproduzi a passagem do ano escolhido para outra conta. O orçamento, o detalhe, o fecho e a exportação passam a usar o mês atual quando muda a participação. A saída limpa a seleção. A abertura de uma proposta continua a indicar explicitamente o ano do plano.
+
+No JavaFX com MySQL local, janeiro de 2027 manteve-se ao voltar das definições. A mudança para o agregado partilhado, a entrada com outra conta e uma nova sessão da mesma conta abriram em dezembro de 2026, o mês do teste. Passaram os 131 testes unitários, 40 testes JDBC isolados e a verificação de 25 ecrãs em três tamanhos.
+
 ### Serviços por sessão e isolamento de contas
 
 - O formulário, o histórico e o detalhe recriavam os serviços de consulta, faturas e movimentos. A classe `ServicosMySql` reúne os serviços JDBC usados nestes ecrãs, os de orçamento, propostas, exportação, fechos e recorrências e os DAOs usados diretamente pela View de movimentos. Todos os serviços que requerem autenticação recebem a mesma instância de `AuthService`.

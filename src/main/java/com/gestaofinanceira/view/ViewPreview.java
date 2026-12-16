@@ -183,6 +183,7 @@ public final class ViewPreview extends Application {
         if (!demonstracao && !autenticado) {
             aggregateContext = false;
             movimentos.selecionarAgregado(null);
+            orcamentos.limparPeriodo();
             propostas.limpar();
         }
         if (!demonstracao && screenName.equals("movimento-detalhe") && !movimentos.temSelecao()) {
