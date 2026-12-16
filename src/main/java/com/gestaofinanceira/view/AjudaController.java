@@ -13,6 +13,8 @@ import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.VBox;
 
+import java.util.List;
+
 final class AjudaController {
     void ligar(BorderPane vista, ContaController conta) {
         boolean autenticado = conta.sessao().isPresent();
@@ -28,21 +30,49 @@ final class AjudaController {
         var estado = ControlosView.mensagem("");
         var suporte = (Label) vista.lookup("#support-status");
         suporte.setText("O canal de envio de mensagens ainda não está configurado.");
+        ligarSugestao(vista, (VBox) suporte.getParent(), ajuda);
         var voltar = vista.lookup("#go-entrar");
         voltar.setVisible(!autenticado);
         voltar.setManaged(!autenticado);
+        var filtro = new ComboBox<CategoriaAjuda>();
+        filtro.setId("faq-category");
+        filtro.setPromptText("Todas as categorias");
+        filtro.setAccessibleText("Filtrar perguntas por categoria");
+        filtro.getStyleClass().add("soft-field");
+        filtro.disableProperty().bind(pesquisar.disabledProperty());
+        pesquisa.disableProperty().bind(pesquisar.disabledProperty());
+        var limpar = ControlosView.botao("Limpar filtros", () -> {
+            filtro.getSelectionModel().clearSelection();
+            pesquisa.clear();
+            pesquisar.fire();
+        });
+        limpar.setId("faq-clear");
+        limpar.disableProperty().bind(pesquisar.disabledProperty());
+        cartao.getChildren().add(1, new FlowPane(8, 8, filtro, limpar));
         var editor = new VBox(8);
         if (gerir) {
-            cartao.getChildren().add(2, ControlosView.botao("Nova pergunta",
-                    () -> editar(vista, editor, ajuda, sessao, null, pesquisar)));
-            cartao.getChildren().add(3, editor);
+            var nova = ControlosView.botao("Nova pergunta",
+                    () -> editar(vista, editor, ajuda, sessao, null, pesquisar, filtro.getItems()));
+            nova.disableProperty().bind(pesquisar.disabledProperty().or(
+                    javafx.beans.binding.Bindings.isEmpty(filtro.getItems())));
+            cartao.getChildren().add(3, nova);
+            cartao.getChildren().add(4, editor);
         }
         resultados.getChildren().add(estado);
         ControlosView.acao(pesquisar, () -> {
             String termo = pesquisa.getText();
+            Long categoriaId = filtro.getValue() == null ? null : filtro.getValue().id();
             resultados.getChildren().setAll(estado);
             ControlosView.executar(vista, pesquisar, estado,
-                    () -> ajuda.consultarFaqs(sessao, null, termo, gerir), perguntas -> {
+                    () -> ajuda.consultarAjuda(sessao, categoriaId, termo, gerir), consulta -> {
+                        filtro.getItems().setAll(consulta.categorias());
+                        filtro.setValue(consulta.categorias().stream().filter(c -> c.id().equals(categoriaId))
+                                .findFirst().orElse(null));
+                        if (categoriaId != null && filtro.getValue() == null) {
+                            estado.setText("A categoria já não está disponível. Volta a pesquisar.");
+                            return;
+                        }
+                        var perguntas = consulta.perguntas();
                         if (perguntas.isEmpty()) {
                             estado.setText("Nenhuma pergunta encontrada.");
                             return;
@@ -52,14 +82,15 @@ final class AjudaController {
                             var titulo = new Label(pergunta.getPergunta());
                             titulo.setWrapText(true);
                             titulo.getStyleClass().addAll("small", "strong");
-                            var linha = new VBox(4, titulo, ControlosView.mensagem(pergunta.getResposta()));
+                            var linha = new VBox(4, ControlosView.mensagem(pergunta.getCategoriaNome()),
+                                    titulo, ControlosView.mensagem(pergunta.getResposta()));
                             resultados.getChildren().add(linha);
                             if (gerir) {
                                 var botoes = new FlowPane(8, 6);
                                 String texto = pergunta.isAtivo() ? "Desativar" : "Ativar";
                                 var aviso = ControlosView.mensagem("");
                                 botoes.getChildren().addAll(ControlosView.botao("Editar",
-                                        () -> editar(vista, editor, ajuda, sessao, pergunta, pesquisar)),
+                                        () -> editar(vista, editor, ajuda, sessao, pergunta, pesquisar, filtro.getItems())),
                                         ControlosView.confirmar(vista, aviso, texto, texto + " esta pergunta?",
                                                 () -> ajuda.alternarAtivoFaq(sessao, pergunta.getId()), pesquisar::fire));
                                 linha.getChildren().addAll(botoes, aviso);
@@ -71,11 +102,33 @@ final class AjudaController {
         pesquisar.fire();
     }
 
+    private void ligarSugestao(BorderPane vista, VBox painel, AjudaESuporteService ajuda) {
+        var titulo = new Label("Resposta das perguntas frequentes");
+        titulo.getStyleClass().add("section-title");
+        titulo.setWrapText(true);
+        var duvida = new TextField();
+        duvida.setId("faq-question");
+        duvida.setPromptText("Escreve a tua dúvida ou palavra-chave");
+        duvida.getStyleClass().add("soft-field");
+        var resposta = ControlosView.mensagem("");
+        resposta.setId("faq-answer");
+        var sugerir = new Button("Sugerir resposta");
+        sugerir.setId("faq-suggest");
+        sugerir.getStyleClass().add("outline-button");
+        ControlosView.acao(sugerir, () -> {
+            String texto = duvida.getText();
+            ControlosView.executar(vista, sugerir, resposta, () -> ajuda.responderChatbot(texto), resposta::setText);
+        });
+        duvida.disableProperty().bind(sugerir.disabledProperty());
+        duvida.setOnAction(e -> sugerir.fire());
+        painel.getChildren().addAll(0, List.of(titulo, duvida, sugerir, resposta));
+    }
+
     private void editar(BorderPane vista, VBox editor, AjudaESuporteService ajuda, Sessao sessao,
-                        FaqItem atual, Button pesquisar) {
+                        FaqItem atual, Button pesquisar, List<CategoriaAjuda> categorias) {
         var categoria = new ComboBox<CategoriaAjuda>();
         categoria.setPromptText("Categoria");
-        categoria.getItems().setAll(ajuda.listarCategorias(sessao, false));
+        categoria.getItems().setAll(categorias);
         var pergunta = new TextField();
         pergunta.setPromptText("Pergunta");
         var resposta = new TextArea();

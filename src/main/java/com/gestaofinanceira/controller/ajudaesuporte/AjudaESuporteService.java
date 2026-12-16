@@ -419,6 +419,10 @@ public class AjudaESuporteService {
             exigirAdministrador(sessao, "consultar categorias inativas");
         }
         atualizarCategoriasGuardadas();
+        return categoriasVisiveis(incluirInativas);
+    }
+
+    private List<CategoriaAjuda> categoriasVisiveis(boolean incluirInativas) {
         List<CategoriaAjuda> resultado = new ArrayList<>();
         for (CategoriaAjuda c : categorias.values()) {
             if (incluirInativas || isCategoriaAtiva(c.id())) {
@@ -453,11 +457,18 @@ public class AjudaESuporteService {
             String termoPesquisa,
             boolean incluirInativas
     ) {
+        return consultarAjuda(sessao, categoriaId, termoPesquisa, incluirInativas).perguntas();
+    }
+
+    public record ConsultaAjuda(List<CategoriaAjuda> categorias, List<FaqItem> perguntas) {}
+
+    /** A pesquisa e o seletor usam as categorias ativas da mesma leitura. */
+    public synchronized ConsultaAjuda consultarAjuda(Sessao sessao, Long categoriaId,
+                                                     String termoPesquisa, boolean incluirInativas) {
         if (incluirInativas) {
             exigirAdministrador(sessao, "consultar perguntas frequentes inativas");
         }
         String termo = termoPesquisa != null ? normalizarTexto(termoPesquisa) : "";
-        atualizarCategoriasGuardadas();
         List<FaqItem> resultado = new ArrayList<>();
         for (FaqRegistro faq : listarRegistos()) {
             if (!incluirInativas && (!faq.isAtivo() || !isCategoriaAtiva(faq.getCategoriaAjudaId()))) {
@@ -471,7 +482,7 @@ public class AjudaESuporteService {
             }
             resultado.add(paraFaqItem(faq));
         }
-        return List.copyOf(resultado);
+        return new ConsultaAjuda(categoriasVisiveis(false), List.copyOf(resultado));
     }
 
     public synchronized FaqItem criarFaq(Sessao sessao, Long categoriaId, String pergunta, String resposta) {
@@ -525,11 +536,10 @@ public class AjudaESuporteService {
      */
     public synchronized String responderChatbot(String mensagemUtilizador) {
         if (mensagemUtilizador == null || mensagemUtilizador.isBlank()) {
-            return "Escreve uma duvida ou palavra-chave para eu procurar nas perguntas frequentes.";
+            return "Escreve uma dúvida ou palavra-chave para eu procurar nas perguntas frequentes.";
         }
         String[] palavras = normalizarTexto(mensagemUtilizador).split("[^\\p{L}\\p{N}]+");
 
-        atualizarCategoriasGuardadas();
         FaqRegistro melhorFaq = null;
         int melhorPontuacao = 0;
         for (FaqRegistro faq : listarRegistos()) {
@@ -549,8 +559,7 @@ public class AjudaESuporteService {
                     + "P: " + item.getPergunta() + "\n"
                     + "R: " + item.getResposta();
         }
-        return "Nao encontrei uma resposta direta nas FAQs para '" + mensagemUtilizador.trim()
-                + "'. Podes tentar outras palavras ou usar o formulario de Contacto de Suporte.";
+        return "Não encontrei uma resposta nas perguntas frequentes. Tenta outras palavras-chave.";
     }
 
     /**
@@ -733,21 +742,23 @@ public class AjudaESuporteService {
         if (perguntaDao == null) {
             return new ArrayList<>(faqs.values());
         }
-        List<FaqRegistro> registos = new ArrayList<>();
-        for (PerguntaFrequente pergunta : perguntaDao.listarTodos()) {
-            registos.add(paraRegisto(pergunta));
-        }
-        return registos;
+        return DatabaseConnection.inTransaction(() -> {
+            var guardadas = atualizarCategoriasGuardadas();
+            List<FaqRegistro> registos = new ArrayList<>();
+            for (PerguntaFrequente pergunta : perguntaDao.listarComCategorias(guardadas)) {
+                registos.add(paraRegisto(pergunta));
+            }
+            return registos;
+        });
     }
 
-    private void atualizarCategoriasGuardadas() {
-        if (categoriaDao != null) {
-            List<CategoriaAjuda> guardadas = new ArrayList<>();
-            for (com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda categoria : categoriaDao.listarTodos()) {
-                guardadas.add(paraCategoria(categoria));
-            }
-            validarECarregarCategorias(guardadas);
-        }
+    private List<com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda> atualizarCategoriasGuardadas() {
+        if (categoriaDao == null) return List.of();
+        var guardadas = categoriaDao.listarTodos();
+        List<CategoriaAjuda> opcoes = new ArrayList<>();
+        for (var categoria : guardadas) opcoes.add(paraCategoria(categoria));
+        validarECarregarCategorias(opcoes);
+        return guardadas;
     }
 
     private static CategoriaAjuda paraCategoria(com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda categoria) {

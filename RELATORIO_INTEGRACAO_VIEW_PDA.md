@@ -18,6 +18,14 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
 
+### Ajuda pública e catálogos pela VPN
+
+- O comando de diagnóstico voltou a confirmar a ligação à escola, os quatro campos do dump, os catálogos do registo e 21 rubricas ativas. As medições usaram apenas consultas aos catálogos e à ajuda pública. Não foram efetuados logins nem alterações na base partilhada.
+- A abertura dos três catálogos iniciais usa uma ligação transacional. Na pesquisa de ajuda, cada pergunta usava uma nova consulta para obter uma categoria já carregada. O serviço passou a ler as perguntas e as categorias na mesma transação e o DAO reutiliza as categorias por ID. O editor administrativo recebe a lista de categorias ativas sem nova chamada JDBC na thread do JavaFX.
+- Em três medições antes e três depois, na base da escola, a mediana do carregamento dos catálogos passou de 3924 para 1514 ms e a pesquisa pública das seis perguntas passou de 10490 para 1463 ms. Num ensaio adicional do FXML da ajuda, a montagem demorou 155 ms e a espera pela resposta assíncrona cerca de 1514 ms. Estes tempos podem variar com a rede.
+- Liguei os filtros de categoria e texto e a ação de limpar filtros. A sugestão usa responderChatbot, que procura nas perguntas publicadas. Só apresenta uma resposta quando há correspondência. Não envia a dúvida a um serviço externo. Mantive indisponível o envio de mensagens ao suporte.
+- No MySQL local, validei a pesquisa combinada, a reposição da lista, uma sugestão com resultado, outra sem resultado, o regresso ao login e a abertura dos formulários de administração. No teste JDBC, o filtro e a sugestão respeitam a desativação de uma pergunta e da categoria superior.
+
 ### Consultas de movimentos no MySQL
 
 - A consulta do histórico abria ligações independentes para obter os dados relacionados de cada movimento. ConsultaMovimentoService passou a usar uma única ligação através de DatabaseConnection.inTransaction. MovimentoDaoImpl reutiliza as referências por ID apenas dentro de uma leitura. Uma consulta seguinte volta a obter os dados atuais.
@@ -106,7 +114,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 | Registo e revisão de PDF | O leitor PDFBox extrai a camada de texto. `OcrService` interpreta o conteúdo e a revisão permite aplicar os valores ao formulário, preservando o rascunho. | Um PDF criado para o teste foi lido, tendo o serviço devolvido a data e o total esperados. Confirmei a abertura pelo seletor nativo, a aplicação dos dados revistos e a preservação da descrição. |
 | Orçamento, detalhe e exportação | Filtros de ano e mês. Criação, desativação e reativação de rascunhos, confirmação do orçamento, adição, alteração e remoção de linhas anuais por rubrica. Projeção mensal e exportação CSV pelo Service existente; leitura e gravação usam MySQL no modo padrão. | No JavaFX isolado, verifiquei criação, linha anual, recarga após novo login, previsões, pré-visualização do CSV e confirmação. |
 | Fechos | O `FechoService` usa a transação e os DAOs MySQL para fechar e reabrir o mês e fechar o ano. | Fecho e reabertura mensais e fecho anual confirmados na interface e em JDBC isolado. O ano fechado permaneceu bloqueado após reinício. |
-| Rubricas e ajuda | Lista de rubricas ativas e pesquisa de FAQs via Services e DAOs. A consulta pública omite perguntas ou categorias inativas. | O catálogo foi lido no formulário e no orçamento. Verifiquei pesquisa e visibilidade pública das FAQs com dados controlados. |
+| Rubricas e ajuda | Lista de rubricas ativas, pesquisa de FAQs por categoria e texto e sugestão de resposta a partir das perguntas publicadas. A consulta pública omite perguntas ou categorias inativas. | O catálogo foi lido no formulário e no orçamento. Verifiquei pesquisa e visibilidade pública das FAQs com dados controlados. |
 | Objetivos | Mostra métricas dos movimentos e lista, cria, edita e ativa/desativa objetivos pelo `ObjetivosPoupancaService` e DAOs existentes. Não inventa saldo individual por meta, que o Model não guarda. | Consulta e alterações de metas foram exercitadas pela interface e JDBC isolado. A criação requer orçamento anual editável no ano atual e permissão de Gestor. |
 | Definições e integrações | Guarda tipo de trabalhador, rendimento mensal e limiares de alerta na participação e respetivos DAOs. A moeda permanece sem persistência no esquema. A configuração SMTP/NIF é apenas lida localmente. | Alterações e recarga das preferências foram verificadas na interface JavaFX e em JDBC isolado. A verificação de SMTP/NIF não invoca fornecedores nem mostra segredos. |
 | Navegação e componentes comuns | Login como ponto de entrada, rotas privadas protegidas, navegação por teclado, seletor Pessoal/Agregado e ajuda pública sem menu privado. | Os 25 ecrãs foram carregados em três tamanhos. Verifiquei as rotas do percurso funcional e a separação de contexto entre Pessoal e Agregado. |
@@ -121,7 +129,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 | Administração | A mudança de tipo de rubricas existentes aguarda decisão sobre M06. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. A edição do nome e do estado preserva ambas as colunas. |
 | Movimentos | Divisões iguais e por percentagem validadas. A equipa definiu estes dois métodos. A introdução por valor e a alteração de totais já divididos requerem decisão. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
 | Outras opções | Sem suporte aprovado para moeda, histórico de alertas ou pedidos de suporte. A exportação disponível é CSV. A exportação PDF continua pendente. |
-| Ambientes | MySQL local validado. Leitura da escola confirmada. Falta medir pela VPN a latência dos ecrãs que ainda consultam o MySQL na thread do JavaFX. |
+| Ambientes | MySQL local validado. Medi os catálogos e a ajuda pública pela VPN. Os ecrãs privados foram testados localmente porque o login pode gravar dados na base da escola. |
 
 ## Alterações e deduções
 
@@ -364,7 +372,7 @@ O inventário completo, com os caminhos e alterações por ficheiro, está no Gi
 | `MembroDaoImpl` | Proteção contra gravações sobre participações encerradas e gravação do estado sem alterar preferências. |
 | `DespesaDivididaDaoImpl` | Consulta de parcelas pendentes por membro e agregado, com filtro de visibilidade do movimento. |
 | `MovimentoDaoImpl` | Consulta de recorrências ocultas elegíveis no arranque, filtros do histórico e reutilização das referências dentro de cada lista. |
-| `PerguntaFrequenteDaoImpl` | Leitura sob bloqueio antes de editar ou alterar a visibilidade. |
+| `PerguntaFrequenteDaoImpl` | Leitura sob bloqueio antes de editar ou alterar a visibilidade e utilização do catálogo de categorias da mesma consulta. |
 | `RubricaDaoImpl` | Leitura sob bloqueio e atualização específica do nome e estado, preservando a categoria original. |
 | `CodigoRecuperacaoDaoImpl` | Gravação de tentativas, invalidação e consumo do código. |
 | `TipoUtilizadorDaoImpl` e `UtilizadorDaoImpl` | Criação administrativa concorrente, bloqueios, atualização de credenciais, tratamento de e-mail duplicado e leitura do estado da conta. |

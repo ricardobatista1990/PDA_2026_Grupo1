@@ -1,5 +1,6 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
@@ -63,15 +64,19 @@ final class ContaController {
 
     AuthService autenticacao() {
         if (autenticacao == null) {
-            var adulto = new TipoUtilizadorDaoImpl().procurarPorDesignacao("Adulto").orElseThrow(
-                    () -> new IllegalStateException("O catálogo não contém o tipo Adulto."));
-            var gestor = new PapelAgregadoDaoImpl().procurarPorDesignacao("Gestor").orElseThrow(
-                    () -> new IllegalStateException("O catálogo não contém o papel Gestor."));
-            var ativa = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow(
-                    () -> new IllegalStateException("O catálogo não contém o estado Ativa."));
-            autenticacao = new AuthService(adulto, gestor, ativa);
+            autenticacao = DatabaseConnection.inTransaction(this::carregarAutenticacao);
         }
         return autenticacao;
+    }
+
+    private AuthService carregarAutenticacao() {
+        var adulto = new TipoUtilizadorDaoImpl().procurarPorDesignacao("Adulto").orElseThrow(
+                () -> new IllegalStateException("O catálogo não contém o tipo Adulto."));
+        var gestor = new PapelAgregadoDaoImpl().procurarPorDesignacao("Gestor").orElseThrow(
+                () -> new IllegalStateException("O catálogo não contém o papel Gestor."));
+        var ativa = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow(
+                () -> new IllegalStateException("O catálogo não contém o estado Ativa."));
+        return new AuthService(adulto, gestor, ativa);
     }
 
     Optional<Sessao> sessao() {

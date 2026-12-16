@@ -705,12 +705,20 @@ class PersistenciaJdbcIT {
 
         var faq = gestao.criarFaq(admin, filha.getId(), "Como confirmar?", "Abre o detalhe do orçamento.");
         assertEquals(1, publica.consultarFaqs(null, filha.getId(), "confirmar", false).size());
+        var consulta = publica.consultarAjuda(null, pai.getId(), "confirmar", false);
+        assertEquals(2, consulta.categorias().size());
+        assertTrue(consulta.perguntas().isEmpty());
+        assertTrue(publica.responderChatbot("confirmar").contains("Abre o detalhe do orçamento."));
+        assertThrows(SecurityException.class, () -> publica.consultarAjuda(null, null, "", true));
         gestao.editarFaq(admin, faq.getId(), filha.getId(), "Quando confirmar?", "Quando as rubricas estiverem prontas.");
         gestao.alternarAtivoFaq(admin, faq.getId());
         assertTrue(publica.procurarFaqPorId(null, faq.getId()).isEmpty());
+        assertFalse(publica.responderChatbot("confirmar").contains("Quando confirmar?"));
         assertEquals("Quando confirmar?", gestao.procurarFaqPorId(admin, faq.getId()).orElseThrow().getPergunta());
         gestao.alternarAtivoFaq(admin, faq.getId());
         assertTrue(categorias.eliminar(pai.getId()));
+        assertTrue(publica.consultarAjuda(null, null, "", false).categorias().isEmpty());
+        assertTrue(publica.responderChatbot("confirmar").startsWith("Não encontrei"));
         assertTrue(publica.procurarFaqPorId(null, faq.getId()).isEmpty());
 
         try (var configurar = base.createStatement()) {
