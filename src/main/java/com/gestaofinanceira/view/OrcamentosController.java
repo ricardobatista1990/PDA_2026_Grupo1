@@ -10,6 +10,7 @@ import com.gestaofinanceira.controller.alertas.AlertaService;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.service.exportarOrcamento.ExportService;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -309,6 +310,10 @@ final class OrcamentosController {
         preencherResumo(resumo, doAno, "Resumo anual · " + plano.getAno(), estadoPlano(plano));
         editor.getChildren().setAll(titulo("Rubricas e valores anuais"), estado);
         mostrarAviso(editor);
+        if (gerir && !plano.isConfirmado() && plano.isEditavel()) {
+            montarEditor(vista, editor, plano, doAno, projecao, estado, navegar);
+            return;
+        }
         ComboBox<LinhaOrcamento> selecionada = new ComboBox<>();
         selecionada.setId("budget-selected-line");
         selecionada.setPromptText("Selecionar linha");
@@ -321,10 +326,6 @@ final class OrcamentosController {
         selecionada.setOnAction(e -> atualizarProjecao(vista, projecao, selecionada.getValue()));
         atualizarProjecao(vista, projecao, selecionada.getValue());
         editor.getChildren().add(selecionada);
-        if (!gerir || plano.isConfirmado() || !plano.isEditavel()) {
-            return;
-        }
-        montarEditor(vista, editor, plano, doAno, selecionada, estado, navegar);
     }
 
     private OrcamentoAnual planoParaGestao() {
@@ -375,8 +376,25 @@ final class OrcamentosController {
         });
     }
 
+    private LinhaOrcamento linhaDaRubrica(List<LinhaOrcamento> linhas, Rubrica rubrica) {
+        if (rubrica == null) return null;
+        for (var linha : linhas) {
+            if (linha.getRubrica() == rubrica || rubrica.getId() != null
+                    && rubrica.getId().equals(linha.getRubrica().getId())) {
+                return linha;
+            }
+        }
+        return null;
+    }
+
     private void montarEditor(BorderPane vista, VBox editor, OrcamentoAnual plano, List<LinhaOrcamento> doAno,
-                              ComboBox<LinhaOrcamento> selecionada, Label estado, Consumer<String> navegar) {
+                              GridPane projecao, Label estado, Consumer<String> navegar) {
+        var tipo = new ComboBox<String>();
+        tipo.setId("budget-line-type");
+        tipo.setPromptText("Selecionar tipo");
+        tipo.getItems().addAll(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO);
+        tipo.getStyleClass().add("soft-field");
+        tipo.setMaxWidth(Double.MAX_VALUE);
         var valores = new TextField();
         valores.setId("budget-line-value");
         valores.setPromptText("Valor anual (€)");
@@ -385,7 +403,7 @@ final class OrcamentosController {
         rubricas.setId("budget-line-rubric");
         rubricas.getStyleClass().add("soft-field");
         rubricas.setMaxWidth(Double.MAX_VALUE);
-        MovimentosController.prepararRubricas(rubricas, "Selecionar nova rubrica");
+        MovimentosController.prepararRubricas(rubricas, "Selecionar rubrica");
         Runnable atualizar = () -> navegar.accept("orcamento-detalhe");
         var adicionar = botao("Adicionar rubrica", "outline-button", () -> guardar(estado, () -> {
             Rubrica rubrica = rubricas.getValue();
@@ -402,33 +420,23 @@ final class OrcamentosController {
             }
             atualizar.run();
         }));
-        adicionar.setDisable(true);
-        var carregar = botao("Carregar catálogo", "outline-button", () -> { });
-        ControlosView.acao(carregar, () -> ControlosView.executar(vista, carregar, estado,
-                () -> movimentos.catalogo().listar(false), lista -> {
-                    rubricas.getItems().setAll(lista);
-                    adicionar.setDisable(lista.isEmpty());
-                    if (lista.isEmpty()) {
-                        estado.setText("O catálogo não tem rubricas ativas.");
-                    }
-                }));
         var alterar = botao("Alterar valor anual", "outline-button", () -> guardar(estado, () -> {
-            if (selecionada.getValue() == null) {
+            var linha = linhaDaRubrica(doAno, rubricas.getValue());
+            if (linha == null) {
                 throw new IllegalArgumentException("Seleciona uma linha de orçamento.");
             }
             if (movimentos.usaPersistencia()) {
                 var valor = valorAnual(valores);
-                var linha = selecionada.getValue();
                 gravarPlano(vista, estado, plano, Evento.EDICAO,
                         () -> orcamentosPersistidos().alterarValor(plano.getId(), linha.getId(), valor), atualizar);
                 return;
             } else {
-                orcamentos.alterarValor(plano, doAno, selecionada.getValue(), valorAnual(valores));
+                orcamentos.alterarValor(plano, doAno, linha, valorAnual(valores));
             }
             atualizar.run();
         }));
         var retirar = botao("Retirar rubrica", "outline-button", () -> guardar(estado, () -> {
-            var linha = selecionada.getValue();
+            var linha = linhaDaRubrica(doAno, rubricas.getValue());
             if (linha == null) {
                 throw new IllegalArgumentException("Seleciona uma linha de orçamento.");
             }
@@ -455,13 +463,46 @@ final class OrcamentosController {
             }
         }));
         confirmar.setId("budget-confirm");
-        for (Button operacao : List.of(alterar, retirar, confirmar)) {
-            operacao.setDisable(doAno.isEmpty());
-        }
+        confirmar.setDisable(doAno.isEmpty());
+        adicionar.setDisable(true);
+        alterar.setDisable(true);
+        retirar.setDisable(true);
+        rubricas.setDisable(true);
+        atualizarProjecao(vista, projecao, null);
+        rubricas.valueProperty().addListener((obs, anterior, rubrica) -> {
+            var linha = linhaDaRubrica(doAno, rubrica);
+            adicionar.setDisable(rubrica == null || linha != null);
+            alterar.setDisable(linha == null);
+            retirar.setDisable(linha == null);
+            valores.setText(linha == null ? "" : linha.getValorPrevisto().toPlainString().replace('.', ','));
+            atualizarProjecao(vista, projecao, linha);
+        });
+
+        // Mantém acessíveis as linhas guardadas mesmo se a rubrica foi entretanto desativada.
+        var catalogo = new ArrayList<Rubrica>();
+        Runnable filtrar = () -> {
+            rubricas.setValue(null);
+            valores.clear();
+            rubricas.getItems().setAll(catalogo.stream()
+                    .filter(r -> r.getTipoRubrica().getDesignacao().equals(tipo.getValue())).toList());
+            rubricas.setDisable(rubricas.getItems().isEmpty());
+        };
+        tipo.valueProperty().addListener((obs, anterior, atual) -> filtrar.run());
+        var carregar = botao("Carregar catálogo", "outline-button", () -> { });
+        ControlosView.acao(carregar, () -> ControlosView.executar(vista, carregar, estado,
+                () -> movimentos.catalogo().listar(false), lista -> {
+                    catalogo.clear();
+                    for (var linha : doAno) catalogo.add(linha.getRubrica());
+                    for (var rubrica : lista) {
+                        if (linhaDaRubrica(doAno, rubrica) == null) catalogo.add(rubrica);
+                    }
+                    filtrar.run();
+                    if (lista.isEmpty()) estado.setText("O catálogo não tem rubricas ativas.");
+                }));
         var acoes = new FlowPane(8, 8, carregar, adicionar, alterar, retirar, confirmar,
                 acaoRascunho(vista, plano, estado, navegar));
         acoes.getStyleClass().add("responsive-actions");
-        editor.getChildren().addAll(rubricas, valores, acoes);
+        editor.getChildren().addAll(tipo, rubricas, valores, acoes);
         ViewInputRules.configureNumberInput(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, true);
         carregar.fire();
     }
