@@ -18,6 +18,12 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
 
+### Consulta da execução por estado
+
+- Em Análise, `MovimentosController` usa o semáforo de `AlertaService` e os valores mensais de `AnaliseService`. `FiltroExecucaoView` liga as linhas ao `ConsultaAlertasService` com a sessão, a participação selecionada e os limiares da conta. O filtro atua na execução por categoria. O gráfico mantém os seis meses e a previsão abrange todas as despesas do mês.
+- Uma rubrica sem orçamento não tem taxa calculável. Por isso aparece apenas em «Todos». Quando nenhuma rubrica tem orçamento, a lista permanece visível sem seletor. Não há gravação de um histórico de alertas.
+- No JavaFX com MySQL de ensaio, verifiquei quatro rubricas. Com 10 € previstos por mês, os gastos de 3 €, 8 € e 12 € apareceram respetivamente em «Normal», «Aviso» e «Excesso». «Todos» mostrou as quatro, incluindo a despesa de 1 € sem orçamento. Noutra conta, confirmei a mensagem de filtro vazio. Também abri o detalhe de um movimento a partir do painel de alertas.
+
 ### Gravação de movimentos e atualização do catálogo
 
 - Recarregar as rubricas apagava a escolha ou repunha os valores iniciais da edição. Agora é reutilizada a seleção atual quando ainda consta do catálogo. O rascunho da leitura de PDF é aplicado na primeira carga.
@@ -267,7 +273,7 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 ### Inventário do PR
 
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 96 ficheiros e altera 34. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 19 ficheiros Java novos e 33 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 97 ficheiros e altera 34. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 20 ficheiros Java novos e 33 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
 
 | DAOs alterados | Razão |
 | --- | --- |

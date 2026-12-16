@@ -1,6 +1,7 @@
 package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.controller.analise.AnaliseService;
+import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.AlertaLinha;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
 import com.gestaofinanceira.model.movimentos.Periodicidade;
@@ -57,6 +58,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -786,6 +788,7 @@ final class MovimentosController {
         categorias.getChildren().remove(1, categorias.getChildren().size());
         painel.getChildren().remove(1, painel.getChildren().size());
         var configuracao = configuracaoAlertas(participacao);
+        var estados = new LinkedHashMap<VBox, AlertaLinha>();
         for (var rubrica : totais.rubricas()) {
             if (rubrica.rendimento()) continue;
             String nome = rubrica.rubrica().getNome();
@@ -793,6 +796,7 @@ final class MovimentosController {
             linha.getStyleClass().add("budget-row");
             categorias.getChildren().add(linha);
             if (rubrica.orcamentado().signum() <= 0) {
+                estados.put(linha, null);
                 linha.getChildren().add(ControlosView.mensagem(nome + " · " + moeda(rubrica.real()) + " · Sem orçamento"));
                 var itens = alertas.movimentosDaRubrica(agregado, rubrica.rubrica(), mes, lista);
                 if (!itens.isEmpty()) {
@@ -801,6 +805,15 @@ final class MovimentosController {
                 continue;
             }
             var cor = alertas.corDoGasto(rubrica.real(), rubrica.orcamentado(), configuracao);
+            if (conta.usaPersistencia()) {
+                String estado = switch (cor) {
+                    case VERDE -> "Normal";
+                    case LARANJA -> "Aviso";
+                    case VERMELHO -> "Excesso";
+                };
+                estados.put(linha, new AlertaLinha(participacao.getId(), agregado.getId(), mes.getYear(), nome,
+                        rubrica.orcamentado(), rubrica.real(), rubrica.taxaExecucao(), estado, estadoAlerta(cor)));
+            }
             String taxa = rubrica.taxaExecucao().stripTrailingZeros().toPlainString().replace('.', ',') + "%";
             var descricao = ControlosView.mensagem(nome + " · " + taxa + " · " + estadoAlerta(cor));
             descricao.getStyleClass().add(switch (cor) {
@@ -817,6 +830,9 @@ final class MovimentosController {
                 adicionarAlerta(painel, nome + " · " + taxa, estadoAlerta(cor) + " · " + valores,
                         alertas.movimentosDaRubrica(agregado, rubrica.rubrica(), mes, lista), navegar);
             }
+        }
+        if (conta.usaPersistencia()) {
+            FiltroExecucaoView.ligar(categorias, estados, participacao, autenticacao(), configuracao, mes.getYear());
         }
         if (categorias.getChildren().size() == 1) {
             categorias.getChildren().add(ControlosView.mensagem("Sem despesas registadas neste mês."));
