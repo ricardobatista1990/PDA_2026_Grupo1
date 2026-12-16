@@ -1,5 +1,6 @@
 package com.gestaofinanceira.integracao;
 
+import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
@@ -8,6 +9,7 @@ import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
@@ -15,6 +17,7 @@ import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.integracao.ConfiguracaoServicoEmail;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
 import com.gestaofinanceira.model.notificacao.TipoNotificacao;
+import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.AuthService;
@@ -129,6 +132,41 @@ class PersistenciaJdbcIT {
         servico.responderConvitePersistido(convite.getId(), true);
         assertEquals("Aceite", dao.procurarPorId(convite.getId()).orElseThrow().getEstado().getDesignacao());
         assertEquals(2, new MembroDaoImpl().listarPorAgregado(agregado.getId()).size());
+    }
+
+    @Test
+    void rubricasPersistemEObedecemAoEstadoAtualDoAdministrador() throws Exception {
+        var auth = autenticacao();
+        var gestao = GestaoContasService.paraMySql(auth);
+        gestao.criarPrimeiroAdministradorPersistido("Administrador", "admin@example.net", null, SENHA);
+        var admin = auth.iniciarSessaoPersistida("admin@example.net", SENHA);
+        var catalogo = new CatalogoRubricasService(auth);
+        var despesa = catalogo.getTiposCatalogo().stream()
+                .filter(tipo -> TipoRubrica.GASTO.equals(tipo.getDesignacao())).findFirst().orElseThrow();
+        var dao = new RubricaDaoImpl();
+
+        assertThrows(IllegalStateException.class, () -> DatabaseConnection.inTransaction(() -> {
+            catalogo.criar(admin, "Rubrica revertida", despesa);
+            throw new IllegalStateException("Falha posterior na transação");
+        }));
+        assertTrue(dao.listarTodos().isEmpty());
+
+        var criada = catalogo.criar(admin, "Refeições", despesa);
+        assertThrows(IllegalArgumentException.class, () -> catalogo.criar(admin, "REFEICOES", despesa));
+        catalogo.editar(admin, criada, "Alimentação", despesa);
+        catalogo.alternarAtivo(admin, criada);
+        var guardada = dao.procurarPorId(criada.getId()).orElseThrow();
+        assertEquals("Alimentação", guardada.getNome());
+        assertFalse(guardada.isAtivo());
+        assertTrue(dao.listarAtivas().isEmpty());
+
+        try (var conn = DatabaseConnection.getConnection();
+             var sql = conn.prepareStatement("UPDATE utilizador SET ativo = FALSE WHERE id = ?")) {
+            sql.setLong(1, admin.getUtilizador().getId());
+            assertEquals(1, sql.executeUpdate());
+        }
+        assertThrows(SecurityException.class, () -> catalogo.alternarAtivo(admin, criada));
+        assertFalse(dao.procurarPorId(criada.getId()).orElseThrow().isAtivo());
     }
 
     @Test

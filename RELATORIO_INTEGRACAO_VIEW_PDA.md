@@ -31,7 +31,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 | Recuperação de acesso e conta administrativa | O serviço de recuperação grava códigos HMAC e tentativas no esquema do dump de 16/12. A recuperação de criança pelo gestor grava no JDBC. Faltam entrega real e ligação ao ecrã. As operações de gestão administrativa já têm percurso JDBC no serviço, por ligar à View. |
 | Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar e encerrar agregados, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
 | Propostas e respostas ao orçamento | O serviço grava as linhas propostas no orçamento em preparação e permite ao convidado consultar e responder ao orçamento confirmado. Falta a ligação aos ecrãs. No fecho anual, o serviço calcula os valores seguintes quando aplicável. |
-| Administração e edição de rubricas | A escrita no catálogo e a administração de utilizadores requerem uma sessão persistida de Administrador e os respetivos percursos de autorização. A View mantém a leitura do catálogo e não apresenta ações de escrita indisponíveis. |
+| Administração e edição de rubricas | A criação, a edição e a alteração de estado das rubricas usam JDBC com autorização de Administrador. As operações de gestão de contas também usam JDBC. Falta ligar estas ações aos ecrãs administrativos. |
 | Partilha, recorrências, fornecedor associado, anexo e justificações | O serviço JDBC guarda fornecedor, séries, divisões, justificações e referências a PDFs. A View ainda usa o fluxo de movimentos simples. A equipa precisa de fechar o regime de armazenamento e transporte dos ficheiros e o leitor de digitalizações. |
 | Preferências restantes, alertas e suporte | A moeda não tem campo no esquema; os limiares por membro são guardados, mas o histórico de alertas e pedidos de suporte não tem armazenamento aprovado. A configuração local de SMTP/NIF pode ser verificada; o envio requer canal, credenciais e templates aprovados. |
 | Validação de escrita no MySQL real | A VPN permitiu autenticação JDBC, `SELECT 1` e leitura de catálogo. As gravações, releituras e reversões foram verificadas apenas em H2 isolado; falta repetir os fluxos em MySQL de testes. Os Services exportam CSV; exportação PDF não está implementada. |
@@ -219,5 +219,12 @@ O perfil Maven de teste `jdbc-isolado` executa `PersistenciaJdbcIT` com H2 em mo
 mvn -Pjdbc-isolado test
 ```
 
-- Os quatro casos passaram: registo atómico e novo login, bloqueio persistido após falhas no perfil, rollback da participação quando falha a aceitação de um convite e recuperação com preservação do bloqueio administrativo.
+- Os cinco casos passaram: registo atómico e novo login, bloqueio persistido após falhas no perfil, rollback da participação quando falha a aceitação de um convite, recuperação com preservação do bloqueio administrativo e gestão de rubricas.
 - A suite normal continua a executar os 122 testes existentes sem o perfil. A escrita no MySQL real continua a exigir um ambiente de testes autorizado.
+
+
+## Gestão de rubricas em JDBC
+
+- `CatalogoRubricasService` confirma a conta de Administrador sob bloqueio e grava na mesma transação. Uma desativação ou mudança de tipo concorrente não pode ocorrer entre essa confirmação e a gravação.
+- `RubricaDaoImpl` lê a rubrica sob bloqueio durante a edição e a alteração de estado. Assim, alterar o estado de uma rubrica a partir de uma seleção antiga preserva o nome e o tipo entretanto gravados.
+- O teste JDBC isolado confirmou criação, rejeição de nome repetido, edição, desativação lógica, rollback de uma criação e recusa de escrita após desativar a conta noutra ligação. Falta ligar as ações ao ecrã administrativo e validar a escrita num MySQL de testes.

@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.rubrica.RubricaDao;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
@@ -142,17 +143,18 @@ public class CatalogoRubricasService {
      * a gravar; devolve uma cópia já com o id atribuído pela base de dados.
      */
     public synchronized Rubrica criar(Sessao sessao, String nome, TipoRubrica tipo) {
-        validarPermissaoAdministrador(sessao, "criar rubricas");
-        TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(tipo);
+        return gerirRubrica(sessao, "criar rubricas", () -> {
+            TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(tipo);
 
-        Rubrica nova = new Rubrica(nome, tipoDoCatalogo); // id null, ativa; o construtor valida o nome
-        exigirNomeLivre(nova.getNome(), null);
+            Rubrica nova = new Rubrica(nome, tipoDoCatalogo); // id null, ativa; o construtor valida o nome
+            exigirNomeLivre(nova.getNome(), null);
 
-        Rubrica gravada = rubricaDao.inserir(nova);
-        if (gravada == null || gravada.getId() == null) {
-            throw new IllegalStateException("A base de dados nao devolveu o identificador da rubrica criada.");
-        }
-        return copiar(gravada);
+            Rubrica gravada = rubricaDao.inserir(nova);
+            if (gravada == null || gravada.getId() == null) {
+                throw new IllegalStateException("A base de dados nao devolveu o identificador da rubrica criada.");
+            }
+            return copiar(gravada);
+        });
     }
 
     /**
@@ -160,15 +162,16 @@ public class CatalogoRubricasService {
      * Devolve uma cópia da rubrica já atualizada.
      */
     public synchronized Rubrica editar(Sessao sessao, Rubrica rubrica, String novoNome, TipoRubrica novoTipo) {
-        validarPermissaoAdministrador(sessao, "editar rubricas");
-        Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela para editar.");
-        TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(novoTipo);
+        return gerirRubrica(sessao, "editar rubricas", () -> {
+            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela para editar.");
+            TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(novoTipo);
 
-        Rubrica candidata = new Rubrica(guardada.getId(), novoNome, tipoDoCatalogo, guardada.isAtivo());
-        exigirNomeLivre(candidata.getNome(), guardada.getId());
+            Rubrica candidata = new Rubrica(guardada.getId(), novoNome, tipoDoCatalogo, guardada.isAtivo());
+            exigirNomeLivre(candidata.getNome(), guardada.getId());
 
-        gravar(candidata);
-        return copiar(candidata);
+            gravar(candidata);
+            return copiar(candidata);
+        });
     }
 
     /**
@@ -176,14 +179,15 @@ public class CatalogoRubricasService {
      * Devolve uma cópia da rubrica já com o novo estado.
      */
     public synchronized Rubrica alternarAtivo(Sessao sessao, Rubrica rubrica) {
-        validarPermissaoAdministrador(sessao, "alterar o estado de rubricas");
-        Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela.");
+        return gerirRubrica(sessao, "alterar o estado de rubricas", () -> {
+            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela.");
 
-        Rubrica candidata = new Rubrica(guardada.getId(), guardada.getNome(), guardada.getTipoRubrica(),
-                !guardada.isAtivo());
+            Rubrica candidata = new Rubrica(guardada.getId(), guardada.getNome(), guardada.getTipoRubrica(),
+                    !guardada.isAtivo());
 
-        gravar(candidata);
-        return copiar(candidata);
+            gravar(candidata);
+            return copiar(candidata);
+        });
     }
 
     /**
@@ -191,6 +195,10 @@ public class CatalogoRubricasService {
      * e é Administrador ativo. A identidade e o tipo vêm sempre da sessão ativa.
      */
     public void validarPermissaoAdministrador(Sessao sessao, String acao) {
+        validarPermissaoAdministrador(sessao, acao, true);
+    }
+
+    private void validarPermissaoAdministrador(Sessao sessao, String acao, boolean consultarContaGuardada) {
         Objects.requireNonNull(acao, "A acao e obrigatoria.");
         Sessao ativa = sessaoAtiva.get().orElse(null);
         if (sessao == null || ativa == null || ativa != sessao || !ativa.isAtiva()) {
@@ -215,7 +223,7 @@ public class CatalogoRubricasService {
         if (!ehAdmin) {
             throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
         }
-        if (utilizadorDao != null) {
+        if (consultarContaGuardada && utilizadorDao != null) {
             Long id = utilizadorAtual.getId();
             Utilizador guardado = id == null ? null : utilizadorDao.procurarPorId(id).orElse(null);
             if (guardado == null || !guardado.podeManterSessao()
@@ -226,6 +234,23 @@ public class CatalogoRubricasService {
         }
     }
 
+    private Rubrica gerirRubrica(Sessao sessao, String acao, Supplier<Rubrica> gravacao) {
+        if (utilizadorDao == null) {
+            validarPermissaoAdministrador(sessao, acao);
+            return gravacao.get();
+        }
+        // Confirma a sessão antes de abrir a transação e volta a ler a conta sob o bloqueio.
+        validarPermissaoAdministrador(sessao, acao, false);
+        return DatabaseConnection.inTransaction(() -> {
+            Long id = sessao.getUtilizador().getId();
+            if (id == null || !utilizadorDao.bloquearParaAlterar(id)) {
+                throw new SecurityException("A conta guardada não permite " + acao + ".");
+            }
+            validarPermissaoAdministrador(sessao, acao);
+            return gravacao.get();
+        });
+    }
+
     // ------------------------------------------------------------------ apoio
 
     /** Lê do DAO a rubrica guardada com o id da rubrica recebida. A recebida nunca é alterada. */
@@ -234,8 +259,10 @@ public class CatalogoRubricasService {
         if (rubrica.getId() == null) {
             throw new IllegalArgumentException("Esta rubrica nao pertence a este catalogo.");
         }
-        return rubricaDao.procurarPorId(rubrica.getId())
-                .orElseThrow(() -> new IllegalArgumentException("Esta rubrica nao pertence a este catalogo."));
+        Optional<Rubrica> guardada = utilizadorDao != null && rubricaDao instanceof RubricaDaoImpl jdbc
+                ? jdbc.procurarPorIdParaAlterar(rubrica.getId())
+                : rubricaDao.procurarPorId(rubrica.getId());
+        return guardada.orElseThrow(() -> new IllegalArgumentException("Esta rubrica nao pertence a este catalogo."));
     }
 
     /** Devolve o tipo do catálogo com o mesmo id e a mesma designação; recusa tipos de fora. */

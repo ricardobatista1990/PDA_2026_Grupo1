@@ -56,8 +56,17 @@ public class RubricaDaoImpl implements RubricaDao {
 
     @Override
     public Optional<Rubrica> procurarPorId(Long id) {
+        return procurarPorId(id, BASE_SELECT + "WHERE r.id = ?");
+    }
+
+    /** Lê e bloqueia a rubrica na transação do serviço. */
+    public Optional<Rubrica> procurarPorIdParaAlterar(Long id) {
+        return procurarPorId(id, BASE_SELECT + "WHERE r.id = ? FOR UPDATE");
+    }
+
+    private Optional<Rubrica> procurarPorId(Long id, String sql) {
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE r.id = ?")) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();

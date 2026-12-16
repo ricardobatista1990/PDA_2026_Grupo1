@@ -44,6 +44,14 @@ CREATE TABLE codigo_recuperacao (
     codigo VARCHAR(255) NOT NULL, data_expiracao TIMESTAMP NOT NULL,
     usado BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL, tentativas_falhadas INT NOT NULL DEFAULT 0
 );
+CREATE TABLE tipo_rubrica (
+    id BIGINT PRIMARY KEY, designacao VARCHAR(50) NOT NULL, descricao VARCHAR(255) NOT NULL
+);
+CREATE TABLE rubrica (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, tipo_rubrica_id BIGINT NOT NULL REFERENCES tipo_rubrica(id),
+    nome VARCHAR(255) NOT NULL UNIQUE, categoria VARCHAR(50) NOT NULL, ativo BOOLEAN NOT NULL
+);
+INSERT INTO tipo_rubrica VALUES (51, 'Despesa', 'Despesa'), (52, 'Rendimento', 'Rendimento');
 INSERT INTO tipo_utilizador VALUES
     (11, 'Adulto', 'Adulto', TRUE), (12, 'Crianca', 'Criança', TRUE), (13, 'Administrador', 'Administrador', TRUE);
 INSERT INTO papel_agregado VALUES (21, 'Gestor', 'Gestor'), (22, 'Membro', 'Membro'), (23, 'Crianca', 'Criança');
