@@ -16,10 +16,12 @@ import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.ConsultaMovimentoService;
 import com.gestaofinanceira.service.MovimentoService;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Confirmar e gravar o movimento lido de uma fatura (PK3 · UC18 com UC19 · RF-DOC-06 e RF-DOC-07).
@@ -39,11 +41,13 @@ import java.util.Objects;
 public class RegistoFaturaService {
 
     private final MovimentoService movimentos;
+    private final ConsultaMovimentoService consultas;
     private final DocumentoPdfDao documentoDao;
     private final FornecedorDao fornecedorDao;
 
     public RegistoFaturaService() {
         this.movimentos = null;
+        this.consultas = null;
         this.documentoDao = null;
         this.fornecedorDao = null;
     }
@@ -51,6 +55,7 @@ public class RegistoFaturaService {
     /** Cria o serviço para confirmar faturas com a sessão ativa e gravá-las no MySQL. */
     public RegistoFaturaService(AuthService autenticacao) {
         this.movimentos = new MovimentoService(autenticacao);
+        this.consultas = new ConsultaMovimentoService(autenticacao);
         this.documentoDao = new DocumentoPdfDaoImpl();
         this.fornecedorDao = new FornecedorDaoImpl();
     }
@@ -59,9 +64,7 @@ public class RegistoFaturaService {
     public DocumentoPdf confirmar(LeituraFatura leitura, Agregado agregado, Rubrica rubrica,
                                   Fornecedor fornecedor, String descricao, boolean necessario,
                                   String nomeFicheiro, String caminho) {
-        if (movimentos == null) {
-            throw new IllegalStateException("Usa o serviço de faturas ligado ao MySQL.");
-        }
+        exigirPersistencia();
         validarLeituraEFornecedor(leitura, fornecedor);
         return DatabaseConnection.inTransaction(() -> {
             Movimento movimento = movimentos.registarMovimentoComFornecedor(agregado, rubrica, leitura.getTotal(),
@@ -182,9 +185,7 @@ public class RegistoFaturaService {
 
     /** Anexa um único PDF a um movimento gravado, respeitando as permissões e o fecho do movimento. */
     public DocumentoPdf anexarDocumento(Movimento movimento, String nomeFicheiro, String caminho) {
-        if (movimentos == null) {
-            throw new IllegalStateException("Usa o serviço de faturas ligado ao MySQL.");
-        }
+        exigirPersistencia();
         return DatabaseConnection.inTransaction(() -> {
             Movimento guardado = movimentos.procurarMovimentoEditavel(movimento);
             if (documentoDao.procurarPorMovimento(guardado.getId()).isPresent()) {
@@ -192,6 +193,39 @@ public class RegistoFaturaService {
             }
             return documentoDao.inserir(new DocumentoPdf(guardado, nomeFicheiro, caminho));
         });
+    }
+
+    /** Consulta metadados do PDF quando o movimento é acessível no histórico. */
+    public Optional<ReferenciaPdf> consultarReferenciaPdf(Long agregadoId, Long movimentoId) {
+        exigirPersistencia();
+        return DatabaseConnection.inTransaction(() -> {
+            consultas.consultarMovimento(agregadoId, movimentoId);
+            return documentoDao.procurarPorMovimento(movimentoId)
+                    .map(documento -> new ReferenciaPdf(documento.getId(), documento.getNomeFicheiro(), documento.getCaminho()));
+        });
+    }
+
+    /** Retoma a classificação do fornecedor apenas a partir de movimentos acessíveis. */
+    public Optional<SugestaoFatura> sugerirClassificacao(Long agregadoId, String nif) {
+        exigirPersistencia();
+        String limpo = NifService.limpar(nif);
+        if (limpo == null || limpo.isBlank()) {
+            return Optional.empty();
+        }
+        return DatabaseConnection.inTransaction(() -> consultas.consultarUltimoMovimentoDoFornecedor(agregadoId, limpo)
+                .map(movimento -> new SugestaoFatura(movimento.getRubrica(), movimento.isNecessario())));
+    }
+
+    public record ReferenciaPdf(Long id, String nomeFicheiro, String caminho) {
+    }
+
+    public record SugestaoFatura(Rubrica rubrica, boolean necessaria) {
+    }
+
+    private void exigirPersistencia() {
+        if (documentoDao == null) {
+            throw new IllegalStateException("Usa o serviço de faturas ligado ao MySQL.");
+        }
     }
 
     private static void validarLeituraEFornecedor(LeituraFatura leitura, Fornecedor fornecedor) {

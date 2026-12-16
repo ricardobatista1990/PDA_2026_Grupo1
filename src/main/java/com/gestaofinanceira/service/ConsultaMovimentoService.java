@@ -1,6 +1,7 @@
 package com.gestaofinanceira.service;
 
 import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
 /** Consulta de movimentos e justificações, com os mesmos filtros sobre listas ou sobre o MySQL. */
 public class ConsultaMovimentoService {
@@ -50,14 +52,31 @@ public class ConsultaMovimentoService {
                 autor, tipo, necessario, pesquisa);
     }
 
-    public List<Justificacao> consultarJustificacoes(Long agregadoId, Long movimentoId) {
+    /** Procura a última classificação de um fornecedor dentro do histórico autorizado. */
+    public Optional<Movimento> consultarUltimoMovimentoDoFornecedor(Long agregadoId, String nif) {
+        Membro membro = procurarParticipacao(agregadoId);
+        var fornecedor = new FornecedorDaoImpl().procurarPorNif(nif).filter(Fornecedor::isAtivo);
+        if (fornecedor.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Movimento> movimentos = movimentoDao.listarPorAgregado(agregadoId);
+        return consultar(membro, membroDao.listarPorAgregado(agregadoId), movimentos, null, null, null,
+                fornecedor.get(), null, null, null, null).stream().findFirst();
+    }
+
+    /** Carrega um movimento guardado com as mesmas regras de acesso do histórico. */
+    public Movimento consultarMovimento(Long agregadoId, Long movimentoId) {
         Membro membro = procurarParticipacao(agregadoId);
         Objects.requireNonNull(movimentoId, "Indica o movimento.");
         Movimento movimento = movimentoDao.procurarPorId(movimentoId)
                 .orElseThrow(() -> new SecurityException("Movimento indisponível neste agregado."));
-        List<Membro> participacoes = membroDao.listarPorAgregado(agregadoId);
-        validarAcesso(membro, movimento, participacoes);
-        return consultarJustificacoes(membro, participacoes, movimento, justificacaoDao.listarPorMovimento(movimentoId));
+        validarAcesso(membro, movimento, membroDao.listarPorAgregado(agregadoId));
+        return movimento;
+    }
+
+    public List<Justificacao> consultarJustificacoes(Long agregadoId, Long movimentoId) {
+        consultarMovimento(agregadoId, movimentoId);
+        return List.copyOf(justificacaoDao.listarPorMovimento(movimentoId));
     }
 
     private Membro procurarParticipacao(Long agregadoId) {

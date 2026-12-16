@@ -32,7 +32,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 | Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar e encerrar agregados, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
 | Propostas e respostas ao orçamento | O serviço grava as linhas propostas no orçamento em preparação e permite ao convidado consultar e responder ao orçamento confirmado. Falta a ligação aos ecrãs. No fecho anual, o serviço calcula os valores seguintes quando aplicável. |
 | Administração e edição de rubricas | A escrita no catálogo e a administração de utilizadores requerem uma sessão persistida de Administrador e os respetivos percursos de autorização. A View mantém a leitura do catálogo e não apresenta ações de escrita indisponíveis. |
-| Partilha, recorrências, fornecedor associado, anexo e justificações | O serviço JDBC permite guardar fornecedor associado, séries, divisões e justificações. A View ainda usa o fluxo de movimentos simples. A equipa precisa de fechar o regime de armazenamento e transporte dos PDFs e o leitor de digitalizações. |
+| Partilha, recorrências, fornecedor associado, anexo e justificações | O serviço JDBC guarda fornecedor, séries, divisões, justificações e referências a PDFs. A View ainda usa o fluxo de movimentos simples. A equipa precisa de fechar o regime de armazenamento e transporte dos ficheiros e o leitor de digitalizações. |
 | Preferências restantes, alertas e suporte | A moeda não tem campo no esquema; os limiares por membro são guardados, mas o histórico de alertas e pedidos de suporte não tem armazenamento aprovado. A configuração local de SMTP/NIF pode ser verificada; o envio requer canal, credenciais e templates aprovados. |
 | Validação de escrita no MySQL real | A VPN permitiu autenticação JDBC, `SELECT 1` e leitura de catálogo. As gravações, releituras e reversões foram verificadas apenas em H2 isolado; falta repetir os fluxos em MySQL de testes. Os Services exportam CSV; exportação PDF não está implementada. |
 
@@ -193,3 +193,11 @@ Corre `./TESTAR_PDA.command --verificar-bd` na raiz do repositório. O diagnóst
 - Os 122 testes Maven passaram. Em H2, forcei uma falha na segunda parcela e confirmei a reversão da primeira parcela e do próprio movimento. Verifiquei os valores guardados em partes iguais e por percentagem, o fornecedor associado, a transferência da parcela recusada para o autor e o bloqueio de alteração do total já dividido.
 - Em H2, validei ainda a gravação e consulta de uma justificação e o ciclo de uma série mensal, incluindo criação, edição das ocorrências seguintes e desativação da ocorrência futura.
 - Os controlos para estas operações ainda dependem da ligação ao ecrã. O armazenamento de anexos e a validação de gravações num MySQL de testes continuam pendentes.
+
+
+## Confirmação e consulta de faturas PDF
+
+- `RegistoFaturaService` consulta a referência PDF apenas depois de confirmar o acesso ao movimento. A resposta contém o ID, o nome e o caminho registados. O serviço de consulta reutiliza as regras do histórico para selecionar a última classificação desse fornecedor no agregado.
+- O modelo atual guarda metadados e caminho em `documento_pdf`. O fluxo não abre, copia nem distribui o ficheiro indicado pelo caminho. A definição do armazenamento e acesso aos ficheiros fica como decisão da equipa.
+- Os 122 testes Maven passaram. Em H2, confirmei a referência e a sugestão de classificação, a rejeição do acesso por um não membro, a rejeição de um segundo anexo e a reversão da fatura e do fornecedor quando a escrita do PDF falha.
+- Falta ligar ao ecrã o uso da referência e da sugestão. A validação num MySQL de testes e a conservação do ficheiro entre computadores continuam por fechar.
