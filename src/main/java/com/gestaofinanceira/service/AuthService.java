@@ -1,5 +1,6 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.utilizador.UtilizadorDao;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
@@ -609,12 +610,12 @@ public final class AuthService {
         return perfil;
     }
 
-    private boolean contaBloqueadaAdministrativamente(ContasMySql.Conta conta) {
+    private boolean contaBloqueadaAdministrativamente(UtilizadorDao.Conta conta) {
         return conta.bloqueioAdministrativo()
                 || (conta.utilizador().isBloqueado() && conta.bloqueioTemporarioAte() == null);
     }
 
-    private UtilizadorRegistado carregarContaPersistida(ContasMySql.Conta conta) {
+    private UtilizadorRegistado carregarContaPersistida(UtilizadorDao.Conta conta) {
         var origem = conta.utilizador();
         var utilizador = new UtilizadorRegistado();
         utilizador.setId(origem.getId());

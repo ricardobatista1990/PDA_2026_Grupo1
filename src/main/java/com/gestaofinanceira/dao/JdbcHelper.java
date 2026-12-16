@@ -12,15 +12,16 @@ import java.time.LocalDateTime;
 /**
  * Utilitários internos para mapeamento seguro de tipos JDBC e geração de chaves.
  */
-final class JdbcHelper {
+public final class JdbcHelper {
 
     private JdbcHelper() {
     }
 
-    static Long extrairIdGerado(PreparedStatement ps) throws SQLException {
+    public static Long extrairIdGerado(PreparedStatement ps) throws SQLException {
         try (ResultSet rs = ps.getGeneratedKeys()) {
             if (rs.next()) {
-                return rs.getLong(1);
+                long id = rs.getLong(1);
+                if (!rs.wasNull() && id > 0) return id;
             }
             throw new DaoException("Não foi possível obter o ID gerado pelo AUTO_INCREMENT.");
         }

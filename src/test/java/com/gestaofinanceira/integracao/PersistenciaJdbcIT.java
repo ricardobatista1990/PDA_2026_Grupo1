@@ -1493,6 +1493,16 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void instalacaoRecusaSegundoAdministrador() {
+        var gestao = GestaoContasService.paraMySql(autenticacao());
+        gestao.criarPrimeiroAdministradorPersistido("Administrador", EMAIL, null, SENHA);
+        var outra = GestaoContasService.paraMySql(autenticacao());
+        assertThrows(IllegalStateException.class, () ->
+                outra.criarPrimeiroAdministradorPersistido("Segundo", "segundo@example.net", null, SENHA));
+        assertTrue(new UtilizadorDaoImpl().procurarPorEmail("segundo@example.net").isEmpty());
+    }
+
+    @Test
     void recuperarContaPreservaBloqueioAdministrativoEConsomeCodigo() {
         var auth = autenticacao();
         var conta = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getUtilizador();
@@ -1515,6 +1525,10 @@ class PersistenciaJdbcIT {
         assertNotEquals(codigo, pedido.getCodigo());
         var contas = new UtilizadorDaoImpl();
         var codigos = new CodigoRecuperacaoDaoImpl();
+        var ultimo = codigos.procurarUltimoValidoPorUtilizador(conta.getId()).orElseThrow();
+        assertEquals(0, ultimo.getTentativasFalhadas());
+        assertNull(servico.validarCodigoPersistido(EMAIL, "invalido"));
+        assertEquals(1, codigos.procurarPorId(pedido.getId()).orElseThrow().getTentativasFalhadas());
         String anterior = contas.procurarPorId(conta.getId()).orElseThrow().getPalavraPasse();
         reverterDepoisDe(() -> {
             servico.redefinirPalavraPassePersistida(EMAIL, codigo, SENHA_NOVA, SENHA_NOVA);

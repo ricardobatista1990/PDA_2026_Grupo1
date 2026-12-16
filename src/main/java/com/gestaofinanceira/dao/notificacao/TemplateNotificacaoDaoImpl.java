@@ -1,6 +1,7 @@
 package com.gestaofinanceira.dao.notificacao;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
 import com.gestaofinanceira.model.notificacao.TipoNotificacao;
@@ -28,9 +29,7 @@ public class TemplateNotificacaoDaoImpl implements TemplateNotificacaoDao {
             ps.setString(3, t.getConteudo());
             ps.setBoolean(4, t.isAtivo());
             ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) t.setId(rs.getLong(1));
-            }
+            t.setId(JdbcHelper.extrairIdGerado(ps));
             return t;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir TemplateNotificacao", e);

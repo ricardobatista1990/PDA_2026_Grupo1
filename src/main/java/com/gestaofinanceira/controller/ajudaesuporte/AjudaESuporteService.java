@@ -336,7 +336,11 @@ public class AjudaESuporteService {
 
     /** Consulta pública de FAQs, com as mesmas regras de visibilidade da consulta autenticada. */
     public static AjudaESuporteService consultaPublica() {
-        return new AjudaESuporteService(Optional::empty, null);
+        return consultaPublica(null);
+    }
+
+    public static AjudaESuporteService consultaPublica(CanalEntregaSuporte canal) {
+        return new AjudaESuporteService(Optional::empty, canal);
     }
 
     private AjudaESuporteService(Supplier<Optional<Sessao>> sessaoAtiva, CanalEntregaSuporte canalEntregaSuporte) {

@@ -10,6 +10,8 @@ import com.gestaofinanceira.model.rubrica.Rubrica;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 
@@ -64,7 +66,7 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+                return rs.next() ? Optional.of(mapear(rs, new Referencias())) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar LinhaOrcamento por ID", e);
@@ -80,7 +82,7 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
             ps.setLong(1, orcamentoAnualId);
             ps.setLong(2, rubricaId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+                return rs.next() ? Optional.of(mapear(rs, new Referencias())) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar LinhaOrcamento por orçamento e rubrica", e);
@@ -95,7 +97,8 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, orcamentoAnualId);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+                var referencias = new Referencias();
+                while (rs.next()) lista.add(mapear(rs, referencias));
             }
             return lista;
         } catch (SQLException e) {
@@ -110,7 +113,8 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+            var referencias = new Referencias();
+            while (rs.next()) lista.add(mapear(rs, referencias));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar todas as LinhaOrcamento", e);
@@ -130,11 +134,17 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
         }
     }
 
-    private LinhaOrcamento mapear(ResultSet rs) throws SQLException {
-        OrcamentoAnual orc = orcamentoDao.procurarPorId(rs.getLong("orcamento_anual_id"))
-                .orElseThrow(() -> new DaoException("OrcamentoAnual não encontrado"));
-        Rubrica rub = rubricaDao.procurarPorId(rs.getLong("rubrica_id"))
-                .orElseThrow(() -> new DaoException("Rubrica não encontrada"));
+    // Estas referências só existem durante a leitura deste resultado.
+    private static final class Referencias {
+        final Map<Long, OrcamentoAnual> orcamentoPorId = new HashMap<>();
+        final Map<Long, Rubrica> rubricaPorId = new HashMap<>();
+    }
+
+    private LinhaOrcamento mapear(ResultSet rs, Referencias referencias) throws SQLException {
+        OrcamentoAnual orc = referencias.orcamentoPorId.computeIfAbsent(rs.getLong("orcamento_anual_id"),
+                id -> orcamentoDao.procurarPorId(id).orElseThrow(() -> new DaoException("OrcamentoAnual não encontrado")));
+        Rubrica rub = referencias.rubricaPorId.computeIfAbsent(rs.getLong("rubrica_id"),
+                id -> rubricaDao.procurarPorId(id).orElseThrow(() -> new DaoException("Rubrica não encontrada")));
         return new LinhaOrcamento(
                 rs.getLong("id"),
                 orc,

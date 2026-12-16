@@ -1,6 +1,8 @@
 package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService;
+import com.gestaofinanceira.config.IntegracoesConfig;
+import com.gestaofinanceira.service.NotificacaoService;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ComboBox;
@@ -19,9 +21,10 @@ final class AjudaController {
     void ligar(BorderPane vista, ContaController conta) {
         boolean autenticado = conta.sessao().isPresent();
         boolean gerir = conta.usaPersistencia() && conta.administrador();
-        var sessao = gerir ? conta.sessao().orElseThrow() : null;
-        var ajuda = gerir ? new AjudaESuporteService(conta.autenticacao(), null)
-                : AjudaESuporteService.consultaPublica();
+        var sessao = conta.sessao().orElse(null);
+        var canal = conta.usaPersistencia() ? canalSuporte() : null;
+        var ajuda = autenticado ? new AjudaESuporteService(conta.autenticacao(), canal)
+                : AjudaESuporteService.consultaPublica(canal);
         var cartao = (VBox) vista.lookup("#faq-card");
         cartao.getChildren().removeIf(no -> no.getId() != null && no.getId().startsWith("sample-faq-"));
         var resultados = (VBox) vista.lookup("#faq-results");
@@ -29,7 +32,7 @@ final class AjudaController {
         var pesquisar = (Button) vista.lookup("#faq-find");
         var estado = ControlosView.mensagem("");
         var suporte = (Label) vista.lookup("#support-status");
-        suporte.setText("O canal de envio de mensagens ainda não está configurado.");
+        ligarSuporte(vista, suporte, ajuda, sessao);
         ligarSugestao(vista, (VBox) suporte.getParent(), ajuda);
         var voltar = vista.lookup("#go-entrar");
         voltar.setVisible(!autenticado);
@@ -100,6 +103,53 @@ final class AjudaController {
         });
         pesquisa.setOnAction(e -> pesquisar.fire());
         pesquisar.fire();
+    }
+
+    private AjudaESuporteService.CanalEntregaSuporte canalSuporte() {
+        try {
+            String destino = IntegracoesConfig.enderecoSuporte();
+            if (destino == null) return null;
+            var email = NotificacaoService.paraSmtp();
+            return pedido -> email.enviarSuporte(destino, pedido.contactoEmail(), pedido.mensagem());
+        } catch (IllegalArgumentException | IllegalStateException erro) {
+            return null;
+        }
+    }
+
+    private void ligarSuporte(BorderPane vista, Label estado, AjudaESuporteService ajuda, Sessao sessao) {
+        var painel = (VBox) estado.getParent();
+        var mensagem = (TextArea) painel.lookup(".text-area");
+        var enviar = (Button) painel.lookup(".action-button");
+        enviar.setId("support-send");
+        if (!ajuda.isIntegracaoSuporteDisponivel()) {
+            mensagem.setDisable(true);
+            enviar.setDisable(true);
+            estado.setText("O canal de envio de mensagens ainda não está configurado.");
+            return;
+        }
+        var contacto = new TextField();
+        if (sessao == null) {
+            contacto.setId("support-email");
+            contacto.setPromptText("O teu e-mail para resposta");
+            contacto.getStyleClass().add("soft-field");
+            painel.getChildren().add(painel.getChildren().indexOf(mensagem), contacto);
+        }
+        estado.setText(sessao == null ? "" : "O suporte receberá o e-mail da tua conta para responder.");
+        ControlosView.acao(enviar, () -> {
+            String texto = mensagem.getText();
+            String email = sessao == null ? contacto.getText() : null;
+            ControlosView.executar(vista, enviar, estado,
+                    () -> ajuda.enviarContactoSuporte(sessao, email, "Pedido de suporte PDA", texto), pedido -> {
+                        if (pedido.estadoEntrega() == AjudaESuporteService.EstadoEntregaSuporte.ENVIADO) {
+                            mensagem.clear();
+                            estado.setText("Mensagem enviada ao suporte.");
+                        } else {
+                            estado.setText("Não foi possível enviar a mensagem. Tenta novamente mais tarde.");
+                        }
+                    });
+        });
+        mensagem.disableProperty().bind(enviar.disabledProperty());
+        contacto.disableProperty().bind(enviar.disabledProperty());
     }
 
     private void ligarSugestao(BorderPane vista, VBox painel, AjudaESuporteService ajuda) {

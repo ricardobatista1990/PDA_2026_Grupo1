@@ -1,6 +1,7 @@
 package com.gestaofinanceira.dao.rubrica;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
@@ -29,9 +30,7 @@ public class RubricaDaoImpl implements RubricaDao {
             ps.setString(3, r.getCategoria());
             ps.setBoolean(4, r.isAtivo());
             ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) r.setId(rs.getLong(1));
-            }
+            r.setId(JdbcHelper.extrairIdGerado(ps));
             return r;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir Rubrica", e);

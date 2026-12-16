@@ -1,6 +1,7 @@
 package com.gestaofinanceira.dao.convite;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.convite.EstadoConvite;
@@ -36,9 +37,7 @@ public class ConviteDaoImpl implements ConviteDao {
             else ps.setTimestamp(6, Timestamp.valueOf(c.getDataResposta()));
 
             ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) c.setId(rs.getLong(1));
-            }
+            c.setId(JdbcHelper.extrairIdGerado(ps));
             return c;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir Convite", e);

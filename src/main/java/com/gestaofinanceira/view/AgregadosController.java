@@ -1,5 +1,6 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.service.AvisosFinanceiros;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
@@ -19,12 +20,17 @@ import javafx.scene.layout.VBox;
 import java.text.NumberFormat;
 import java.time.YearMonth;
 import java.util.Locale;
+import java.util.List;
+import com.gestaofinanceira.controller.analise.Indicadores;
+import com.gestaofinanceira.model.convite.Convite;
+import com.gestaofinanceira.service.gerirConvites.AgregadoService.ConviteRecebido;
 import java.util.function.Consumer;
 
 import static com.gestaofinanceira.view.ControlosView.*;
 
 final class AgregadosController {
     private String avisoConvite;
+    private String avisoParcela;
     private final ContaController conta;
     private final MovimentosController movimentos;
     private final OrcamentosController orcamentos;
@@ -42,33 +48,51 @@ final class AgregadosController {
         corpo.getChildren().setAll(botao("Escolher agregado", () -> navegar.accept("membros")));
     }
 
-    void ligar(BorderPane vista, String ecra, Consumer<String> navegar) {
-        var estado = (Label) vista.lookup("#page-subtitle");
-        var corpo = (VBox) vista.getCenter();
-        var barra = new FlowPane(10, 6);
-        corpo.getChildren().add(1, barra);
-        var anterior = movimentos.partilhado();
-        movimentos.selecionarAgregado(null);
+    private record Grupo(AgregadoService.DetalheAgregado detalhe, Membro proprio, boolean escolhido) {}
+
+    private List<Grupo> lerGrupos(Membro anterior) {
         var servico = conta.servicos().agregados();
         var pessoal = conta.temPessoal() ? conta.membroPersistido().getAgregado().getId() : null;
         var grupos = servico.listarAgregadosPersistidos().stream()
                 .filter(a -> !a.getId().equals(pessoal)).toList();
         var id = conta.sessao().orElseThrow().getUtilizador().getId();
-        AgregadoService.DetalheAgregado atual = null;
+        var resultado = new java.util.ArrayList<Grupo>();
         for (var grupo : grupos) {
             var detalhe = servico.consultarAgregadoPersistido(grupo.getId());
             var proprio = detalhe.getMembrosAtivos().stream()
                     .filter(m -> m.getUtilizador().getId().equals(id)).findFirst().orElseThrow();
-            var escolher = botao(grupo.getNome(), () -> {
-                movimentos.selecionarAgregado(proprio);
+            boolean escolhido = grupos.size() == 1 || anterior != null && anterior.getId().equals(proprio.getId());
+            if (escolhido) conta.atualizarRecorrencias(grupo.getId());
+            resultado.add(new Grupo(detalhe, proprio, escolhido));
+        }
+        return resultado;
+    }
+
+    void ligar(BorderPane vista, String ecra, Consumer<String> navegar) {
+        var corpo = (VBox) vista.getCenter();
+        var anterior = movimentos.partilhado();
+        movimentos.selecionarAgregado(null);
+        carregarPagina(vista, () -> lerGrupos(anterior), grupos -> mostrarGrupos(vista, corpo, ecra, navegar, grupos));
+    }
+
+    private void mostrarGrupos(BorderPane vista, VBox corpo, String ecra, Consumer<String> navegar, List<Grupo> grupos) {
+        var estado = (Label) vista.lookup("#page-subtitle");
+        var barra = new FlowPane(10, 6);
+        corpo.getChildren().add(1, barra);
+        var servico = conta.servicos().agregados();
+        AgregadoService.DetalheAgregado atual = null;
+        for (var grupo : grupos) {
+            String nomeGrupo = grupo.detalhe().getAgregado().getNome();
+            var escolher = botao(nomeGrupo, () -> {
+                movimentos.selecionarAgregado(grupo.proprio());
                 navegar.accept(ecra);
             });
             barra.getChildren().add(escolher);
-            if (grupos.size() == 1 || anterior != null && anterior.getId().equals(proprio.getId())) {
-                conta.atualizarRecorrencias(grupo.getId());
-                atual = detalhe;
-                movimentos.selecionarAgregado(proprio);
+            if (grupo.escolhido()) {
+                atual = grupo.detalhe();
+                movimentos.selecionarAgregado(grupo.proprio());
                 escolher.setDisable(true);
+                if (vista.lookup("#context-subtitle") instanceof Label titulo) titulo.setText(nomeGrupo);
             }
         }
         if (conta.adulto()) {
@@ -101,8 +125,23 @@ final class AgregadosController {
         }
     }
 
+    private record Convites(com.gestaofinanceira.service.gerirConvites.AgregadoService servico,
+                            List<ConviteRecebido> recebidos, List<Convite> enviados) {}
+
     private void membros(BorderPane vista, Label estado, AgregadoService.DetalheAgregado atual,
                          AgregadoService servico, Consumer<String> navegar) {
+        boolean gestor = atual != null && atual.getGestorAtivo().getId().equals(movimentos.partilhado().getId());
+        carregarPagina(vista, () -> {
+            var respostas = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(conta.autenticacao());
+            var recebidos = respostas.consultarConvitesRecebidos();
+            var enviados = gestor ? respostas.listarConvitesEnviadosPendentesPersistidos(atual.getAgregado().getId())
+                    : List.<Convite>of();
+            return new Convites(respostas, recebidos, enviados);
+        }, dados -> mostrarMembros(vista, estado, atual, servico, navegar, dados));
+    }
+
+    private void mostrarMembros(BorderPane vista, Label estado, AgregadoService.DetalheAgregado atual,
+                                AgregadoService servico, Consumer<String> navegar, Convites caixa) {
         var lista = (VBox) vista.lookup("#member-row-ryan").getParent();
         var convites = (VBox) vista.lookup("#member-role").getParent().getParent().getParent();
         var dados = (VBox) vista.lookup("#member-detail-title").getParent();
@@ -153,8 +192,8 @@ final class AgregadosController {
             convites.getChildren().add(mensagem(avisoConvite));
             avisoConvite = null;
         }
-        var respostas = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(conta.autenticacao());
-        var pendentes = respostas.consultarConvitesRecebidos();
+        var respostas = caixa.servico();
+        var pendentes = caixa.recebidos();
         if (pendentes.isEmpty()) convites.getChildren().add(mensagem("Sem convites recebidos por responder."));
         for (var convite : pendentes) {
             String grupo = convite.agregado();
@@ -171,7 +210,7 @@ final class AgregadosController {
         if (atual != null && atual.getGestorAtivo().getId().equals(movimentos.partilhado().getId())) {
             Long grupoId = atual.getAgregado().getId();
             ligarEnvio(vista, estado, convites, formulario, enviar, grupoId, respostas, recarregar);
-            var enviados = respostas.listarConvitesEnviadosPendentesPersistidos(grupoId);
+            var enviados = caixa.enviados();
             for (var convite : enviados) {
                 String email = convite.getEmail();
                 convites.getChildren().add(mensagem("Pendente · " + email + " · " + convite.getDataEnvio().toLocalDate()));
@@ -267,15 +306,27 @@ final class AgregadosController {
         nova.requestFocus();
     }
 
+    private record DadosGrupo(Indicadores totais, boolean comPlano, List<DespesaDivididaService.ParcelaPendente> parcelas) {}
+
     private void painel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar) {
-        var mes = YearMonth.now();
-        var linhas = orcamentos.linhasPessoais();
-        var totais = movimentos.indicadores(mes, linhas);
+        var servico = new DespesaDivididaService(conta.autenticacao());
+        carregarPagina(vista, () -> {
+            var mes = YearMonth.now();
+            var linhas = orcamentos.linhasPessoais();
+            var totais = movimentos.indicadores(mes, linhas);
+            boolean comPlano = linhas.stream().anyMatch(l -> l.getOrcamentoAnual().getAno() == mes.getYear());
+            return new DadosGrupo(totais, comPlano, servico.listarParcelasPendentes(grupo));
+        }, dados -> mostrarPainel(vista, estado, grupo, navegar, servico, dados));
+    }
+
+    private void mostrarPainel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar,
+                               DespesaDivididaService servico, DadosGrupo dados) {
+        var totais = dados.totais();
         var moeda = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-PT"));
         var grelha = (GridPane) vista.lookup("#group-grid");
         var valores = new String[]{moeda.format(totais.saldo()), totais.taxaPoupanca() == null ? "—"
                 : totais.taxaPoupanca().toPlainString().replace('.', ',') + "%",
-                linhas.stream().anyMatch(l -> l.getOrcamentoAnual().getAno() == mes.getYear())
+                dados.comPlano()
                         ? moeda.format(totais.desvioGastos()) : "—"};
         for (int i = 0; i < valores.length; i++) {
             var bloco = grelha.getChildren().get(i);
@@ -297,9 +348,11 @@ final class AgregadosController {
         var despesas = (VBox) vista.lookup("#shared-expenses");
         despesas.getChildren().remove(1, despesas.getChildren().size());
         ((Button) vista.lookup("#go-registar-movimento")).setText("Registar movimento");
-        var auth = conta.autenticacao();
-        var servico = new DespesaDivididaService(auth);
-        var parcelas = servico.listarParcelasPendentes(grupo);
+        var parcelas = dados.parcelas();
+        if (avisoParcela != null) {
+            despesas.getChildren().add(mensagem(avisoParcela));
+            avisoParcela = null;
+        }
         despesas.getChildren().add(botao("Atualizar parcelas", () -> navegar.accept("group")));
         if (parcelas.isEmpty()) despesas.getChildren().add(mensagem("Sem parcelas por responder."));
         for (var parcela : parcelas) {
@@ -312,7 +365,7 @@ final class AgregadosController {
                 if (!aceitar && !parcela.podeRecusar()) continue;
                 String acao = aceitar ? "Aceitar" : "Recusar";
                 acoes.getChildren().add(confirmar(vista, estado, acao, acao + " " + descricao + "?",
-                        () -> servico.responderParcela(grupo, parcela, aceitar), () -> navegar.accept("group")));
+                        () -> avisoParcela = AvisosFinanceiros.resposta(servico.responderParcela(grupo, parcela, aceitar)), () -> navegar.accept("group")));
             }
             despesas.getChildren().add(acoes);
         }

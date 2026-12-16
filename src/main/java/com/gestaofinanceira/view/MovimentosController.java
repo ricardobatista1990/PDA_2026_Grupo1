@@ -1,5 +1,6 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.service.AvisosFinanceiros;
 import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.AlertaLinha;
 import com.gestaofinanceira.model.movimentos.Periodicidade;
@@ -57,6 +58,7 @@ import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 final class MovimentosController {
     private static final Locale PORTUGAL = Locale.forLanguageTag("pt-PT");
@@ -87,6 +89,8 @@ final class MovimentosController {
     Membro partilhado() {
         return partilhado;
     }
+
+    private record Catalogos(List<Rubrica> rubricas, List<Periodicidade> periodos) {}
 
     private static final String SEM_REPETICAO = "Não se repete";
     private String avisoRegisto;
@@ -167,8 +171,20 @@ final class MovimentosController {
         return new MovimentoService(conta.autenticacao(), conta.autenticacao().listarMembros(), fechosPessoais());
     }
 
+    private List<Membro> participacoesLocais() {
+        return conta.usaPersistencia() ? List.of() : conta.autenticacao().listarMembros();
+    }
+
     void ligarHistorico(BorderPane vista, Consumer<String> navegar) {
         limparSelecao();
+        var participacao = membro();
+        var participacoes = participacoesLocais();
+        ControlosView.carregarPagina(vista, () -> consultar(participacao, participacoes, new FiltroMovimentos()),
+                lista -> mostrarHistorico(vista, navegar, participacao, participacoes, lista));
+    }
+
+    private void mostrarHistorico(BorderPane vista, Consumer<String> navegar, Membro participacao,
+                                  List<Membro> participacoes, List<Movimento> disponiveis) {
         texto(vista, "page-subtitle", conta.usaPersistencia() ? "Movimentos guardados no MySQL" : "Movimentos introduzidos nesta execução");
         TextField pesquisa = (TextField) vista.lookup("#movement-search");
         ComboBox<String> periodo = escolha(vista, "movement-period-filter");
@@ -178,17 +194,14 @@ final class MovimentosController {
         periodo.getItems().setAll(TODOS, MES, TRIMESTRE, ANO, FiltrosHistorico.INTERVALO);
         periodo.setValue(TODOS);
         prepararRubricas(categoria, "Todas as rubricas");
-        var participacao = membro();
-        var participacoes = conta.autenticacao().listarMembros();
-        var disponiveis = consultar(participacao, participacoes, new FiltroMovimentos());
         categoria.getItems().add(null);
         categoria.getItems().addAll(disponiveis.stream().map(Movimento::getRubrica).distinct().toList());
         var extras = new FiltrosHistorico((VBox) vista.lookup(".filter-panel"), periodo, disponiveis);
         Runnable filtrar = () -> {
             try {
                 var filtro = filtro(periodo.getValue(), categoria.getValue(), pesquisa.getText(), extras);
-                preencherLinhas(linhas, consultar(participacao, participacoes, filtro), navegar, "history-row");
-                estado.setText("");
+                ControlosView.executarConta(vista, null, estado, () -> consultar(participacao, participacoes, filtro),
+                        lista -> preencherLinhas(linhas, lista, navegar, "history-row"));
             } catch (IllegalArgumentException erro) {
                 estado.setText(erro.getMessage());
             }
@@ -208,26 +221,27 @@ final class MovimentosController {
                 estado.setText(erro.getMessage());
                 return;
             }
-            var resultado = conta.usaPersistencia()
+            ControlosView.executarConta(vista, exportar, estado, () -> conta.usaPersistencia()
                     ? servicos().exportarMovimentos
                         .exportar(participacao.getAgregado().getId(), filtro)
-                    : exportacao.exportar(participacao, participacoes, movimentos, filtro);
-            preencherLinhas(linhas, ordenarHistorico(resultado.getMovimentos()), navegar, "history-row");
-            estado.setText("");
-            if (resultado.isVazio()) {
-                estado.setText("O filtro atual não tem movimentos para exportar.");
-                return;
-            }
-            var seletor = new FileChooser();
-            seletor.setTitle("Exportar movimentos filtrados");
-            seletor.setInitialFileName("movimentos.csv");
-            seletor.getExtensionFilters().add(new FileChooser.ExtensionFilter("Ficheiro CSV", "*.csv"));
-            var destino = seletor.showSaveDialog(vista.getScene().getWindow());
-            if (destino != null) {
-                ControlosView.executar(vista, exportar, estado,
-                        () -> exportacao.guardar(resultado, destino.toPath()),
-                        ficheiro -> estado.setText("Exportação guardada em " + ficheiro.getFileName() + "."));
-            }
+                    : exportacao.exportar(participacao, participacoes, movimentos, filtro), resultado -> {
+                preencherLinhas(linhas, ordenarHistorico(resultado.getMovimentos()), navegar, "history-row");
+                estado.setText("");
+                if (resultado.isVazio()) {
+                    estado.setText("O filtro atual não tem movimentos para exportar.");
+                    return;
+                }
+                var seletor = new FileChooser();
+                seletor.setTitle("Exportar movimentos filtrados");
+                seletor.setInitialFileName("movimentos.csv");
+                seletor.getExtensionFilters().add(new FileChooser.ExtensionFilter("Ficheiro CSV", "*.csv"));
+                var destino = seletor.showSaveDialog(vista.getScene().getWindow());
+                if (destino != null) {
+                    ControlosView.executar(vista, exportar, estado,
+                            () -> exportacao.guardar(resultado, destino.toPath()),
+                            ficheiro -> estado.setText("Exportação guardada em " + ficheiro.getFileName() + "."));
+                }
+            });
         });
         preencherLinhas(linhas, disponiveis, navegar, "history-row");
     }
@@ -428,13 +442,16 @@ final class MovimentosController {
                                     .consultarAgregadoPersistido(grupo.getId()), detalhe -> {
                         var escolha = DivisaoView.escolher(vista, detalhe.getMembrosAtivos(), igual);
                         if (escolha == null) return;
-                        ControlosView.executarConta(vista, guardar, estado, () -> documento.guardar(() ->
+                        ControlosView.executarConta(vista, guardar, estado, () -> {
+                            var movimento = documento.guardar(() ->
                                 dados.registar(servicos().faturas, grupo.getId(), associado -> igual
                                         ? servico.registarDespesaDivididaPorIgual(grupo, categoria, montante, dia, nome,
                                                 estabelecimento, essencial, associado, escolha.pessoas())
                                         : servico.registarDespesaDividida(grupo, categoria, montante, dia, nome,
-                                                estabelecimento, essencial, associado, escolha.percentagens())).movimento()),
-                                abrirDetalhe);
+                                                estabelecimento, essencial, associado, escolha.percentagens())).movimento());
+                            avisoRegisto = AvisosFinanceiros.divisao(movimento);
+                            return movimento;
+                        }, abrirDetalhe);
                     });
                 } else if (original == null && conta.usaPersistencia()) {
                     ControlosView.executarConta(vista, guardar, estado, () -> documento.guardar(() -> {
@@ -473,7 +490,6 @@ final class MovimentosController {
         corpo.getChildren().add(corpo.getChildren().indexOf(estado), carregar);
         ControlosView.acao(carregar, () -> {
             guardar.setDisable(true);
-            record Catalogos(List<Rubrica> rubricas, List<Periodicidade> periodos) {}
             boolean carregarPeriodos = conta.usaPersistencia() && original == null;
             ControlosView.executar(vista, carregar, estado, () -> new Catalogos(catalogo().listar(false),
                     carregarPeriodos ? servicos().periodicidadeDao.listarTodos() : List.of()), catalogos -> {
@@ -560,7 +576,18 @@ final class MovimentosController {
     void ligarDetalhe(BorderPane vista, Consumer<String> navegar) {
         if (conta.usaPersistencia()) {
             var consultaMySql = servicos().consultas;
-            var informacao = consultaMySql.consultarInformacao(membro().getAgregado().getId(), selecionado.getId());
+            Long grupo = membro().getAgregado().getId();
+            Long id = selecionado.getId();
+            ControlosView.carregarPagina(vista, () -> consultaMySql.consultarInformacao(grupo, id),
+                    dados -> mostrarDetalhe(vista, navegar, dados));
+        } else {
+            consulta.consultarJustificacoes(membro(), participacoesLocais(), selecionado, List.of());
+            mostrarDetalhe(vista, navegar, null);
+        }
+    }
+
+    private void mostrarDetalhe(BorderPane vista, Consumer<String> navegar, ConsultaMovimentoService.InformacaoMovimento informacao) {
+        if (informacao != null) {
             selecionado = informacao.movimento();
             selecionadoDividido = informacao.dividida();
             texto(vista, "movement-detail-sharing", informacao.dividida() ? "Partilhada" : "Não partilhada");
@@ -581,8 +608,6 @@ final class MovimentosController {
                 resumo.setId("movement-detail-parcel");
                 notas.getChildren().add(resumo);
             });
-        } else {
-            consulta.consultarJustificacoes(membro(), conta.autenticacao().listarMembros(), selecionado, List.of());
         }
         texto(vista, "page-subtitle", conta.usaPersistencia() ? "Movimento guardado no MySQL" : "Movimento desta execução");
         texto(vista, "movement-detail-name", selecionado.getDescricao());
@@ -732,13 +757,26 @@ final class MovimentosController {
     Indicadores indicadores(YearMonth periodo, List<LinhaOrcamento> linhas) {
         Membro participacao = membro();
         var filtro = new FiltroMovimentos().periodo(periodo.atDay(1), periodo.atEndOfMonth());
-        var lista = consultar(participacao, conta.autenticacao().listarMembros(), filtro);
+        var lista = consultar(participacao, participacoesLocais(), filtro);
         return analise.doMes(participacao.getAgregado(), periodo, lista, linhas);
     }
 
-    void ligarPainel(BorderPane vista, Consumer<String> navegar, List<LinhaOrcamento> linhasOrcamento) {
-        Membro participacao = membro();
-        var lista = consultar(participacao, conta.autenticacao().listarMembros(), new FiltroMovimentos());
+    record DadosPainel(List<Movimento> lista, List<LinhaOrcamento> linhas, ConfiguracaoAlertas alertas) {}
+
+    DadosPainel lerPainel(List<LinhaOrcamento> linhas, FiltroMovimentos filtro) {
+        var atual = membro();
+        return new DadosPainel(consultar(atual, participacoesLocais(), filtro), linhas, configuracaoAlertas(atual));
+    }
+
+    void ligarPainel(BorderPane vista, Consumer<String> navegar, Supplier<List<LinhaOrcamento>> linhas) {
+        ControlosView.carregarPagina(vista, () -> lerPainel(linhas.get(), new FiltroMovimentos()),
+                dados -> mostrarPainel(vista, navegar, dados));
+    }
+
+    private void mostrarPainel(BorderPane vista, Consumer<String> navegar, DadosPainel dados) {
+        var participacao = membro();
+        var lista = dados.lista();
+        var linhasOrcamento = dados.linhas();
         var mes = YearMonth.now();
         var totais = analise.doMes(participacao.getAgregado(), mes, lista, linhasOrcamento);
         boolean temOrcamento = linhasOrcamento.stream().anyMatch(linha -> linha.getOrcamentoAnual().getAno() == mes.getYear());
@@ -757,7 +795,7 @@ final class MovimentosController {
         semaforo.textProperty().unbind();
         if (totais.gastosOrcamentados().signum() > 0) {
             String estadoSemaforo = estadoAlerta(alertas.corDoGasto(totais.gastos(),
-                    totais.gastosOrcamentados(), configuracaoAlertas(participacao)));
+                    totais.gastosOrcamentados(), dados.alertas()));
             semaforo.setWrapText(true);
             semaforo.setText(estadoSemaforo + " · " + totais.taxaExecucaoGastos().stripTrailingZeros().toPlainString().replace('.', ',') + "%");
             semaforo.setAccessibleText("Execução da despesa: " + semaforo.getText());
@@ -782,13 +820,18 @@ final class MovimentosController {
         preencherLinhas(linhas, lista.stream().limit(5).toList(), navegar, "transaction");
     }
 
-    void ligarAnalise(BorderPane vista, List<LinhaOrcamento> linhasOrcamento, Consumer<String> navegar) {
-        Membro participacao = membro();
+    DadosPainel lerAnalise(List<LinhaOrcamento> linhas) {
+        var mes = YearMonth.now();
+        return lerPainel(linhas, new FiltroMovimentos().periodo(mes.minusMonths(5).atDay(1), mes.atEndOfMonth()));
+    }
+
+    void ligarAnalise(BorderPane vista, DadosPainel dados, Consumer<String> navegar) {
+        var participacao = membro();
         var agregado = participacao.getAgregado();
         LocalDate hoje = LocalDate.now();
         YearMonth mes = YearMonth.from(hoje);
-        var filtro = new FiltroMovimentos().periodo(mes.minusMonths(5).atDay(1), mes.atEndOfMonth());
-        var lista = consultar(participacao, conta.autenticacao().listarMembros(), filtro);
+        var lista = dados.lista();
+        var linhasOrcamento = dados.linhas();
         var totais = analise.doMes(agregado, mes, lista, linhasOrcamento);
         boolean temOrcamento = linhasOrcamento.stream().anyMatch(linha -> linha.getOrcamentoAnual().getAno() == mes.getYear());
         texto(vista, "page-subtitle", mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", PORTUGAL)) + " · " + agregado.getNome());
@@ -801,7 +844,7 @@ final class MovimentosController {
         var painel = (VBox) vista.lookup("#forecast-alerts");
         categorias.getChildren().remove(1, categorias.getChildren().size());
         painel.getChildren().remove(1, painel.getChildren().size());
-        var configuracao = configuracaoAlertas(participacao);
+        var configuracao = dados.alertas();
         var estados = new LinkedHashMap<VBox, AlertaLinha>();
         for (var rubrica : totais.rubricas()) {
             if (rubrica.rendimento()) continue;
@@ -924,7 +967,7 @@ final class MovimentosController {
         int ano = referencia.getYear();
         int mes = referencia.getMonthValue();
         var filtro = new FiltroMovimentos().periodo(LocalDate.of(ano - 1, 1, 1), LocalDate.of(ano, 12, 31));
-        var lista = consultar(membro, conta.autenticacao().listarMembros(), filtro);
+        var lista = consultar(membro, participacoesLocais(), filtro);
         var atual = switch (intervalo) {
             case "Trimestre" -> analise.doTrimestre(agregado, ano, (mes - 1) / 3 + 1, lista, linhas);
             case "Semestre" -> analise.doSemestre(agregado, ano, mes <= 6 ? 1 : 2, lista, linhas);
@@ -979,18 +1022,39 @@ final class MovimentosController {
         };
     }
 
-    void ligarPoupanca(BorderPane vista, List<LinhaOrcamento> linhas) {
+    private record DadosMetas(Indicadores indicadores, List<ObjetivoPoupanca> objetivos, OrcamentoAnual plano) {}
+
+    void ligarPoupanca(BorderPane vista, Supplier<List<LinhaOrcamento>> linhas) {
+        var servico = conta.usaPersistencia() ? new ObjetivosPoupancaService(conta.autenticacao()) : null;
+        ControlosView.carregarPagina(vista, () -> lerMetas(linhas.get(), servico),
+                dados -> mostrarMetas(vista, linhas, servico, dados));
+    }
+
+    private DadosMetas lerMetas(List<LinhaOrcamento> linhas, ObjetivosPoupancaService servico) {
         var numeros = indicadores(YearMonth.now(), linhas);
+        var sessao = conta.sessao().orElseThrow();
+        var agregadoId = membro().getAgregado().getId();
+        var objetivos = conta.usaPersistencia()
+                ? servico.listarObjetivos(sessao, agregadoId, true) : List.<ObjetivoPoupanca>of();
+        boolean gerir = conta.usaPersistencia() && gestorAtual();
+        var orcamentoDoAno = gerir ? servico.listarOrcamentosAcessiveis(sessao).stream()
+                .filter(o -> agregadoId.equals(o.getAgregado().getId()))
+                .filter(o -> o.getAno() == YearMonth.now().getYear()).findFirst().orElse(null) : null;
+        return new DadosMetas(numeros, objetivos, orcamentoDoAno);
+    }
+
+    private void mostrarMetas(BorderPane vista, Supplier<List<LinhaOrcamento>> linhas,
+                              ObjetivosPoupancaService servico, DadosMetas dados) {
+        var numeros = dados.indicadores();
+        var objetivos = dados.objetivos();
+        var orcamentoDoAno = dados.plano();
+        var sessao = conta.sessao().orElseThrow();
+        boolean gerir = conta.usaPersistencia() && gestorAtual();
         texto(vista, "page-subtitle", conta.usaPersistencia()
                 ? "Indicadores e metas guardados no MySQL" : "Indicadores do mês desta execução");
         texto(vista, "savings-rate", percentagem(numeros.taxaPoupanca()));
         texto(vista, "savings-balance-title", "Saldo do mês");
         texto(vista, "savings-balance", moeda(numeros.saldo()));
-        var servico = conta.usaPersistencia() ? new ObjetivosPoupancaService(conta.autenticacao()) : null;
-        var sessao = conta.sessao().orElseThrow();
-        var agregadoId = membro().getAgregado().getId();
-        var objetivos = conta.usaPersistencia()
-                ? servico.listarObjetivos(sessao, agregadoId, true) : List.<ObjetivoPoupanca>of();
         texto(vista, "savings-goals", Long.toString(objetivos.stream().filter(ObjetivoPoupanca::isAtivo).count()));
         var cartoes = (HBox) vista.lookup("#goal-cards");
         cartoes.getChildren().clear();
@@ -1003,10 +1067,6 @@ final class MovimentosController {
         var alvo = (TextField) vista.lookup("#goal-target");
         var prazo = (DatePicker) vista.lookup("#goal-deadline");
         var cabecalho = (Label) formulario.lookup(".section-title");
-        boolean gerir = conta.usaPersistencia() && gestorAtual();
-        var orcamentoDoAno = gerir ? servico.listarOrcamentosAcessiveis(sessao).stream()
-                .filter(o -> agregadoId.equals(o.getAgregado().getId()))
-                .filter(o -> o.getAno() == YearMonth.now().getYear()).findFirst().orElse(null) : null;
         var mensagem = ControlosView.mensagem("");
         mensagem.setId("goal-status");
         var cancelar = ControlosView.botao("Cancelar edição", () -> ligarPoupanca(vista, linhas));
@@ -1046,14 +1106,10 @@ final class MovimentosController {
             editar.setDisable(!objetivo.getOrcamentoAnual().isEditavel());
             var alternar = new Button(objetivo.isAtivo() ? "Desativar" : "Ativar");
             alternar.getStyleClass().add("outline-button");
-            alternar.setOnAction(evento -> {
-                try {
-                    servico.alternarAtivo(sessao, objetivo);
-                    ligarPoupanca(vista, linhas);
-                } catch (RuntimeException erro) {
-                    estado.setText(erro.getMessage());
-                }
-            });
+            alternar.setOnAction(evento -> ControlosView.executarConta(vista, alternar, estado, () -> {
+                servico.alternarAtivo(sessao, objetivo);
+                return true;
+            }, sucesso -> ligarPoupanca(vista, linhas)));
             cartao.getChildren().addAll(editar, alternar);
         }
         if (!gerir) {
@@ -1069,12 +1125,17 @@ final class MovimentosController {
         ControlosView.acao(guardar, () -> {
             try {
                 BigDecimal valor = new BigDecimal(alvo.getText().replace(',', '.'));
-                if (guardar.getUserData() instanceof ObjetivoPoupanca objetivo) {
-                    servico.editar(sessao, objetivo, objetivo.getOrcamentoAnual(), descricao.getText(), valor, prazo.getValue());
-                } else {
-                    servico.criar(sessao, orcamentoDoAno, descricao.getText(), valor, prazo.getValue());
-                }
-                ligarPoupanca(vista, linhas);
+                var edicao = guardar.getUserData();
+                String nome = descricao.getText();
+                var data = prazo.getValue();
+                ControlosView.executarConta(vista, guardar, mensagem, () -> {
+                    if (edicao instanceof ObjetivoPoupanca objetivo) {
+                        servico.editar(sessao, objetivo, objetivo.getOrcamentoAnual(), nome, valor, data);
+                    } else {
+                        servico.criar(sessao, orcamentoDoAno, nome, valor, data);
+                    }
+                    return true;
+                }, sucesso -> ligarPoupanca(vista, linhas));
             } catch (NumberFormatException erro) {
                 mensagem.setText("Indica um valor alvo válido.");
             } catch (RuntimeException erro) {

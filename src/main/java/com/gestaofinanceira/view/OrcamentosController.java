@@ -1,6 +1,9 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.service.AvisosFinanceiros;
+import com.gestaofinanceira.service.AvisosFinanceiros.Evento;
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
+import com.gestaofinanceira.controller.analise.Indicadores;
 import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.alertas.AlertaService;
@@ -51,6 +54,7 @@ final class OrcamentosController {
     private final List<LinhaOrcamento> linhas = new ArrayList<>();
     private YearMonth periodo = YearMonth.now();
     private Long membroDoPeriodo;
+    private String avisoOrcamento;
 
     OrcamentosController(MovimentosController movimentos) {
         this.movimentos = movimentos;
@@ -73,6 +77,7 @@ final class OrcamentosController {
 
     void limparPeriodo() {
         membroDoPeriodo = null;
+        avisoOrcamento = null;
         periodo = YearMonth.now();
     }
 
@@ -103,14 +108,20 @@ final class OrcamentosController {
                 && l.getOrcamentoAnual().getAgregado() == agregado).toList();
     }
 
+    private record DadosAnalise(List<OrcamentoAnual> ativos, MovimentosController.DadosPainel painel) {}
+
     void ligarAnalise(BorderPane vista, Consumer<String> navegar) {
-        if (!movimentos.usaPersistencia()) {
-            movimentos.ligarAnalise(vista, linhasPessoais(), navegar);
-            return;
-        }
-        var ativos = planosPessoais().stream().filter(OrcamentoAnual::isAtivo).toList();
-        var detalhes = ativos.stream().flatMap(plano -> consultarLinhas(plano).stream()).toList();
-        movimentos.ligarAnalise(vista, detalhes, navegar);
+        ControlosView.carregarPagina(vista, () -> {
+            var ativos = planosPessoais().stream().filter(OrcamentoAnual::isAtivo).toList();
+            var detalhes = ativos.stream().flatMap(plano -> consultarLinhas(plano).stream()).toList();
+            return new DadosAnalise(ativos, movimentos.lerAnalise(detalhes));
+        }, dados -> {
+            movimentos.ligarAnalise(vista, dados.painel(), navegar);
+            if (movimentos.usaPersistencia()) ligarExportacaoExecucao(vista, dados.ativos());
+        });
+    }
+
+    private void ligarExportacaoExecucao(BorderPane vista, List<OrcamentoAnual> ativos) {
         if (ativos.isEmpty()) return;
 
         var anos = new ComboBox<Integer>();
@@ -162,6 +173,14 @@ final class OrcamentosController {
         });
     }
 
+    private record DadosPlano(OrcamentoAnual plano, List<LinhaOrcamento> linhas) {}
+    private record DadosResumo(DadosPlano dados, Indicadores totais) {}
+
+    private DadosPlano lerPlano(boolean gerir) {
+        var plano = gerir ? planoParaGestao() : planoSelecionado();
+        return new DadosPlano(plano, plano == null || !plano.isAtivo() ? List.of() : consultarLinhas(plano));
+    }
+
     void ligarResumo(BorderPane vista) {
         atualizarContexto();
         texto(vista, "page-subtitle", movimentos.usaPersistencia() ? "Orçamentos MySQL · valores anuais por rubrica" : "Orçamentos desta execução · valores anuais por rubrica");
@@ -180,37 +199,42 @@ final class OrcamentosController {
         }
         Runnable atualizar = () -> {
             periodo = YearMonth.of(ano.getValue(), mes.getValue());
-            var plano = planoSelecionado();
-            var doAno = consultarLinhas(plano);
-            var totais = movimentos.indicadores(periodo, doAno);
-            texto(vista, "budget-income-value", plano == null ? "—" : moeda(totais.ganhosOrcamentados()));
-            texto(vista, "budget-expected-value", plano == null ? "—" : moeda(totais.gastosOrcamentados()));
-            texto(vista, "budget-actual-value", moeda(totais.gastos()));
-            var painel = (VBox) vista.lookup("#budget-execution");
-            painel.getChildren().removeIf(node -> node.getStyleClass().contains("budget-row"));
-            if (totais.rubricas().isEmpty()) {
-                painel.getChildren().add(ControlosView.mensagem("Sem dados de execução para este mês."));
-                painel.getChildren().get(painel.getChildren().size() - 1).getStyleClass().add("budget-row");
-            }
-            for (var rubrica : totais.rubricas()) {
-                var linha = new VBox(8, linha(rubrica.rubrica().getNome(),
-                        moeda(rubrica.real()) + " / " + moeda(rubrica.orcamentado())));
-                linha.getStyleClass().add("budget-row");
-                BigDecimal taxa = rubrica.taxaExecucao();
-                if (taxa != null) {
-                    var barra = new ProgressBar(Math.min(1, taxa.movePointLeft(2).doubleValue()));
-                    barra.setMaxWidth(Double.MAX_VALUE);
-                    linha.getChildren().add(barra);
+            ControlosView.carregarPagina(vista, () -> {
+                var dados = lerPlano(false);
+                return new DadosResumo(dados, movimentos.indicadores(periodo, dados.linhas()));
+            }, resultado -> {
+                var plano = resultado.dados().plano();
+                var doAno = resultado.dados().linhas();
+                var totais = resultado.totais();
+                texto(vista, "budget-income-value", plano == null ? "—" : moeda(totais.ganhosOrcamentados()));
+                texto(vista, "budget-expected-value", plano == null ? "—" : moeda(totais.gastosOrcamentados()));
+                texto(vista, "budget-actual-value", moeda(totais.gastos()));
+                var painel = (VBox) vista.lookup("#budget-execution");
+                painel.getChildren().removeIf(node -> node.getStyleClass().contains("budget-row"));
+                if (totais.rubricas().isEmpty()) {
+                    painel.getChildren().add(ControlosView.mensagem("Sem dados de execução para este mês."));
+                    painel.getChildren().get(painel.getChildren().size() - 1).getStyleClass().add("budget-row");
                 }
-                painel.getChildren().add(linha);
-            }
-            var resumo = orcamentos.calcularResumo(doAno);
-            texto(vista, "budget-annual-title", "Previsão anual · " + periodo.getYear());
-            texto(vista, "budget-annual-income", plano == null ? "—" : moeda(resumo.totalRendimentos()));
-            texto(vista, "budget-annual-expenses", plano == null ? "—" : moeda(resumo.totalGastos()));
-            texto(vista, "budget-annual-balance", plano == null ? "—" : moeda(resumo.saldoPrevisto()));
-            texto(vista, "budget-annual-status", plano == null ? "Ainda não existe orçamento para este ano."
-                    : estadoPlano(plano) + (resumo.isDeficitario() ? " · previsão deficitária" : ""));
+                for (var rubrica : totais.rubricas()) {
+                    var linha = new VBox(8, linha(rubrica.rubrica().getNome(),
+                            moeda(rubrica.real()) + " / " + moeda(rubrica.orcamentado())));
+                    linha.getStyleClass().add("budget-row");
+                    BigDecimal taxa = rubrica.taxaExecucao();
+                    if (taxa != null) {
+                        var barra = new ProgressBar(Math.min(1, taxa.movePointLeft(2).doubleValue()));
+                        barra.setMaxWidth(Double.MAX_VALUE);
+                        linha.getChildren().add(barra);
+                    }
+                    painel.getChildren().add(linha);
+                }
+                var resumo = orcamentos.calcularResumo(doAno);
+                texto(vista, "budget-annual-title", "Previsão anual · " + periodo.getYear());
+                texto(vista, "budget-annual-income", plano == null ? "—" : moeda(resumo.totalRendimentos()));
+                texto(vista, "budget-annual-expenses", plano == null ? "—" : moeda(resumo.totalGastos()));
+                texto(vista, "budget-annual-balance", plano == null ? "—" : moeda(resumo.saldoPrevisto()));
+                texto(vista, "budget-annual-status", plano == null ? "Ainda não existe orçamento para este ano."
+                        : estadoPlano(plano) + (resumo.isDeficitario() ? " · previsão deficitária" : ""));
+            });
         };
         ano.setOnAction(e -> atualizar.run());
         mes.setOnAction(e -> atualizar.run());
@@ -235,7 +259,13 @@ final class OrcamentosController {
         var projecao = (GridPane) vista.lookup("#annual-month-projection");
         var estado = ControlosView.mensagem("");
         boolean gerir = movimentos.gestorAtual();
-        var plano = gerir ? planoParaGestao() : planoSelecionado();
+        ControlosView.carregarPagina(vista, () -> lerPlano(gerir),
+                dados -> mostrarDetalhe(vista, navegar, resumo, editor, projecao, estado, gerir, dados));
+    }
+
+    private void mostrarDetalhe(BorderPane vista, Consumer<String> navegar, VBox resumo, VBox editor,
+                                GridPane projecao, Label estado, boolean gerir, DadosPlano dados) {
+        var plano = dados.plano();
         texto(vista, "budget-projection-info", "A projeção divide o valor anual pelos 12 meses segundo a regra do orçamento.");
         var exportar = botao(vista, "go-orcamento-exportar");
         exportar.setDisable(true);
@@ -244,6 +274,7 @@ final class OrcamentosController {
             resumo.getChildren().setAll(titulo("Orçamento anual · " + plano.getAno()),
                     ControlosView.mensagem("Este orçamento está desativado."));
             editor.getChildren().setAll(titulo("Rubricas"), estado);
+            mostrarAviso(editor);
             if (gerir && !plano.isConfirmado()) {
                 editor.getChildren().add(acaoRascunho(vista, plano, estado, navegar));
             }
@@ -253,7 +284,12 @@ final class OrcamentosController {
         if (plano == null) {
             var criar = botao("Criar orçamento para " + periodo.getYear(), "action-button", () -> guardar(estado, () -> {
                 if (movimentos.usaPersistencia()) {
-                    orcamentosPersistidos().criarOrcamento(movimentos.membro().getAgregado().getId(), periodo.getYear());
+                    Long agregadoId = movimentos.membro().getAgregado().getId();
+                    int ano = periodo.getYear();
+                    ControlosView.executarConta(vista, null, estado,
+                            () -> orcamentosPersistidos().criarOrcamento(agregadoId, ano),
+                            novo -> navegar.accept("orcamento-detalhe"));
+                    return;
                 } else {
                     OrcamentoAnual novo = orcamentos.criarOrcamento(movimentos.membro().getAgregado(),
                             periodo.getYear(), planosPessoais());
@@ -268,10 +304,11 @@ final class OrcamentosController {
             return;
         }
 
-        var doAno = consultarLinhas(plano);
+        var doAno = dados.linhas();
         exportar.setDisable(doAno.isEmpty());
         preencherResumo(resumo, doAno, "Resumo anual · " + plano.getAno(), estadoPlano(plano));
         editor.getChildren().setAll(titulo("Rubricas e valores anuais"), estado);
+        mostrarAviso(editor);
         ComboBox<LinhaOrcamento> selecionada = new ComboBox<>();
         selecionada.setId("budget-selected-line");
         selecionada.setPromptText("Selecionar linha");
@@ -309,6 +346,7 @@ final class OrcamentosController {
             if (movimentos.usaPersistencia()) {
                 if (desativar) orcamentosPersistidos().eliminarOrcamentoGuardado(plano.getId());
                 else orcamentosPersistidos().reativarOrcamentoGuardado(plano.getId());
+                avisoOrcamento = AvisosFinanceiros.orcamento(plano, desativar ? Evento.ELIMINACAO : Evento.EDICAO);
             } else {
                 if (desativar) orcamentos.eliminarOrcamento(plano);
                 else orcamentos.reativarRascunho(plano);
@@ -316,6 +354,25 @@ final class OrcamentosController {
         }, () -> navegar.accept("orcamento-detalhe"));
         botao.setId(desativar ? "budget-deactivate" : "budget-reactivate");
         return botao;
+    }
+
+    private void mostrarAviso(VBox editor) {
+        if (avisoOrcamento == null) return;
+        var aviso = ControlosView.mensagem(avisoOrcamento);
+        aviso.setId("budget-mail-status");
+        editor.getChildren().add(aviso);
+        avisoOrcamento = null;
+    }
+
+    private void gravarPlano(BorderPane vista, Label estado, OrcamentoAnual plano, Evento evento,
+                             Runnable gravar, Runnable atualizar) {
+        ControlosView.executarConta(vista, null, estado, () -> {
+            gravar.run();
+            return AvisosFinanceiros.orcamento(plano, evento);
+        }, aviso -> {
+            avisoOrcamento = aviso;
+            atualizar.run();
+        });
     }
 
     private void montarEditor(BorderPane vista, VBox editor, OrcamentoAnual plano, List<LinhaOrcamento> doAno,
@@ -336,7 +393,10 @@ final class OrcamentosController {
                 throw new IllegalArgumentException("Seleciona uma rubrica.");
             }
             if (movimentos.usaPersistencia()) {
-                orcamentosPersistidos().adicionarLinha(plano.getId(), rubrica.getId(), valorAnual(valores));
+                var valor = valorAnual(valores);
+                gravarPlano(vista, estado, plano, Evento.EDICAO,
+                        () -> orcamentosPersistidos().adicionarLinha(plano.getId(), rubrica.getId(), valor), atualizar);
+                return;
             } else {
                 linhas.add(orcamentos.adicionarLinha(plano, doAno, rubrica, valorAnual(valores)));
             }
@@ -357,7 +417,11 @@ final class OrcamentosController {
                 throw new IllegalArgumentException("Seleciona uma linha de orçamento.");
             }
             if (movimentos.usaPersistencia()) {
-                orcamentosPersistidos().alterarValor(plano.getId(), selecionada.getValue().getId(), valorAnual(valores));
+                var valor = valorAnual(valores);
+                var linha = selecionada.getValue();
+                gravarPlano(vista, estado, plano, Evento.EDICAO,
+                        () -> orcamentosPersistidos().alterarValor(plano.getId(), linha.getId(), valor), atualizar);
+                return;
             } else {
                 orcamentos.alterarValor(plano, doAno, selecionada.getValue(), valorAnual(valores));
             }
@@ -369,7 +433,9 @@ final class OrcamentosController {
                 throw new IllegalArgumentException("Seleciona uma linha de orçamento.");
             }
             if (movimentos.usaPersistencia()) {
-                orcamentosPersistidos().removerLinha(plano.getId(), linha.getId());
+                gravarPlano(vista, estado, plano, Evento.EDICAO,
+                        () -> orcamentosPersistidos().removerLinha(plano.getId(), linha.getId()), atualizar);
+                return;
             } else {
                 orcamentos.removerLinha(plano, doAno, linha);
                 linhas.removeIf(existente -> existente == linha);
@@ -379,7 +445,9 @@ final class OrcamentosController {
         var confirmar = botao("Confirmar orçamento", "action-button", () -> guardar(estado, () -> {
             if (confirmar(vista, "Confirmar os valores anuais deste orçamento?")) {
                 if (movimentos.usaPersistencia()) {
-                    orcamentosPersistidos().confirmarOrcamento(plano.getId());
+                    gravarPlano(vista, estado, plano, Evento.DEFINICAO,
+                            () -> orcamentosPersistidos().confirmarOrcamento(plano.getId()), atualizar);
+                    return;
                 } else {
                     orcamentos.confirmarOrcamento(plano, doAno);
                 }
@@ -416,6 +484,8 @@ final class OrcamentosController {
                     : moeda(selecionada.getValorDoMes(indice + 1)));
         }
     }
+
+    private record DadosFecho(List<YearMonth> faltam, OrcamentoAnual plano, boolean propor, Indicadores mes) {}
 
     void ligarFechos(BorderPane vista, Consumer<String> navegar) {
         atualizarContexto();
@@ -473,47 +543,57 @@ final class OrcamentosController {
         Runnable atualizar = () -> {
             excessos.getChildren().clear();
             periodo = meses.getValue();
-            var faltam = fecho.mesesPorFecharNoAno(agregado, periodo.getYear(), movimentos.fechosPessoais());
-            boolean bloqueado = !faltam.contains(periodo);
-            var plano = planoSelecionado();
-            boolean anoFechado = plano != null && plano.isFechado();
-            int seguinte = periodo.getYear() + 1;
-            proposta.setVisible(gerir && anoFechado && movimentos.usaPersistencia()
-                    && seguinte <= OrcamentoAnual.ANO_MAXIMO
-                    && orcamentosPersistidos().consultarParaGestao(agregado.getId(), seguinte).isEmpty());
-            if (proposta.isVisible()) {
-                proposta.setText("Rever proposta de " + seguinte);
-                proposta.setOnAction(e -> reverProposta(vista, proposta, estado, plano, navegar));
-            }
-            var mes = movimentos.indicadores(periodo, consultarLinhas(plano));
-            mensal.setText((bloqueado ? "Fechado" : "Aberto") + " · receitas " + moeda(mes.ganhos())
-                    + " · despesas " + moeda(mes.gastos()) + " · saldo " + moeda(mes.saldo()));
-            String situacao = plano == null ? "Sem orçamento anual" : estadoPlano(plano);
-            anual.setText(periodo.getYear() + " · " + situacao + " · " + (12 - faltam.size()) + "/12 meses fechados");
-            proximo.setVisible(false);
-            if (gerir && !anoFechado && !faltam.isEmpty()) {
-                var primeiro = faltam.get(0);
-                if (!primeiro.isAfter(atual) && !primeiro.equals(periodo)) {
-                    proximo.setText("Ir para " + primeiro.getMonth().getDisplayName(TextStyle.FULL, PORTUGAL));
-                    proximo.setOnAction(e -> meses.setValue(primeiro));
-                    proximo.setVisible(true);
+            ControlosView.carregarPagina(vista, () -> {
+                var faltam = fecho.mesesPorFecharNoAno(agregado, periodo.getYear(), movimentos.fechosPessoais());
+                var plano = planoSelecionado();
+                int seguinte = periodo.getYear() + 1;
+                boolean propor = gerir && plano != null && plano.isFechado() && movimentos.usaPersistencia()
+                        && seguinte <= OrcamentoAnual.ANO_MAXIMO
+                        && orcamentosPersistidos().consultarParaGestao(agregado.getId(), seguinte).isEmpty();
+                return new DadosFecho(faltam, plano, propor, movimentos.indicadores(periodo, consultarLinhas(plano)));
+            }, dados -> {
+                var faltam = dados.faltam();
+                var plano = dados.plano();
+                int seguinte = periodo.getYear() + 1;
+                boolean bloqueado = !faltam.contains(periodo);
+                boolean anoFechado = plano != null && plano.isFechado();
+                proposta.setVisible(dados.propor());
+                if (proposta.isVisible()) {
+                    proposta.setText("Rever proposta de " + seguinte);
+                    proposta.setOnAction(e -> reverProposta(vista, proposta, estado, plano, navegar));
                 }
-            }
-            fechar.setDisable(!gerir || bloqueado || anoFechado);
-            reabrir.setDisable(!gerir || !bloqueado || anoFechado);
-            anualBotao.setDisable(!gerir || plano == null || !plano.isConfirmado() || anoFechado || !faltam.isEmpty());
+                var mes = dados.mes();
+                mensal.setText((bloqueado ? "Fechado" : "Aberto") + " · receitas " + moeda(mes.ganhos())
+                        + " · despesas " + moeda(mes.gastos()) + " · saldo " + moeda(mes.saldo()));
+                String situacao = plano == null ? "Sem orçamento anual" : estadoPlano(plano);
+                anual.setText(periodo.getYear() + " · " + situacao + " · " + (12 - faltam.size()) + "/12 meses fechados");
+                proximo.setVisible(false);
+                if (gerir && !anoFechado && !faltam.isEmpty()) {
+                    var primeiro = faltam.get(0);
+                    if (!primeiro.isAfter(atual) && !primeiro.equals(periodo)) {
+                        proximo.setText("Ir para " + primeiro.getMonth().getDisplayName(TextStyle.FULL, PORTUGAL));
+                        proximo.setOnAction(e -> meses.setValue(primeiro));
+                        proximo.setVisible(true);
+                    }
+                }
+                fechar.setDisable(!gerir || bloqueado || anoFechado);
+                reabrir.setDisable(!gerir || !bloqueado || anoFechado);
+                anualBotao.setDisable(!gerir || plano == null || !plano.isConfirmado() || anoFechado || !faltam.isEmpty());
+            });
         };
         ControlosView.acao(fechar, () -> guardar(estado, () -> {
             if (confirmar(vista, "Fechar o mês " + periodo + "?")) {
                 if (movimentos.usaPersistencia()) {
-                    var resultado = fechoPersistido().fecharMes(agregado.getId(), periodo, LocalDateTime.now());
-                    atualizar.run();
-                    var pendentes = resultado.excessosPorJustificar();
-                    estado.setText("Mês fechado e guardado no MySQL · " + periodo
-                            + " · Movimentos associados " + resultado.movimentosAssociados().size()
-                            + " · Excessos por justificar " + pendentes.size()
-                            + (pendentes.isEmpty() ? "." : ". Abre um movimento para o justificar, se quiseres."));
-                    if (!pendentes.isEmpty()) movimentos.mostrarExcessos(excessos, pendentes, navegar);
+                    ControlosView.executarConta(vista, fechar, estado,
+                            () -> fechoPersistido().fecharMes(agregado.getId(), periodo, LocalDateTime.now()), resultado -> {
+                        atualizar.run();
+                        var pendentes = resultado.excessosPorJustificar();
+                        estado.setText("Mês fechado e guardado no MySQL · " + periodo
+                                + " · Movimentos associados " + resultado.movimentosAssociados().size()
+                                + " · Excessos por justificar " + pendentes.size()
+                                + (pendentes.isEmpty() ? "." : ". Abre um movimento para o justificar, se quiseres."));
+                        if (!pendentes.isEmpty()) movimentos.mostrarExcessos(excessos, pendentes, navegar);
+                    });
                     return;
                 }
                 var configuracao = alertas.configuracaoDoMembro(membro, List.of());
@@ -530,9 +610,11 @@ final class OrcamentosController {
         ControlosView.acao(reabrir, () -> guardar(estado, () -> {
             if (confirmar(vista, "Reabrir o mês " + periodo + "?")) {
                 if (movimentos.usaPersistencia()) {
-                    fechoPersistido().reabrirMes(agregado.getId(), periodo, LocalDateTime.now());
-                    estado.setText("Mês reaberto no MySQL. Podes voltar a alterar os movimentos.");
-                    atualizar.run();
+                    ControlosView.executarConta(vista, reabrir, estado,
+                            () -> fechoPersistido().reabrirMes(agregado.getId(), periodo, LocalDateTime.now()), resultado -> {
+                        estado.setText("Mês reaberto no MySQL. Podes voltar a alterar os movimentos.");
+                        atualizar.run();
+                    });
                     return;
                 }
                 fecho.reabrirMes(agregado, periodo, LocalDateTime.now(), movimentos.fechosPessoais(), planosPessoais());
@@ -543,15 +625,17 @@ final class OrcamentosController {
         ControlosView.acao(anualBotao, () -> guardar(estado, () -> {
             if (confirmar(vista, "Fechar o ano " + periodo.getYear() + "? Depois do fecho anual já não podes reabrir os meses.")) {
                 if (movimentos.usaPersistencia()) {
-                    var resultado = fechoPersistido().fecharAno(agregado.getId(), periodo.getYear(), LocalDateTime.now());
-                    String mensagem = "Ano fechado no MySQL · saldo " + moeda(resultado.visaoAnual().saldo());
-                    if (resultado.temProposta()) {
-                        mensagem += resultado.linhasPropostas().isEmpty()
-                                ? " · Sem rubricas ativas para copiar."
-                                : " · Revê a proposta antes de criar o rascunho de " + resultado.propostaSeguinte().getAno() + ".";
-                    }
-                    estado.setText(mensagem);
-                    atualizar.run();
+                    ControlosView.executarConta(vista, anualBotao, estado,
+                            () -> fechoPersistido().fecharAno(agregado.getId(), periodo.getYear(), LocalDateTime.now()), resultado -> {
+                        String mensagem = "Ano fechado no MySQL · saldo " + moeda(resultado.visaoAnual().saldo());
+                        if (resultado.temProposta()) {
+                            mensagem += resultado.linhasPropostas().isEmpty()
+                                    ? " · Sem rubricas ativas para copiar."
+                                    : " · Revê a proposta antes de criar o rascunho de " + resultado.propostaSeguinte().getAno() + ".";
+                        }
+                        estado.setText(mensagem);
+                        atualizar.run();
+                    });
                     return;
                 }
                 var plano = planoSelecionado();
@@ -603,8 +687,12 @@ final class OrcamentosController {
 
     void ligarExportacao(BorderPane vista) {
         atualizarContexto();
-        var plano = planoSelecionado();
-        var doAno = consultarLinhas(plano);
+        ControlosView.carregarPagina(vista, () -> lerPlano(false), dados -> mostrarExportacao(vista, dados));
+    }
+
+    private void mostrarExportacao(BorderPane vista, DadosPlano dados) {
+        var plano = dados.plano();
+        var doAno = dados.linhas();
         var painel = (VBox) vista.lookup("#budget-export-state");
         var estado = ControlosView.mensagem("");
         var previa = new VBox(10);

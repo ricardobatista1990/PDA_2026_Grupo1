@@ -110,6 +110,19 @@ public final class IntegracoesConfig {
         return api;
     }
 
+    public static String enderecoSuporte() {
+        var leitor = ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties());
+        String email = leitor.opcional("suporte.email", "SUPORTE_EMAIL");
+        if (email == null) return null;
+        try {
+            var destino = new InternetAddress(email, true);
+            destino.validate();
+            return !destino.isGroup() && email.equals(destino.getAddress()) ? email : null;
+        } catch (AddressException erro) {
+            return null;
+        }
+    }
+
     public static ConfiguracaoServicoEmail carregarEmail() {
         var email = criarConfiguracaoEmail(ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties()));
         validarEnvio(email);

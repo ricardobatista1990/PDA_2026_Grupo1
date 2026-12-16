@@ -101,20 +101,26 @@ public final class OrcamentoService {
     }
 
     public List<OrcamentoAnual> consultarOrcamentos(Long agregadoId) {
-        Membro membro = exigirParticipacao(agregadoId, false);
-        return consultarOrcamentos(membro, orcamentoDao.listarPorAgregado(agregadoId));
+        return DatabaseConnection.inTransaction(() -> {
+            Membro membro = exigirParticipacao(agregadoId, false);
+            return consultarOrcamentos(membro, orcamentoDao.listarPorAgregado(agregadoId));
+        });
     }
 
     /** O gestor pode recuperar o rascunho desativado que ainda ocupa o ano no MySQL. */
     public Optional<OrcamentoAnual> consultarParaGestao(Long agregadoId, int ano) {
-        exigirParticipacao(agregadoId, true);
-        return orcamentoDao.procurarPorAgregadoEAno(agregadoId, ano);
+        return DatabaseConnection.inTransaction(() -> {
+            exigirParticipacao(agregadoId, true);
+            return orcamentoDao.procurarPorAgregadoEAno(agregadoId, ano);
+        });
     }
 
     public List<LinhaOrcamento> consultarDetalhe(Long orcamentoId) {
-        OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, false);
-        Membro membro = exigirParticipacao(orcamento.getAgregado().getId(), false);
-        return consultarDetalhe(membro, orcamento, linhaDao.listarPorOrcamento(orcamentoId));
+        return DatabaseConnection.inTransaction(() -> {
+            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, false);
+            Membro membro = exigirParticipacao(orcamento.getAgregado().getId(), false);
+            return consultarDetalhe(membro, orcamento, linhaDao.listarPorOrcamento(orcamentoId));
+        });
     }
 
     public ResumoOrcamento alterarValor(Long orcamentoId, Long linhaId, BigDecimal novoValorAnual) {

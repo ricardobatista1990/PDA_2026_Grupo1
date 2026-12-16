@@ -18,3 +18,6 @@ smtp.autenticacao=LOGIN
 smtp.encriptacao=STARTTLS
 smtp.utilizador=COLOCAR_UTILIZADOR_LOCAL
 smtp.palavraPasse=COLOCAR_PALAVRA_PASSE_LOCAL
+
+# Destinatário opcional da Ajuda (SUPORTE_EMAIL). Requer SMTP.
+suporte.email=

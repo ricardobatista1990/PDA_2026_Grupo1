@@ -228,33 +228,37 @@ public final class AgregadoService {
 
     /** Devolve os agregados da conta autenticada com participação ativa. */
     public List<Agregado> listarAgregadosPersistidos() {
-        var conta = exigirContaPersistida();
-        var membrosDao = new MembroDaoImpl();
-        var agregados = new AgregadoDaoImpl().listarPorUtilizador(conta.getId());
-        for (Agregado agregado : agregados) {
-            validarEObterGestorAtivo(agregado, membrosDao.listarPorAgregado(agregado.getId()));
-        }
-        return List.copyOf(agregados);
+        return DatabaseConnection.inTransaction(() -> {
+            var conta = exigirContaPersistida();
+            var membrosDao = new MembroDaoImpl();
+            var agregados = new AgregadoDaoImpl().listarPorUtilizador(conta.getId());
+            for (Agregado agregado : agregados) {
+                validarEObterGestorAtivo(agregado, membrosDao.listarPorAgregado(agregado.getId()));
+            }
+            return List.copyOf(agregados);
+        });
     }
 
     public DetalheAgregado consultarAgregadoPersistido(Long agregadoId) {
-        var conta = exigirContaPersistida();
-        var dao = new AgregadoDaoImpl();
-        var agregado = dao.procurarPorId(agregadoId).filter(Agregado::isAtivo)
-                .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
-        var todos = new MembroDaoImpl().listarPorAgregado(agregadoId);
-        var membrosAtivos = todos.stream().filter(Membro::isAtivo).toList();
-        if (membrosAtivos.stream().noneMatch(m -> conta.getId().equals(m.getUtilizador().getId()))) {
-            throw new SecurityException("Apenas membros ativos podem consultar este agregado.");
-        }
-        var gestor = validarEObterGestorAtivo(agregado, todos);
-        boolean eGestor = conta.getId().equals(gestor.getUtilizador().getId());
-        List<Membro> copias = new ArrayList<>();
-        for (Membro membro : membrosAtivos) {
-            copias.add(copiarMembroPersistido(membro, eGestor || conta.getId().equals(membro.getUtilizador().getId())));
-        }
-        return new DetalheAgregado(agregado, copiarMembroPersistido(gestor, eGestor), copias,
-                dao.isPessoal(agregadoId));
+        return DatabaseConnection.inTransaction(() -> {
+            var conta = exigirContaPersistida();
+            var dao = new AgregadoDaoImpl();
+            var agregado = dao.procurarPorId(agregadoId).filter(Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+            var todos = new MembroDaoImpl().listarPorAgregado(agregadoId);
+            var membrosAtivos = todos.stream().filter(Membro::isAtivo).toList();
+            if (membrosAtivos.stream().noneMatch(m -> conta.getId().equals(m.getUtilizador().getId()))) {
+                throw new SecurityException("Apenas membros ativos podem consultar este agregado.");
+            }
+            var gestor = validarEObterGestorAtivo(agregado, todos);
+            boolean eGestor = conta.getId().equals(gestor.getUtilizador().getId());
+            List<Membro> copias = new ArrayList<>();
+            for (Membro membro : membrosAtivos) {
+                copias.add(copiarMembroPersistido(membro, eGestor || conta.getId().equals(membro.getUtilizador().getId())));
+            }
+            return new DetalheAgregado(agregado, copiarMembroPersistido(gestor, eGestor), copias,
+                    dao.isPessoal(agregadoId));
+        });
     }
 
     /** Termina a própria participação sem eliminar o histórico. */

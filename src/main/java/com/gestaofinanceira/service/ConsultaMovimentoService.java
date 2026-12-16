@@ -83,17 +83,21 @@ public class ConsultaMovimentoService {
 
     /** Carrega um movimento guardado com as mesmas regras de acesso do histórico. */
     public Movimento consultarMovimento(Long agregadoId, Long movimentoId) {
-        Membro membro = procurarParticipacao(agregadoId);
-        Objects.requireNonNull(movimentoId, "Indica o movimento.");
-        Movimento movimento = movimentoDao.procurarPorId(movimentoId)
-                .orElseThrow(() -> new SecurityException("Movimento indisponível neste agregado."));
-        validarAcesso(membro, movimento, membroDao.listarPorAgregado(agregadoId));
-        return movimento;
+        return DatabaseConnection.inTransaction(() -> {
+            Membro membro = procurarParticipacao(agregadoId);
+            Objects.requireNonNull(movimentoId, "Indica o movimento.");
+            Movimento movimento = movimentoDao.procurarPorId(movimentoId)
+                    .orElseThrow(() -> new SecurityException("Movimento indisponível neste agregado."));
+            validarAcesso(membro, movimento, membroDao.listarPorAgregado(agregadoId));
+            return movimento;
+        });
     }
 
     public List<Justificacao> consultarJustificacoes(Long agregadoId, Long movimentoId) {
-        consultarMovimento(agregadoId, movimentoId);
-        return List.copyOf(justificacaoDao.listarPorMovimento(movimentoId));
+        return DatabaseConnection.inTransaction(() -> {
+            consultarMovimento(agregadoId, movimentoId);
+            return List.copyOf(justificacaoDao.listarPorMovimento(movimentoId));
+        });
     }
 
     public record ParcelaPessoal(BigDecimal percentagem, BigDecimal valor, String estado) {}

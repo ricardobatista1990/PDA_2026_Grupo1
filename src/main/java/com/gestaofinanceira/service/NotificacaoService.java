@@ -77,6 +77,14 @@ public class NotificacaoService {
 
         String assunto = preencher(template.getAssunto(), valores);
         String conteudo = preencher(template.getConteudo(), valores);
+        return entregar(destinatario, assunto, conteudo);
+    }
+
+    public void enviarSuporte(String destino, String contacto, String mensagem) {
+        entregar(destino, "Pedido de suporte PDA", "Contacto para resposta: " + contacto + "\n\n" + mensagem);
+    }
+
+    private EmailEnviado entregar(String destinatario, String assunto, String conteudo) {
         EmailEnviado email = new EmailEnviado(destinatario.trim(), assunto, conteudo, LocalDateTime.now(relogio));
         if (smtp) {
             EnvioSmtp.enviar(configuracao, email);

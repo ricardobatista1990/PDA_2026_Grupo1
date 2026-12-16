@@ -331,9 +331,9 @@ public final class ViewPreview extends Application {
                     mostrarIndisponivel(vista, ecra);
                 }
             }
-            case "dashboard" -> movimentos.ligarPainel(vista, navegar, orcamentos.linhasPessoais());
+            case "dashboard" -> movimentos.ligarPainel(vista, navegar, orcamentos::linhasPessoais);
             case "analysis" -> orcamentos.ligarAnalise(vista, navegar);
-            case "goals" -> movimentos.ligarPoupanca(vista, orcamentos.linhasPessoais());
+            case "goals" -> movimentos.ligarPoupanca(vista, orcamentos::linhasPessoais);
             case "budget" -> orcamentos.ligarResumo(vista);
             case "orcamento-detalhe" -> orcamentos.ligarDetalhe(vista, navegar);
             case "orcamento-exportar" -> orcamentos.ligarExportacao(vista);

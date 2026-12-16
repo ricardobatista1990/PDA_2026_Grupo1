@@ -2,6 +2,10 @@
 
 16 de dezembro de 2026 · `feature/integracao-view-pda` · base `develop` em `e14b3273`
 
+## Atualização depois da auditoria de 16/12
+
+O [relatório final de DAOs, BD e View](RELATORIO_FINAL_DAO_BD_VIEW.md) atualiza a validação para 131 testes da aplicação e 41 testes JDBC. Inclui o primeiro administrador, o suporte configurável, os avisos financeiros, o carregamento em segundo plano e as dependências externas. As secções seguintes documentam também as fases anteriores e os resultados à data de cada ensaio.
+
 ## Resultado
 
 A aplicação arranca no ecrã de entrada e usa MySQL por padrão para cadastro, login, perfil, movimentos, orçamento, metas, fechos e preferências disponíveis no esquema. `--memoria` mantém o modo temporário para demonstrações locais. Os catálogos são lidos pelos DAOs existentes.
@@ -41,7 +45,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 131 testes em `mvn -o -B -ntp package` e 40 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 131 testes em `mvn -o -B -ntp package` e 41 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
@@ -296,7 +300,7 @@ No JavaFX com MySQL local, janeiro de 2027 manteve-se ao voltar das definições
 | Propostas | Consulta, aceitação e recusa ligadas. Distribuições iguais e individuais com pré-visualização, cópia do ano anterior e projeção por mês validadas na interface. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
 | Administração | A mudança de tipo de rubricas existentes aguarda decisão sobre M06. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. A edição do nome e do estado preserva ambas as colunas. |
 | Movimentos | Divisões iguais e por percentagem validadas. A equipa definiu estes dois métodos. A introdução por valor e a alteração de totais já divididos requerem decisão. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
-| Outras opções | Sem suporte aprovado para moeda, histórico de alertas ou pedidos de suporte. O histórico de movimentos e a execução continuam a exportar CSV. |
+| Outras opções | Sem suporte aprovado para moeda ou histórico de alertas. O contacto de suporte usa SMTP e um endereço local configurado. O histórico de movimentos e a execução continuam a exportar CSV. |
 | Ambientes | MySQL local validado. Medi os catálogos e a ajuda pública pela VPN. Os ecrãs privados foram testados localmente porque o login pode gravar dados na base da escola. |
 
 ## Alterações e deduções
@@ -324,7 +328,7 @@ No JavaFX com MySQL local, janeiro de 2027 manteve-se ao voltar das definições
 
 Os caminhos em `target/` referem-se aos resultados locais da execução e não integram a branch.
 
-- **Compilação e testes.** Com JDK 17, o empacotamento executou os 131 testes da aplicação. O perfil `jdbc-isolado` executou separadamente 40 testes H2. As duas execuções terminaram sem falhas, erros ou testes ignorados.
+- **Compilação e testes.** Com JDK 17, o empacotamento executou os 131 testes da aplicação. O perfil `jdbc-isolado` executou separadamente 41 testes H2. As duas execuções terminaram sem falhas, erros ou testes ignorados.
 - **Arranque e pré-visualização.** `mvn -o -B -ntp javafx:run -Djavafx.args=--check` carregou 25 ecrãs em 1360×765, 1000×700 e 650×400, incluindo os componentes FXML partilhados. O verificador cobre ainda a troca de contexto e as proteções dos campos de entrada. `target/check-preview.log`
 - **Integração de controlos.** O percurso JavaFX em H2 MySQL verificou cadastro, login, movimentos, orçamento, perfil, preferências, objetivos e fecho/reabertura. O H2 foi usado apenas localmente; a instância partilhada não recebeu gravações.
 - **Revisão visual.** Comparei o dashboard funcional com as capturas da View de referência. Conferi a hierarquia, a grelha, os valores reais e a navegação em janela normal e compacta. `target/verificacao-view/dashboard-funcional-normal.png` · `target/verificacao-view/dashboard-funcional-compacto.png`
@@ -354,7 +358,7 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 ### Inventário do PR
 
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 105 ficheiros e altera 39. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 26 ficheiros Java novos e 37 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 108 ficheiros e altera 48. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 28 ficheiros Java novos e 46 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
 
 | DAOs alterados | Razão |
 | --- | --- |

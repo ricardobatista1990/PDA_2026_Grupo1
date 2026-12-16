@@ -30,6 +30,25 @@ final class ControlosView {
         botao.setOnAction(e -> acao.run());
     }
 
+    /** Oculta os exemplos do FXML até dispor dos dados da sessão atual. */
+    static <T> void carregarPagina(BorderPane vista, Callable<T> consulta, Consumer<T> mostrar) {
+        var conteudo = vista.getCenter();
+        var estado = mensagem("");
+        estado.setPadding(new javafx.geometry.Insets(12));
+        vista.setBottom(estado);
+        conteudo.setVisible(false);
+        executarConta(vista, null, estado, consulta, resultado -> {
+            conteudo.setVisible(true);
+            vista.setBottom(null);
+            mostrar.accept(resultado);
+        });
+    }
+
+    /** Leitura inicial sem botão. O resultado só se aplica à vista que fez o pedido. */
+    static <T> void carregar(BorderPane vista, Label estado, Callable<T> consulta, Consumer<T> sucesso) {
+        executar(vista, null, estado, consulta, sucesso, false);
+    }
+
     static <T> void executar(BorderPane vista, Button botao, Label estado,
                              Callable<T> operacao, Consumer<T> sucesso) {
         executar(vista, botao, estado, operacao, sucesso, false);
@@ -48,13 +67,13 @@ final class ControlosView {
                 return operacao.call();
             }
         };
-        botao.setDisable(true);
+        if (botao != null) botao.setDisable(true);
         if (bloquearVista) {
             vista.setDisable(true);
         }
         estado.setText("A processar…");
         tarefa.setOnSucceeded(e -> {
-            botao.setDisable(false);
+            if (botao != null) botao.setDisable(false);
             if (bloquearVista) {
                 vista.setDisable(false);
             }
@@ -64,7 +83,7 @@ final class ControlosView {
             }
         });
         tarefa.setOnFailed(e -> {
-            botao.setDisable(false);
+            if (botao != null) botao.setDisable(false);
             if (bloquearVista) {
                 vista.setDisable(false);
             }

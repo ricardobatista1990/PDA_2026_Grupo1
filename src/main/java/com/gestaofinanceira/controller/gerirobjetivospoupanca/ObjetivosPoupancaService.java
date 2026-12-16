@@ -168,19 +168,26 @@ public class ObjetivosPoupancaService {
 
     // ------------------------------------------------------------------ leitura (cópias)
 
-    public synchronized List<OrcamentoAnual> listarOrcamentosAcessiveis(Sessao sessao) {
-        List<Participacao> atuais = participacoesAtuais(sessao, "consultar orcamentos anuais");
+    private <T> T ler(Supplier<T> consulta) {
+        if (orcamentoDao == null) return consulta.get();
+        return DatabaseConnection.inTransaction(consulta::get);
+    }
 
-        List<OrcamentoAnual> resultado = new ArrayList<>();
-        for (OrcamentoAnual orcamento : lerOrcamentos(atuais)) {
-            if (orcamento.isAtivo()
-                    && orcamento.isEditavel()
-                    && orcamento.getAgregado().isAtivo()
-                    && participacaoNoAgregado(atuais, orcamento.getAgregado().getId()) != null) {
-                resultado.add(copiarOrcamento(orcamento));
+    public synchronized List<OrcamentoAnual> listarOrcamentosAcessiveis(Sessao sessao) {
+        return ler(() -> {
+            List<Participacao> atuais = participacoesAtuais(sessao, "consultar orcamentos anuais");
+
+            List<OrcamentoAnual> resultado = new ArrayList<>();
+            for (OrcamentoAnual orcamento : lerOrcamentos(atuais)) {
+                if (orcamento.isAtivo()
+                        && orcamento.isEditavel()
+                        && orcamento.getAgregado().isAtivo()
+                        && participacaoNoAgregado(atuais, orcamento.getAgregado().getId()) != null) {
+                    resultado.add(copiarOrcamento(orcamento));
+                }
             }
-        }
-        return List.copyOf(resultado);
+            return List.copyOf(resultado);
+        });
     }
 
     public synchronized List<ObjetivoPoupanca> listarObjetivos(
@@ -188,32 +195,34 @@ public class ObjetivosPoupancaService {
             Long agregadoFiltroId,
             boolean incluirInativos
     ) {
-        List<Participacao> atuais = participacoesAtuais(sessao, "consultar objetivos de poupanca");
-        if (agregadoFiltroId != null && participacaoNoAgregado(atuais, agregadoFiltroId) == null) {
-            throw new SecurityException("Acesso negado: o utilizador nao tem participacao ativa no agregado "
-                    + agregadoFiltroId + " ao consultar objetivos de poupanca.");
-        }
+        return ler(() -> {
+            List<Participacao> atuais = participacoesAtuais(sessao, "consultar objetivos de poupanca");
+            if (agregadoFiltroId != null && participacaoNoAgregado(atuais, agregadoFiltroId) == null) {
+                throw new SecurityException("Acesso negado: o utilizador nao tem participacao ativa no agregado "
+                        + agregadoFiltroId + " ao consultar objetivos de poupanca.");
+            }
 
-        List<ObjetivoPoupanca> resultado = new ArrayList<>();
-        for (ObjetivoPoupanca objetivo : lerObjetivos(atuais, agregadoFiltroId, incluirInativos)) {
-            OrcamentoAnual orcamento = objetivoDao == null
-                    ? exigirOrcamentoExistente(objetivo.getOrcamentoAnual()) : objetivo.getOrcamentoAnual();
-            if (!orcamento.isAtivo()) {
-                continue;
+            List<ObjetivoPoupanca> resultado = new ArrayList<>();
+            for (ObjetivoPoupanca objetivo : lerObjetivos(atuais, agregadoFiltroId, incluirInativos)) {
+                OrcamentoAnual orcamento = objetivoDao == null
+                        ? exigirOrcamentoExistente(objetivo.getOrcamentoAnual()) : objetivo.getOrcamentoAnual();
+                if (!orcamento.isAtivo()) {
+                    continue;
+                }
+                Agregado agregado = orcamento.getAgregado();
+                if (!agregado.isAtivo() || participacaoNoAgregado(atuais, agregado.getId()) == null) {
+                    continue;
+                }
+                if (agregadoFiltroId != null && !agregadoFiltroId.equals(agregado.getId())) {
+                    continue;
+                }
+                if (!incluirInativos && !objetivo.isAtivo()) {
+                    continue;
+                }
+                resultado.add(copiarObjetivo(objetivo, objetivo.getId()));
             }
-            Agregado agregado = orcamento.getAgregado();
-            if (!agregado.isAtivo() || participacaoNoAgregado(atuais, agregado.getId()) == null) {
-                continue;
-            }
-            if (agregadoFiltroId != null && !agregadoFiltroId.equals(agregado.getId())) {
-                continue;
-            }
-            if (!incluirInativos && !objetivo.isAtivo()) {
-                continue;
-            }
-            resultado.add(copiarObjetivo(objetivo, objetivo.getId()));
-        }
-        return List.copyOf(resultado);
+            return List.copyOf(resultado);
+        });
     }
 
     // ------------------------------------------------------------------ escrita (só Gestor)

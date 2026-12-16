@@ -63,13 +63,16 @@ final class PropostasController {
             if (movimentos.partilhado() != null && movimentos.gestorAtual()) {
                 acoes.getChildren().add(botao("Criar proposta", () -> navegar.accept("proposta-criar")));
             }
-            for (var proposta : servico.listarPropostasPendentes()) {
-                cartao.getChildren().add(botao(proposta.agregado() + " · " + proposta.ano(), () -> {
-                    selecionada = proposta;
-                    navegar.accept("proposta-detalhe");
-                }));
-            }
-            if (cartao.getChildren().isEmpty()) cartao.getChildren().add(mensagem("Sem propostas confirmadas por responder."));
+            carregar(vista, estado, servico::listarPropostasPendentes, propostas -> {
+                estado.setText("Propostas recebidas · participações pendentes");
+                for (var proposta : propostas) {
+                    cartao.getChildren().add(botao(proposta.agregado() + " · " + proposta.ano(), () -> {
+                        selecionada = proposta;
+                        navegar.accept("proposta-detalhe");
+                    }));
+                }
+                if (cartao.getChildren().isEmpty()) cartao.getChildren().add(mensagem("Sem propostas confirmadas por responder."));
+            });
             return;
         }
         acoes.getChildren().add(botao("Voltar às propostas", () -> navegar.accept("propostas")));
@@ -95,26 +98,20 @@ final class PropostasController {
         botoes.getChildren().clear();
         resumo.getChildren().clear();
         rubricas.getChildren().clear();
-        List<LinhaOrcamento> linhas;
-        try {
-            linhas = servico.consultarPropostaPendente(proposta.membroId(), proposta.orcamentoId());
-        } catch (IllegalArgumentException | IllegalStateException erro) {
-            limpar();
-            corpo.getChildren().setAll(acoes);
-            estado.setText("A proposta já não está disponível. Volta à lista para a atualizar.");
-            return;
-        }
-        orcamentos.preencherResumo(resumo, linhas, "Proposta de " + proposta.ano(), proposta.agregado());
-        mostrarRubricas(rubricas, linhas);
-        for (boolean aceitar : new boolean[]{true, false}) {
-            String acao = aceitar ? "Aceitar proposta" : "Recusar proposta";
-            botoes.getChildren().add(confirmar(vista, estado, acao,
-                    acao + " de " + proposta.agregado() + " para " + proposta.ano() + "?",
-                    () -> servico.responderProposta(proposta, aceitar), () -> {
-                        limpar();
-                        navegar.accept("membros");
-                    }));
-        }
+        carregar(vista, estado, () -> servico.consultarPropostaPendente(proposta.membroId(), proposta.orcamentoId()), linhas -> {
+            estado.setText(proposta.agregado() + " · " + proposta.ano());
+            orcamentos.preencherResumo(resumo, linhas, "Proposta de " + proposta.ano(), proposta.agregado());
+            mostrarRubricas(rubricas, linhas);
+            for (boolean aceitar : new boolean[]{true, false}) {
+                String acao = aceitar ? "Aceitar proposta" : "Recusar proposta";
+                botoes.getChildren().add(confirmar(vista, estado, acao,
+                        acao + " de " + proposta.agregado() + " para " + proposta.ano() + "?",
+                        () -> servico.responderProposta(proposta, aceitar), () -> {
+                            limpar();
+                            navegar.accept("membros");
+                        }));
+            }
+        });
     }
 
     private void mostrarRubricas(VBox painel, List<LinhaOrcamento> linhas) {
@@ -157,8 +154,16 @@ final class PropostasController {
             cartao.getChildren().add(mensagem("Só o gestor do agregado pode criar propostas."));
             return;
         }
-        var rubricas = movimentos.catalogo().listar(false);
-        for (var plano : orcamentos.planosPessoais()) {
+        carregarPagina(vista, () -> new DadosProposta(movimentos.catalogo().listar(false), orcamentos.planosPessoais()),
+                dados -> mostrarCriacao(vista, estado, cartao, servico, navegar, dados));
+    }
+
+    private record DadosProposta(List<Rubrica> rubricas, List<OrcamentoAnual> planos) {}
+
+    private void mostrarCriacao(BorderPane vista, Label estado, VBox cartao, PropostaOrcamentoService servico,
+                                Consumer<String> navegar, DadosProposta opcoesProposta) {
+        var rubricas = opcoesProposta.rubricas();
+        for (var plano : opcoesProposta.planos()) {
             if (plano.isConfirmado() || !plano.isEditavel() || !plano.isAtivo()) continue;
             var ano = new Label(plano.getAgregado().getNome() + " · " + plano.getAno());
             ano.getStyleClass().add("section-title");

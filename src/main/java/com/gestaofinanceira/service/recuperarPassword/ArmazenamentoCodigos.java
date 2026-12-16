@@ -47,8 +47,7 @@ public interface ArmazenamentoCodigos {
     /**
      * Soma uma tentativa errada a este código e devolve o total de tentativas erradas.
      * <p>
-     * Com base de dados precisa de uma coluna para o contador (por exemplo
-     * {@code tentativas_falhadas} em {@code codigo_recuperacao}), que o SQL ainda não tem.
+     * No fluxo persistido, o DAO incrementa o contador na base de dados.
      */
     int registarTentativaFalhada(CodigoRecuperacao codigo);
 }

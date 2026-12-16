@@ -107,11 +107,17 @@ public class RecuperacaoPasswordService {
                                       TemplateNotificacao templateRecuperacao,
                                       ArmazenamentoCodigos armazenamento,
                                       int validadeMinutos, Clock relogio, String segredoHmac) {
+        this(notificacaoService, templateRecuperacao, armazenamento, validadeMinutos, relogio, segredoHmac, false);
+    }
+
+    private RecuperacaoPasswordService(NotificacaoService notificacaoService, TemplateNotificacao templateRecuperacao,
+                                       ArmazenamentoCodigos armazenamento, int validadeMinutos, Clock relogio,
+                                       String segredoHmac, boolean persistente) {
         if (notificacaoService == null) {
             throw new IllegalArgumentException("O serviço de notificações é obrigatório.");
         }
         validarTemplateRecuperacao(templateRecuperacao);
-        if (armazenamento == null) {
+        if (!persistente && armazenamento == null) {
             throw new IllegalArgumentException("O armazenamento dos códigos é obrigatório.");
         }
         if (validadeMinutos <= 0) {
@@ -131,7 +137,7 @@ public class RecuperacaoPasswordService {
     public static RecuperacaoPasswordService paraMySql() {
         var template = DatabaseConnection.inTransaction(RecuperacaoPasswordService::carregarTemplateGuardado);
         return new RecuperacaoPasswordService(NotificacaoService.paraSmtp(), template,
-                new ArmazenamentoCodigosEmMemoria());
+                null, VALIDADE_MINUTOS_PADRAO, Clock.systemDefaultZone(), obterSegredoHmacConfigurado(), true);
     }
 
     /** Resolve o template ativo de recuperação e confirma que ele inclui o código. */
@@ -594,7 +600,10 @@ public class RecuperacaoPasswordService {
                 && TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(utilizador.getTipoUtilizador().getDesignacao());
     }
 
-    private static void validarUtilizadores(List<Utilizador> utilizadores) {
+    private void validarUtilizadores(List<Utilizador> utilizadores) {
+        if (armazenamento == null) {
+            throw new IllegalStateException("Usa os métodos de recuperação persistida com o MySQL.");
+        }
         if (utilizadores == null) {
             throw new IllegalArgumentException("A lista de utilizadores é obrigatória.");
         }

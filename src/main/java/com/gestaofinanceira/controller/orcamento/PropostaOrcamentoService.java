@@ -142,18 +142,20 @@ public class PropostaOrcamentoService {
     public record PropostaPendente(Long membroId, Long orcamentoId, String agregado, int ano) {}
 
     public List<PropostaPendente> listarPropostasPendentes() {
-        var sessao = exigirSessao();
-        var resultado = new ArrayList<PropostaPendente>();
-        for (var membro : membroDao.listarPorUtilizador(sessao.getUtilizador().getId())) {
-            if (!membro.getUtilizador().podeManterSessao() || !pendente(membro)) continue;
-            for (var plano : orcamentoDao.listarPorAgregado(membro.getAgregado().getId())) {
-                if (abertoParaResposta(plano)) {
-                    resultado.add(new PropostaPendente(membro.getId(), plano.getId(),
-                            plano.getAgregado().getNome(), plano.getAno()));
+        return DatabaseConnection.inTransaction(() -> {
+            var sessao = exigirSessao();
+            var resultado = new ArrayList<PropostaPendente>();
+            for (var membro : membroDao.listarPorUtilizador(sessao.getUtilizador().getId())) {
+                if (!membro.getUtilizador().podeManterSessao() || !pendente(membro)) continue;
+                for (var plano : orcamentoDao.listarPorAgregado(membro.getAgregado().getId())) {
+                    if (abertoParaResposta(plano)) {
+                        resultado.add(new PropostaPendente(membro.getId(), plano.getId(),
+                                plano.getAgregado().getNome(), plano.getAno()));
+                    }
                 }
             }
-        }
-        return List.copyOf(resultado);
+            return List.copyOf(resultado);
+        });
     }
 
     public void responderProposta(PropostaPendente proposta, boolean aceitar) {

@@ -26,13 +26,19 @@ final class DocumentoView {
         escolher.setDisable(true);
         faturas = conta.usaPersistencia() ? conta.servicos().faturas : null;
         if (faturas == null) return;
-        if (original != null) {
-            var referencia = faturas.consultarReferenciaPdf(original.getAgregado().getId(), original.getId());
-            if (referencia.isPresent()) {
-                nome.setText(referencia.get().nomeFicheiro());
-                return;
-            }
+        if (original == null) {
+            ativarSelecao(vista, anterior);
+            return;
         }
+        ControlosView.carregar(vista, nome,
+                () -> faturas.consultarReferenciaPdf(original.getAgregado().getId(), original.getId()),
+                referencia -> {
+                    if (referencia.isPresent()) nome.setText(referencia.get().nomeFicheiro());
+                    else ativarSelecao(vista, anterior);
+                });
+    }
+
+    private void ativarSelecao(BorderPane vista, Path anterior) {
         selecionar(anterior);
         ControlosView.acao(escolher, () -> {
             if (ficheiro != null) {

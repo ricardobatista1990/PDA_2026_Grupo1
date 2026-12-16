@@ -20,6 +20,8 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 
@@ -116,7 +118,7 @@ public class MembroDaoImpl implements MembroDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+                return rs.next() ? Optional.of(mapear(rs, new Referencias())) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Membro por ID", e);
@@ -131,7 +133,8 @@ public class MembroDaoImpl implements MembroDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, agregadoId);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+                var referencias = new Referencias();
+                while (rs.next()) lista.add(mapear(rs, referencias));
             }
             return lista;
         } catch (SQLException e) {
@@ -147,7 +150,8 @@ public class MembroDaoImpl implements MembroDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, utilizadorId);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+                var referencias = new Referencias();
+                while (rs.next()) lista.add(mapear(rs, referencias));
             }
             return lista;
         } catch (SQLException e) {
@@ -166,7 +170,7 @@ public class MembroDaoImpl implements MembroDao {
             ps.setLong(2, agregadoId);
             ps.setString(3, EstadoParticipacao.DESIGNACAO_ATIVA);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+                return rs.next() ? Optional.of(mapear(rs, new Referencias())) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Membro ativo", e);
@@ -180,7 +184,8 @@ public class MembroDaoImpl implements MembroDao {
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+            var referencias = new Referencias();
+            while (rs.next()) lista.add(mapear(rs, referencias));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar todos os Membros", e);
@@ -222,21 +227,31 @@ public class MembroDaoImpl implements MembroDao {
         }
     }
 
-    private Membro mapear(ResultSet rs) throws SQLException {
-        Utilizador utilizador = utilizadorDao.procurarPorId(rs.getLong("utilizador_id"))
-                .orElseThrow(() -> new DaoException("Utilizador não encontrado"));
-        Agregado agregado = agregadoDao.procurarPorId(rs.getLong("agregado_id"))
-                .orElseThrow(() -> new DaoException("Agregado não encontrado"));
-        PapelAgregado papel = papelDao.procurarPorId(rs.getLong("papel_agregado_id"))
-                .orElseThrow(() -> new DaoException("PapelAgregado não encontrado"));
-        EstadoParticipacao estado = estadoDao.procurarPorId(rs.getLong("estado_participacao_id"))
-                .orElseThrow(() -> new DaoException("EstadoParticipacao não encontrado"));
+    // Estas referências só existem durante a leitura deste resultado.
+    private static final class Referencias {
+        final Map<Long, Utilizador> utilizadorPorId = new HashMap<>();
+        final Map<Long, Agregado> agregadoPorId = new HashMap<>();
+        final Map<Long, PapelAgregado> papelPorId = new HashMap<>();
+        final Map<Long, EstadoParticipacao> estadoPorId = new HashMap<>();
+        final Map<Long, TipoTrabalhador> tipos = new HashMap<>();
+    }
+
+    private Membro mapear(ResultSet rs, Referencias referencias) throws SQLException {
+        Utilizador utilizador = referencias.utilizadorPorId.computeIfAbsent(rs.getLong("utilizador_id"),
+                id -> utilizadorDao.procurarPorId(id).orElseThrow(() -> new DaoException("Utilizador não encontrado")));
+        Agregado agregado = referencias.agregadoPorId.computeIfAbsent(rs.getLong("agregado_id"),
+                id -> agregadoDao.procurarPorId(id).orElseThrow(() -> new DaoException("Agregado não encontrado")));
+        PapelAgregado papel = referencias.papelPorId.computeIfAbsent(rs.getLong("papel_agregado_id"),
+                id -> papelDao.procurarPorId(id).orElseThrow(() -> new DaoException("PapelAgregado não encontrado")));
+        EstadoParticipacao estado = referencias.estadoPorId.computeIfAbsent(rs.getLong("estado_participacao_id"),
+                id -> estadoDao.procurarPorId(id).orElseThrow(() -> new DaoException("EstadoParticipacao não encontrado")));
 
         long convId = rs.getLong("convite_id");
         Convite convite = rs.wasNull() ? null : conviteDao.procurarPorId(convId).orElse(null);
 
         long ttId = rs.getLong("tipo_trabalhador_id");
-        TipoTrabalhador tipoTrab = rs.wasNull() ? null : tipoTrabDao.procurarPorId(ttId).orElse(null);
+        TipoTrabalhador tipoTrab = rs.wasNull() ? null : referencias.tipos.computeIfAbsent(ttId,
+                id -> tipoTrabDao.procurarPorId(id).orElse(null));
 
         Timestamp dtSaida = rs.getTimestamp("data_saida");
 

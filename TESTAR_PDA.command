@@ -2,7 +2,7 @@
 set -e
 
 modo="${1:-}"
-uso='Uso: ./TESTAR_PDA.command [--memoria | --preview | --check | --verificar-bd | --ajuda]'
+uso='Uso: ./TESTAR_PDA.command [--memoria | --preview | --check | --verificar-bd | --criar-admin | --ajuda]'
 if (( $# > 1 )); then
     print -u2 -- "$uso"
     exit 2
@@ -13,7 +13,7 @@ case "$modo" in
         print -- "$uso"
         exit 0
         ;;
-    ""|--memoria|--preview|--check|--verificar-bd) ;;
+    ""|--memoria|--preview|--check|--verificar-bd|--criar-admin) ;;
     *)
         print -u2 -- "$uso"
         exit 2
@@ -24,6 +24,11 @@ cd -- "${0:A:h}"
 export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
 
 case "$modo" in
+    --criar-admin)
+        exec mvn -B -ntp compile org.codehaus.mojo:exec-maven-plugin:3.5.0:exec \
+            -Dexec.inheritIo=true -Dexec.executable="$JAVA_HOME/bin/java" \
+            '-Dexec.args=-classpath %classpath com.gestaofinanceira.view.CriarAdministrador'
+        ;;
     --verificar-bd)
         exec mvn -B -ntp compile org.codehaus.mojo:exec-maven-plugin:3.5.0:exec \
             -Dexec.executable="$JAVA_HOME/bin/java" \
