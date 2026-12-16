@@ -16,9 +16,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDao;
 import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl;
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDao;
 import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.ajudaesuporte.PerguntaFrequente;
@@ -320,7 +320,7 @@ public class AjudaESuporteService {
     private final Supplier<Optional<Sessao>> sessaoAtiva;
     private final CanalEntregaSuporte canalEntregaSuporte;
     private final CategoriaAjudaDao categoriaDao;
-    private final PerguntaFrequenteDao perguntaDao;
+    private final PerguntaFrequenteDaoImpl perguntaDao;
     private final UtilizadorDaoImpl utilizadorDao = new UtilizadorDaoImpl();
     private final Map<Long, CategoriaAjuda> categorias = new LinkedHashMap<>();
     private final Map<Long, FaqRegistro> faqs = new LinkedHashMap<>();
@@ -475,7 +475,10 @@ public class AjudaESuporteService {
     }
 
     public synchronized FaqItem criarFaq(Sessao sessao, Long categoriaId, String pergunta, String resposta) {
-        exigirAdministrador(sessao, "criar perguntas frequentes");
+        return guardarFaq(sessao, "criar perguntas frequentes", () -> criarFaqInterno(categoriaId, pergunta, resposta));
+    }
+
+    private FaqItem criarFaqInterno(Long categoriaId, String pergunta, String resposta) {
         atualizarCategoriasGuardadas();
         CategoriaAjuda cat = exigirCategoriaValida(categoriaId);
         if (perguntaDao != null) {
@@ -494,8 +497,7 @@ public class AjudaESuporteService {
             String pergunta,
             String resposta
     ) {
-        exigirAdministrador(sessao, "editar perguntas frequentes");
-        editarFaqInterno(faq != null ? faq.getId() : null, categoriaId, pergunta, resposta);
+        editarFaq(sessao, faq != null ? faq.getId() : null, categoriaId, pergunta, resposta);
     }
 
     public synchronized FaqItem editarFaq(
@@ -505,18 +507,16 @@ public class AjudaESuporteService {
             String pergunta,
             String resposta
     ) {
-        exigirAdministrador(sessao, "editar perguntas frequentes");
-        return editarFaqInterno(faqId, categoriaId, pergunta, resposta);
+        return guardarFaq(sessao, "editar perguntas frequentes",
+                () -> editarFaqInterno(faqId, categoriaId, pergunta, resposta));
     }
 
     public synchronized void alternarAtivoFaq(Sessao sessao, FaqItem faq) {
-        exigirAdministrador(sessao, "alterar o estado de perguntas frequentes");
-        alternarAtivoInterno(faq != null ? faq.getId() : null);
+        alternarAtivoFaq(sessao, faq != null ? faq.getId() : null);
     }
 
     public synchronized FaqItem alternarAtivoFaq(Sessao sessao, Long faqId) {
-        exigirAdministrador(sessao, "alterar o estado de perguntas frequentes");
-        return alternarAtivoInterno(faqId);
+        return guardarFaq(sessao, "alterar o estado de perguntas frequentes", () -> alternarAtivoInterno(faqId));
     }
 
     /**
@@ -630,6 +630,13 @@ public class AjudaESuporteService {
 
     /** Exige sessão válida de Administrador, com o estado atual da conta no registo. */
     private void exigirAdministrador(Sessao sessao, String acao) {
+        exigirAdministradorNaSessao(sessao, acao);
+        if (!podeAdministrarNaBase(sessao)) {
+            throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
+        }
+    }
+
+    private void exigirAdministradorNaSessao(Sessao sessao, String acao) {
         ContaDaSessao conta = exigirSessaoValida(sessao, acao);
         if (!conta.ativa()) {
             throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
@@ -637,7 +644,7 @@ public class AjudaESuporteService {
         if (conta.bloqueada()) {
             throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
         }
-        if (!conta.administrador() || !podeAdministrarNaBase(sessao)) {
+        if (!conta.administrador()) {
             throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
         }
     }
@@ -669,13 +676,33 @@ public class AjudaESuporteService {
 
     // ------------------------------------------------------------------ internos
 
+    private FaqItem guardarFaq(Sessao sessao, String acao, Supplier<FaqItem> gravar) {
+        exigirAdministradorNaSessao(sessao, acao);
+        if (perguntaDao == null) {
+            return gravar.get();
+        }
+        return DatabaseConnection.inTransaction(() -> {
+            Long id = sessao.getUtilizador().getId();
+            if (id == null || !utilizadorDao.bloquearParaAlterar(id)) {
+                throw new SecurityException("A conta guardada não permite " + acao + ".");
+            }
+            exigirAdministrador(sessao, acao);
+            return gravar.get();
+        });
+    }
+
+    private FaqRegistro procurarFaqParaAlterar(Long faqId) {
+        var registo = perguntaDao == null ? procurarRegistroPorId(faqId)
+                : perguntaDao.procurarParaAlterar(faqId).map(this::paraRegisto);
+        return registo.orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
+    }
+
     private FaqItem editarFaqInterno(Long faqId, Long categoriaId, String pergunta, String resposta) {
         if (faqId == null) {
             throw new IllegalArgumentException("Seleciona uma pergunta na tabela para editar.");
         }
         atualizarCategoriasGuardadas();
-        FaqRegistro registro = procurarRegistroPorId(faqId)
-                .orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
+        FaqRegistro registro = procurarFaqParaAlterar(faqId);
         registro.editar(exigirCategoriaValida(categoriaId), pergunta, resposta);
         guardarRegisto(registro);
         return paraFaqItem(registro);
@@ -686,8 +713,7 @@ public class AjudaESuporteService {
             throw new IllegalArgumentException("Seleciona uma pergunta na tabela.");
         }
         atualizarCategoriasGuardadas();
-        FaqRegistro registro = procurarRegistroPorId(faqId)
-                .orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
+        FaqRegistro registro = procurarFaqParaAlterar(faqId);
         registro.alternarAtivo();
         guardarRegisto(registro);
         return paraFaqItem(registro);

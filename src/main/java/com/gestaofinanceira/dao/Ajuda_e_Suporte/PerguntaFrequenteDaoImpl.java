@@ -54,7 +54,17 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
 
     @Override
     public Optional<PerguntaFrequente> procurarPorId(Long id) {
-        String sql = "SELECT id, categoria_ajuda_id, pergunta, resposta, ativo FROM pergunta_frequente WHERE id = ?";
+        return procurarPorId(id, "SELECT id, categoria_ajuda_id, pergunta, resposta, ativo "
+                + "FROM pergunta_frequente WHERE id = ?");
+    }
+
+    /** Lê e bloqueia a FAQ durante a alteração. */
+    public Optional<PerguntaFrequente> procurarParaAlterar(Long id) {
+        return procurarPorId(id, "SELECT id, categoria_ajuda_id, pergunta, resposta, ativo "
+                + "FROM pergunta_frequente WHERE id = ? FOR UPDATE");
+    }
+
+    private Optional<PerguntaFrequente> procurarPorId(Long id, String sql) {
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);

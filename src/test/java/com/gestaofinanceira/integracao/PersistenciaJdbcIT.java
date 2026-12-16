@@ -1,10 +1,12 @@
 package com.gestaofinanceira.integracao;
 
+import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService;
 import com.gestaofinanceira.controller.alertas.Alerta;
 import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
+import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
@@ -23,6 +25,7 @@ import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda;
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.integracao.ConfiguracaoServicoEmail;
@@ -364,6 +367,45 @@ class PersistenciaJdbcIT {
         assertEquals(new BigDecimal("1250.00"), guardada.getRendimentoMensal());
         assertEquals("Removido", guardada.getEstadoParticipacao().getDesignacao());
         assertEquals(encerramento.getDataSaida(), guardada.getDataSaida());
+    }
+
+    @Test
+    void gestaoDeFaqsRespeitaOBloqueioDaContaEVisibilidadePublica() throws Exception {
+        var auth = autenticacao();
+        GestaoContasService.paraMySql(auth)
+                .criarPrimeiroAdministradorPersistido("Administrador", "admin@example.net", null, SENHA);
+        var admin = auth.iniciarSessaoPersistida("admin@example.net", SENHA);
+        var categorias = new CategoriaAjudaDaoImpl();
+        var pai = categorias.inserir(new CategoriaAjuda("Ajuda", null));
+        var filha = categorias.inserir(new CategoriaAjuda("Orçamento", pai));
+        var gestao = new AjudaESuporteService(auth, null);
+        var publica = AjudaESuporteService.consultaPublica();
+
+        var faq = gestao.criarFaq(admin, filha.getId(), "Como confirmar?", "Abre o detalhe do orçamento.");
+        assertEquals(1, publica.consultarFaqs(null, filha.getId(), "confirmar", false).size());
+        gestao.editarFaq(admin, faq.getId(), filha.getId(), "Quando confirmar?", "Quando as rubricas estiverem prontas.");
+        gestao.alternarAtivoFaq(admin, faq.getId());
+        assertTrue(publica.procurarFaqPorId(null, faq.getId()).isEmpty());
+        assertEquals("Quando confirmar?", gestao.procurarFaqPorId(admin, faq.getId()).orElseThrow().getPergunta());
+        gestao.alternarAtivoFaq(admin, faq.getId());
+        assertTrue(categorias.eliminar(pai.getId()));
+        assertTrue(publica.procurarFaqPorId(null, faq.getId()).isEmpty());
+
+        try (var configurar = base.createStatement()) {
+            configurar.execute("SET DEFAULT_LOCK_TIMEOUT 250");
+        }
+        base.setAutoCommit(false);
+        try (var desativar = base.prepareStatement("UPDATE utilizador SET ativo = FALSE WHERE id = ?")) {
+            desativar.setLong(1, admin.getUtilizador().getId());
+            assertEquals(1, desativar.executeUpdate());
+            var falha = assertThrows(DaoException.class, () -> gestao.alternarAtivoFaq(admin, faq.getId()));
+            assertEquals(50200, assertInstanceOf(SQLException.class, falha.getCause()).getErrorCode());
+            base.commit();
+        } finally {
+            base.rollback();
+            base.setAutoCommit(true);
+        }
+        assertThrows(SecurityException.class, () -> gestao.alternarAtivoFaq(admin, faq.getId()));
     }
 
     @Test

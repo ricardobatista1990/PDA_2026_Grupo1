@@ -219,7 +219,7 @@ O perfil Maven de teste `jdbc-isolado` executa `PersistenciaJdbcIT` com H2 em mo
 mvn -Pjdbc-isolado test
 ```
 
-- Os dez casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento, fecho anual, alertas no registo de despesas e preferências após encerramento da participação.
+- Os onze casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento, fecho anual, alertas no registo de despesas, preferências após encerramento da participação e gestão de FAQs.
 - A suite normal continua a executar os 122 testes existentes sem o perfil. A escrita no MySQL real continua a exigir um ambiente de testes autorizado.
 
 
@@ -257,7 +257,7 @@ Executei dois processos JavaFX sucessivos sobre a mesma base H2 em ficheiro, em 
 
 ## Inventário do PR
 
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 25. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 26. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
 
 | DAOs alterados | Razão |
 | --- | --- |
@@ -265,6 +265,7 @@ O inventário completo, com os caminhos e alterações por ficheiro, está no Gi
 | `ConviteDaoImpl` | Atualização condicional de um convite ainda pendente. |
 | `MembroDaoImpl` | Proteção contra gravações sobre participações encerradas e gravação do estado sem alterar preferências. |
 | `MovimentoDaoImpl` | Consulta restrita a ocorrências recorrentes ocultas e elegíveis para reaparecer no arranque. |
+| `PerguntaFrequenteDaoImpl` | Leitura sob bloqueio antes de editar ou alterar a visibilidade. |
 | `RubricaDaoImpl` | Leitura sob bloqueio antes de editar ou alterar o estado. |
 | `CodigoRecuperacaoDaoImpl` | Gravação de tentativas, invalidação e consumo do código. |
 | `TipoUtilizadorDaoImpl` e `UtilizadorDaoImpl` | Criação administrativa concorrente, bloqueios, atualização de credenciais, tratamento de e-mail duplicado e leitura do estado da conta. |
@@ -283,3 +284,10 @@ O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal,
 
 - Uma gravação das preferências a partir de uma instância antiga podia repor o estado anterior e apagar a data de saída. `MembroDaoImpl` só atualiza participações ainda abertas. A aceitação de convites de criança, as saídas e as remoções usam uma escrita limitada ao estado e à data de saída, preservando as preferências guardadas noutra operação.
 - O teste JDBC isolado reproduziu a sequência com duas cópias da mesma participação. O encerramento preservou o rendimento gravado entretanto e a gravação posterior pela cópia antiga foi recusada. Repeti os percursos de aceitação e recusa de convites, encerramento de conta e releitura das preferências depois de fechar e abrir o JavaFX.
+
+
+## Gestão de perguntas frequentes
+
+- A criação, a edição e a alteração de visibilidade de FAQs voltam a confirmar a conta de Administrador sob bloqueio e gravam na mesma transação. As alterações a uma FAQ existente usam o registo bloqueado para evitar sobrescrever texto ou visibilidade com uma versão anterior.
+- O teste JDBC isolado confirmou a criação e pesquisa pública, a edição, a desativação e reativação e a ocultação da FAQ quando uma categoria ancestral está inativa. Uma desativação concorrente da conta impediu a gravação, tal como uma tentativa posterior com a sessão anterior.
+- A ajuda pública já lê o catálogo pelo serviço. A ligação dos controlos administrativos e a validação de gravações num MySQL de testes continuam pendentes.

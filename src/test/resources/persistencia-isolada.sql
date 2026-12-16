@@ -51,6 +51,14 @@ CREATE TABLE rubrica (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, tipo_rubrica_id BIGINT NOT NULL REFERENCES tipo_rubrica(id),
     nome VARCHAR(255) NOT NULL UNIQUE, categoria VARCHAR(50) NOT NULL, ativo BOOLEAN NOT NULL
 );
+CREATE TABLE categoria_ajuda (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, nome VARCHAR(100) NOT NULL,
+    categoria_pai_id BIGINT REFERENCES categoria_ajuda(id), ativo BOOLEAN NOT NULL
+);
+CREATE TABLE pergunta_frequente (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, categoria_ajuda_id BIGINT NOT NULL REFERENCES categoria_ajuda(id),
+    pergunta VARCHAR(500) NOT NULL, resposta TEXT NOT NULL, ativo BOOLEAN NOT NULL
+);
 CREATE TABLE orcamento_anual (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, agregado_id BIGINT NOT NULL REFERENCES agregado(id),
     ano INT NOT NULL, data_confirmacao TIMESTAMP, data_fecho TIMESTAMP, ativo BOOLEAN NOT NULL,
