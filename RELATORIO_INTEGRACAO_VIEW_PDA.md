@@ -309,3 +309,7 @@ O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal,
 ## Opções do lançador
 
 `./TESTAR_PDA.command --ajuda` mostra os modos disponíveis. O lançador encaminha `--memoria`, `--preview` e `--check` para o JavaFX e mantém `--verificar-bd` para o diagnóstico em leitura. Uma opção desconhecida ou vários argumentos fazem o comando terminar com código 2 antes de abrir a aplicação. Foram verificados oito percursos do lançador. A execução real com `--check` confirmou a verificação de 25 ecrãs.
+
+## Verificação de retoma
+
+Após a retoma do trabalho, a suite JDBC isolada voltou a passar com 14 casos e a suite Maven completa voltou a passar com 122 casos. O checkout permanece limpo à exceção do `AGENTS.md` local já existente e não versionado. O PR continua aberto na branch `feature/integracao-view-pda`, com destino `develop`.
