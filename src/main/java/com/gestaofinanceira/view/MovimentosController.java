@@ -42,6 +42,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -712,8 +713,7 @@ final class MovimentosController {
         texto(vista, "dashboard-difference-title", "Desvio do orçamento");
         texto(vista, "dashboard-difference", temOrcamento ? moeda(totais.desvioGastos()) : "—");
         texto(vista, "dashboard-balance", moeda(totais.saldo()));
-        texto(vista, "dashboard-savings", totais.taxaPoupanca() == null ? "—"
-                : NumberFormat.getNumberInstance(PORTUGAL).format(totais.taxaPoupanca()) + "%");
+        texto(vista, "dashboard-savings", percentagem(totais.taxaPoupanca()));
         texto(vista, "dashboard-income", moeda(totais.ganhos()));
         texto(vista, "dashboard-expenses", moeda(totais.gastos()));
         texto(vista, "dashboard-forecast-title", "Previsão");
@@ -826,6 +826,79 @@ final class MovimentosController {
         grafico.getData().setAll(List.of(serie));
         grafico.setAccessibleText("Gráfico das despesas dos últimos seis meses");
         texto(vista, "analysis-chart-caption", "Despesas dos últimos seis meses · euros");
+        ligarComparacao(vista, (VBox) grafico.getParent(), participacao, linhasOrcamento);
+    }
+
+    private void ligarComparacao(BorderPane vista, VBox painel, Membro membro, List<LinhaOrcamento> linhas) {
+        var periodo = new ComboBox<String>();
+        periodo.setId("comparison-period");
+        periodo.getItems().addAll("Mês", "Trimestre", "Semestre", "Ano");
+        periodo.setValue("Mês");
+        periodo.setAccessibleText("Período que inclui a data escolhida");
+        periodo.getStyleClass().add("soft-field");
+        var data = new DatePicker(LocalDate.now());
+        data.setId("comparison-date");
+        data.setEditable(false);
+        data.setAccessibleText("Data de referência da comparação");
+        var comparar = new Button("Comparar com o ano anterior");
+        comparar.setId("comparison-run");
+        comparar.getStyleClass().add("outline-button");
+        var acoes = new FlowPane(10, 8, periodo, data, comparar);
+        acoes.getStyleClass().add("responsive-actions");
+        var resultado = ControlosView.mensagem("");
+        // A altura mínima fixa do cartão original não inclui os controlos de comparação.
+        painel.setStyle("-fx-min-height: -1;");
+        acoes.setMinHeight(Region.USE_PREF_SIZE);
+        resultado.setMinHeight(Region.USE_PREF_SIZE);
+        resultado.setId("comparison-result");
+        resultado.managedProperty().bind(resultado.textProperty().isNotEmpty());
+        painel.getChildren().addAll(acoes, resultado);
+
+        periodo.disableProperty().bind(comparar.disableProperty());
+        data.disableProperty().bind(comparar.disableProperty());
+        periodo.setOnAction(e -> resultado.setText(""));
+        data.setOnAction(e -> resultado.setText(""));
+        ControlosView.acao(comparar, () -> {
+            if (data.getValue() == null) {
+                resultado.setText("Escolhe uma data de referência.");
+                return;
+            }
+            var referencia = YearMonth.from(data.getValue());
+            String intervalo = periodo.getValue();
+            ControlosView.executar(vista, comparar, resultado,
+                    () -> compararPeriodos(membro, referencia, intervalo, linhas), resultado::setText);
+        });
+    }
+
+    private String compararPeriodos(Membro membro, YearMonth referencia, String intervalo,
+                                    List<LinhaOrcamento> linhas) {
+        var agregado = membro.getAgregado();
+        int ano = referencia.getYear();
+        int mes = referencia.getMonthValue();
+        var filtro = new FiltroMovimentos().periodo(LocalDate.of(ano - 1, 1, 1), LocalDate.of(ano, 12, 31));
+        var lista = consultar(membro, conta.autenticacao().listarMembros(), filtro);
+        var atual = switch (intervalo) {
+            case "Trimestre" -> analise.doTrimestre(agregado, ano, (mes - 1) / 3 + 1, lista, linhas);
+            case "Semestre" -> analise.doSemestre(agregado, ano, mes <= 6 ? 1 : 2, lista, linhas);
+            case "Ano" -> analise.doAno(agregado, ano, lista, linhas);
+            default -> analise.doMes(agregado, referencia, lista, linhas);
+        };
+        var anterior = analise.doAnoAnterior(atual, agregado, lista, linhas);
+        return resumoPeriodo(atual) + "\n" + resumoPeriodo(anterior);
+    }
+
+    private String resumoPeriodo(Indicadores valores) {
+        var formato = DateTimeFormatter.ofPattern("MMM uuuu", PORTUGAL);
+        String periodo = valores.inicio().format(formato);
+        if (!valores.inicio().equals(valores.fim())) periodo += " – " + valores.fim().format(formato);
+        return periodo + " · Ganhos " + moeda(valores.ganhos()) + " · Despesas " + moeda(valores.gastos())
+                + " · Saldo " + moeda(valores.saldo())
+                + " · Taxa de poupança " + percentagem(valores.taxaPoupanca())
+                + " · Execução das despesas " + percentagem(valores.taxaExecucaoGastos());
+    }
+
+    private String percentagem(BigDecimal valor) {
+        return valor == null ? "—" : NumberFormat.getNumberInstance(PORTUGAL).format(valor) + "%";
     }
 
     private void adicionarAlerta(VBox painel, String titulo, String resumo,
@@ -862,8 +935,7 @@ final class MovimentosController {
         var numeros = indicadores(YearMonth.now(), linhas);
         texto(vista, "page-subtitle", conta.usaPersistencia()
                 ? "Indicadores e metas guardados no MySQL" : "Indicadores do mês desta execução");
-        texto(vista, "savings-rate", numeros.taxaPoupanca() == null ? "—"
-                : NumberFormat.getNumberInstance(PORTUGAL).format(numeros.taxaPoupanca()) + "%");
+        texto(vista, "savings-rate", percentagem(numeros.taxaPoupanca()));
         texto(vista, "savings-balance-title", "Saldo do mês");
         texto(vista, "savings-balance", moeda(numeros.saldo()));
         var servico = conta.usaPersistencia() ? new ObjetivosPoupancaService(conta.autenticacao()) : null;
