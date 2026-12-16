@@ -219,7 +219,7 @@ O perfil Maven de teste `jdbc-isolado` executa `PersistenciaJdbcIT` com H2 em mo
 mvn -Pjdbc-isolado test
 ```
 
-- Os onze casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento, fecho anual, alertas no registo de despesas, preferências após encerramento da participação e gestão de FAQs.
+- Os treze casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento, fecho anual, alertas no registo de despesas, preferências após encerramento da participação, gestão de FAQs, consulta de parcelas pendentes e recusas concorrentes.
 - A suite normal continua a executar os 122 testes existentes sem o perfil. A escrita no MySQL real continua a exigir um ambiente de testes autorizado.
 
 
@@ -257,13 +257,14 @@ Executei dois processos JavaFX sucessivos sobre a mesma base H2 em ficheiro, em 
 
 ## Inventário do PR
 
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 26. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 28. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
 
 | DAOs alterados | Razão |
 | --- | --- |
 | `AgregadoDaoImpl` | Consulta parametrizada da associação pessoal. |
 | `ConviteDaoImpl` | Atualização condicional de um convite ainda pendente. |
 | `MembroDaoImpl` | Proteção contra gravações sobre participações encerradas e gravação do estado sem alterar preferências. |
+| `DespesaDivididaDaoImpl` | Consulta de parcelas pendentes por membro e agregado, com filtro de visibilidade do movimento. |
 | `MovimentoDaoImpl` | Consulta restrita a ocorrências recorrentes ocultas e elegíveis para reaparecer no arranque. |
 | `PerguntaFrequenteDaoImpl` | Leitura sob bloqueio antes de editar ou alterar a visibilidade. |
 | `RubricaDaoImpl` | Leitura sob bloqueio antes de editar ou alterar o estado. |
@@ -291,3 +292,10 @@ O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal,
 - A criação, a edição e a alteração de visibilidade de FAQs voltam a confirmar a conta de Administrador sob bloqueio e gravam na mesma transação. As alterações a uma FAQ existente usam o registo bloqueado para evitar sobrescrever texto ou visibilidade com uma versão anterior.
 - O teste JDBC isolado confirmou a criação e pesquisa pública, a edição, a desativação e reativação e a ocultação da FAQ quando uma categoria ancestral está inativa. Uma desativação concorrente da conta impediu a gravação, tal como uma tentativa posterior com a sessão anterior.
 - A ajuda pública já lê o catálogo pelo serviço. A ligação dos controlos administrativos e a validação de gravações num MySQL de testes continuam pendentes.
+
+
+## Consulta das parcelas pendentes
+
+- `DespesaDivididaService.listarParcelasPendentes` usa a conta autenticada e uma participação ativa no agregado. O DAO filtra as parcelas pendentes e o serviço aplica as regras do histórico de movimentos. A resposta contém o movimento, a descrição, a data, a percentagem e o valor, sem expor dados de outras contas.
+- Em JDBC isolado, confirmei a consulta pelo destinatário, a ausência de parcelas de outro agregado e de movimentos ocultos, a recusa da consulta sem participação e o desaparecimento da parcela da lista após resposta. Duas recusas concorrentes imputaram ao autor os 100,01 € da despesa com a percentagem total de 100%.
+- A ligação ao ecrã, as notificações aos intervenientes e a validação de gravações num MySQL de testes continuam pendentes. [Cartão D16](https://trello.com/c/kpjzpeM2)

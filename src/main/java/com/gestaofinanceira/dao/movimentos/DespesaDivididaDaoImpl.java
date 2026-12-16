@@ -103,6 +103,29 @@ public class DespesaDivididaDaoImpl implements DespesaDivididaDao {
         }
     }
 
+    public List<DespesaDividida> listarPendentes(Long utilizadorId, Long agregadoId, String estado) {
+        String sql = "SELECT d.id, d.movimento_id, d.utilizador_id, d.estado_despesa_dividida_id, d.percentagem, d.valor "
+                + "FROM despesa_dividida d JOIN movimento m ON m.id = d.movimento_id "
+                + "JOIN estado_despesa_dividida e ON e.id = d.estado_despesa_dividida_id "
+                + "WHERE d.utilizador_id = ? AND m.agregado_id = ? AND e.designacao = ? "
+                + "AND m.ativo = TRUE AND m.visivel = TRUE ORDER BY m.data_documento DESC, d.id DESC";
+        List<DespesaDividida> parcelas = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, utilizadorId);
+            ps.setLong(2, agregadoId);
+            ps.setString(3, estado);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    parcelas.add(mapear(rs));
+                }
+            }
+            return parcelas;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao consultar as parcelas pendentes.", e);
+        }
+    }
+
     @Override
     public List<DespesaDividida> listarPorUtilizador(Long utilizadorId) {
         String sql = "SELECT id, movimento_id, utilizador_id, estado_despesa_dividida_id, percentagem, valor FROM despesa_dividida WHERE utilizador_id = ?";

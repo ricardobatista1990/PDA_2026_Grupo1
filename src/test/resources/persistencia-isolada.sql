@@ -92,6 +92,17 @@ CREATE TABLE movimento (
     data_documento DATE NOT NULL, data_registo TIMESTAMP NOT NULL, descricao VARCHAR(120) NOT NULL,
     nome_comercial VARCHAR(120), necessario BOOLEAN NOT NULL, visivel BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL
 );
+CREATE TABLE estado_despesa_dividida (
+    id BIGINT PRIMARY KEY, designacao VARCHAR(100) NOT NULL UNIQUE, descricao VARCHAR(255) NOT NULL
+);
+CREATE TABLE despesa_dividida (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, movimento_id BIGINT NOT NULL REFERENCES movimento(id),
+    utilizador_id BIGINT NOT NULL REFERENCES utilizador(id),
+    estado_despesa_dividida_id BIGINT NOT NULL REFERENCES estado_despesa_dividida(id),
+    percentagem DECIMAL(5,2) NOT NULL, valor DECIMAL(12,2) NOT NULL, UNIQUE (movimento_id, utilizador_id)
+);
+INSERT INTO estado_despesa_dividida VALUES
+    (71, 'Pendente', 'Pendente'), (72, 'Aprovada', 'Aprovada'), (73, 'Rejeitada', 'Rejeitada');
 INSERT INTO periodicidade VALUES (61, 'Mensal', 'Mensal', 30);
 INSERT INTO tipo_rubrica VALUES (51, 'Despesa', 'Despesa'), (52, 'Rendimento', 'Rendimento');
 INSERT INTO tipo_utilizador VALUES

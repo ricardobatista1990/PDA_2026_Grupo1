@@ -8,7 +8,6 @@ import com.gestaofinanceira.dao.fechomensal.FechoMensalDao;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDao;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
-import com.gestaofinanceira.dao.movimentos.DespesaDivididaDao;
 import com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl;
 import com.gestaofinanceira.dao.movimentos.EstadoDespesaDivididaDao;
 import com.gestaofinanceira.dao.movimentos.EstadoDespesaDivididaDaoImpl;
@@ -32,6 +31,8 @@ import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 // Serviço responsável por dividir uma despesa entre membros e por registar a resposta de cada um
 public class DespesaDivididaService {
@@ -65,7 +66,7 @@ public class DespesaDivididaService {
     private final MovimentoDao movimentoDao;
     private final AgregadoDaoImpl agregadoDao = new AgregadoDaoImpl();
     private final OrcamentoAnualDaoImpl orcamentoDao = new OrcamentoAnualDaoImpl();
-    private final DespesaDivididaDao parteDao;
+    private final DespesaDivididaDaoImpl parteDao;
     private final MembroDao membroDao;
     private final FechoMensalDao fechoDao;
     private final EstadoDespesaDivididaDao estadoDao;
@@ -216,6 +217,36 @@ public class DespesaDivididaService {
             }
         }
         return novas;
+    }
+
+    /** Lista as parcelas visíveis ainda por responder do próprio membro no agregado escolhido. */
+    public List<ParcelaPendente> listarParcelasPendentes(Long agregadoId) {
+        if (parteDao == null) {
+            throw new IllegalStateException("Usa o serviço de divisão ligado ao MySQL.");
+        }
+        Objects.requireNonNull(agregadoId, "Indica o agregado.");
+        Utilizador conta = obterUtilizadorAutenticado();
+        if (conta.getId() == null) {
+            throw new SecurityException("É necessária uma conta guardada.");
+        }
+        return DatabaseConnection.inTransaction(() -> {
+            Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(conta.getId(), agregadoId)
+                    .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
+            List<DespesaDividida> pendentes = parteDao.listarPendentes(conta.getId(), agregadoId, ESTADO_PENDENTE);
+            var consulta = new ConsultaMovimentoService(authService);
+            Set<Long> visiveis = consulta.consultar(membro, membroDao.listarPorAgregado(agregadoId),
+                            pendentes.stream().map(DespesaDividida::getMovimento).toList(),
+                            null, null, null, null, null, null, null, null)
+                    .stream().map(Movimento::getId).collect(Collectors.toSet());
+            return pendentes.stream().filter(parcela -> visiveis.contains(parcela.getMovimento().getId()))
+                    .map(parcela -> new ParcelaPendente(parcela.getMovimento().getId(),
+                            parcela.getMovimento().getDescricao(), parcela.getMovimento().getDataDocumento(),
+                            parcela.getPercentagem(), parcela.getValor())).toList();
+        });
+    }
+
+    public record ParcelaPendente(Long movimentoId, String descricao, LocalDate dataDocumento,
+                                  BigDecimal percentagem, BigDecimal valor) {
     }
 
     // Regista a resposta do utilizador autenticado à sua parte do movimento (aceitar ou recusar)

@@ -16,6 +16,7 @@ import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
 import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
@@ -29,6 +30,7 @@ import com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda;
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.integracao.ConfiguracaoServicoEmail;
+import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
 import com.gestaofinanceira.model.notificacao.TipoNotificacao;
 import com.gestaofinanceira.model.rubrica.Rubrica;
@@ -36,6 +38,7 @@ import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.DespesaDivididaService;
 import com.gestaofinanceira.service.GestaoContasService;
 import com.gestaofinanceira.service.MovimentoService;
 import com.gestaofinanceira.service.NotificacaoService;
@@ -56,8 +59,12 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.Base64;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -406,6 +413,103 @@ class PersistenciaJdbcIT {
             base.setAutoCommit(true);
         }
         assertThrows(SecurityException.class, () -> gestao.alternarAtivoFaq(admin, faq.getId()));
+    }
+
+    @Test
+    void listaDeParcelasSoMostraAsPendentesEVisiveisDaContaNoAgregado() {
+        var autor = autenticacao();
+        autor.registarContaPersistida("Autor", "autor@example.net", SENHA);
+        autor.iniciarSessaoPersistida("autor@example.net", SENHA);
+        var agregado = AgregadoService.paraMySql(autor).criarAgregadoPersistido("Casa").getAgregado();
+        var membroAuth = autenticacao();
+        var membroConta = membroAuth.registarContaPersistida("Membro", EMAIL, SENHA);
+        var membro = membroAuth.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador();
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var estado = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        new MembroDaoImpl().inserir(new Membro(membro, agregado, papel, estado));
+
+        var data = LocalDate.of(2026, 3, 5);
+        var rubrica = inserirRubricaDespesa();
+        var movimentos = new MovimentoService(autor);
+        var total = new BigDecimal("100.01");
+        var resultado = movimentos.registarDespesaDivididaPorIgual(agregado, rubrica, total, data,
+                "Compra partilhada", null, true, null, List.of(membro));
+        var servico = new DespesaDivididaService(membroAuth);
+        assertTrue(servico.listarParcelasPendentes(membroConta.getAgregado().getId()).isEmpty());
+        assertTrue(new DespesaDivididaService(autor).listarParcelasPendentes(agregado.getId()).isEmpty());
+
+        var pendentes = servico.listarParcelasPendentes(agregado.getId());
+        assertEquals(1, pendentes.size());
+        var parcela = pendentes.get(0);
+        assertEquals(resultado.movimento().getId(), parcela.movimentoId());
+        assertEquals("Compra partilhada", parcela.descricao());
+        assertEquals(total, parcela.valor());
+
+        var dao = new MovimentoDaoImpl();
+        var movimento = dao.procurarPorId(parcela.movimentoId()).orElseThrow();
+        movimento.setVisivel(false);
+        assertTrue(dao.atualizar(movimento));
+        assertTrue(servico.listarParcelasPendentes(agregado.getId()).isEmpty());
+        movimento.setVisivel(true);
+        assertTrue(dao.atualizar(movimento));
+        assertEquals("Rejeitada", servico.responder(movimento, false).getEstadoDespesaDividida().getDesignacao());
+        assertTrue(servico.listarParcelasPendentes(agregado.getId()).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> servico.responder(movimento, false));
+
+        var parcelas = new DespesaDivididaDaoImpl().listarPorMovimento(movimento.getId());
+        assertEquals("Aprovada", parcelas.stream().filter(p -> p.getUtilizador().getEmail().equals("autor@example.net"))
+                .findFirst().orElseThrow().getEstadoDespesaDividida().getDesignacao());
+        assertThrows(SecurityException.class,
+                () -> new DespesaDivididaService(autor).listarParcelasPendentes(membroConta.getAgregado().getId()));
+    }
+
+    @Test
+    void duasRecusasConcorrentesPreservamOValorTotalDaDespesa() throws Exception {
+        var autor = autenticacao();
+        autor.registarContaPersistida("Autor", "autor@example.net", SENHA);
+        autor.iniciarSessaoPersistida("autor@example.net", SENHA);
+        var agregado = AgregadoService.paraMySql(autor).criarAgregadoPersistido("Casa").getAgregado();
+        var primeiro = autenticacao();
+        var segundo = autenticacao();
+        var membros = new MembroDaoImpl();
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var estado = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        primeiro.registarContaPersistida("Primeiro", "primeiro@example.net", SENHA);
+        segundo.registarContaPersistida("Segundo", "segundo@example.net", SENHA);
+        var primeiroUtilizador = primeiro.iniciarSessaoPersistida("primeiro@example.net", SENHA).getUtilizador();
+        var segundoUtilizador = segundo.iniciarSessaoPersistida("segundo@example.net", SENHA).getUtilizador();
+        membros.inserir(new Membro(primeiroUtilizador, agregado, papel, estado));
+        membros.inserir(new Membro(segundoUtilizador, agregado, papel, estado));
+        var total = new BigDecimal("100.01");
+        var dividido = new MovimentoService(autor).registarDespesaDivididaPorIgual(agregado, inserirRubricaDespesa(),
+                total, LocalDate.of(2026, 3, 5), "Compra partilhada", null, true, null,
+                List.of(primeiroUtilizador, segundoUtilizador));
+
+        var inicio = new CountDownLatch(1);
+        var tarefas = Executors.newFixedThreadPool(2);
+        try {
+            var respostaPrimeiro = tarefas.submit(() -> {
+                inicio.await();
+                return new DespesaDivididaService(primeiro).responder(dividido.movimento(), false);
+            });
+            var respostaSegundo = tarefas.submit(() -> {
+                inicio.await();
+                return new DespesaDivididaService(segundo).responder(dividido.movimento(), false);
+            });
+            inicio.countDown();
+            assertEquals("Rejeitada", respostaPrimeiro.get(5, TimeUnit.SECONDS).getEstadoDespesaDividida().getDesignacao());
+            assertEquals("Rejeitada", respostaSegundo.get(5, TimeUnit.SECONDS).getEstadoDespesaDividida().getDesignacao());
+        } finally {
+            tarefas.shutdownNow();
+        }
+
+        var parcelas = new DespesaDivididaDaoImpl().listarPorMovimento(dividido.movimento().getId());
+        var parcelaAutor = parcelas.stream()
+                .filter(p -> "Aprovada".equals(p.getEstadoDespesaDividida().getDesignacao())).findFirst().orElseThrow();
+        assertEquals(3, parcelas.size());
+        assertEquals("autor@example.net", parcelaAutor.getUtilizador().getEmail());
+        assertEquals(total, parcelaAutor.getValor());
+        assertEquals(new BigDecimal("100.00"), parcelaAutor.getPercentagem());
     }
 
     @Test
