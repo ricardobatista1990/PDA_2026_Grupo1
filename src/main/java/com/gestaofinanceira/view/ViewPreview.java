@@ -350,13 +350,8 @@ public final class ViewPreview extends Application {
                 });
             }
             case "recuperar-senha" -> {
-                for (Node node : vista.lookupAll(".label")) {
-                    if (node instanceof Label label && label.getText().startsWith("Indica o e-mail")) {
-                        label.setText("O envio de códigos por e-mail ainda não está disponível. "
-                                + "Para uma conta de criança, o gestor pode redefinir a palavra-passe em Membros e convites.");
-                    }
-                }
-                vista.lookup(".text-field").setDisable(true);
+                if (conta.usaPersistencia()) RecuperacaoView.ligar(vista, navegar);
+                else mostrarIndisponivel(vista, ecra);
             }
             case "rubricas" -> movimentos.ligarCatalogo(vista);
             case "integracoes" -> ligarIntegracoes(vista);
@@ -373,7 +368,7 @@ public final class ViewPreview extends Application {
         ajuda.managedProperty().bind(ajuda.textProperty().isNotEmpty());
         ((VBox) estado.getParent()).getChildren().add(ajuda);
         var smtp = ligarServicoLocal(vista, "SMTP", ajuda,
-                "Indica servidor, porta, autenticação, encriptação, utilizador e palavra-passe do serviço de e-mail.");
+                "Indica servidor, porta, autenticação, STARTTLS ou SSL/TLS, e-mail do remetente e palavra-passe. A recuperação também requer RECUPERACAO_OTP_HMAC_SECRET.");
         var nif = ligarServicoLocal(vista, "NIF", ajuda,
                 "Indica o endereço da API nif.pt, a chave e o limite de pedidos. O segredo é opcional.");
         boolean verificarModelo = conta.usaPersistencia() && conta.administrador();

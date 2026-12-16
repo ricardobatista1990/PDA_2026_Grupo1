@@ -5,6 +5,8 @@ import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.DespesaDivididaService;
+import com.gestaofinanceira.service.gerirConvites.AgregadoService.ResultadoEnvio;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -22,6 +24,7 @@ import java.util.function.Consumer;
 import static com.gestaofinanceira.view.ControlosView.*;
 
 final class AgregadosController {
+    private String avisoConvite;
     private final ContaController conta;
     private final MovimentosController movimentos;
     private final OrcamentosController orcamentos;
@@ -143,7 +146,13 @@ final class AgregadosController {
             lista.getChildren().add(mensagem(conta.adulto() ? "Seleciona ou cria um agregado para consultar os membros."
                     : "Consulta os convites para entrar num agregado."));
         }
+        var formulario = (GridPane) convites.getChildren().get(2);
+        var enviar = (Button) convites.getChildren().get(3);
         convites.getChildren().remove(1, convites.getChildren().size());
+        if (avisoConvite != null) {
+            convites.getChildren().add(mensagem(avisoConvite));
+            avisoConvite = null;
+        }
         var respostas = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(conta.autenticacao());
         var pendentes = respostas.consultarConvitesRecebidos();
         if (pendentes.isEmpty()) convites.getChildren().add(mensagem("Sem convites recebidos por responder."));
@@ -160,17 +169,62 @@ final class AgregadosController {
             convites.getChildren().add(acoes);
         }
         if (atual != null && atual.getGestorAtivo().getId().equals(movimentos.partilhado().getId())) {
-            var enviados = respostas.listarConvitesEnviadosPendentesPersistidos(atual.getAgregado().getId());
+            Long grupoId = atual.getAgregado().getId();
+            ligarEnvio(vista, estado, convites, formulario, enviar, grupoId, respostas, recarregar);
+            var enviados = respostas.listarConvitesEnviadosPendentesPersistidos(grupoId);
             for (var convite : enviados) {
                 String email = convite.getEmail();
-                convites.getChildren().add(mensagem("Enviado a " + email + " · " + convite.getDataEnvio().toLocalDate()));
+                convites.getChildren().add(mensagem("Pendente · " + email + " · " + convite.getDataEnvio().toLocalDate()));
                 String aviso = respostas.isConviteCrianca(convite) ? " A conta da criança será desativada." : "";
-                convites.getChildren().add(confirmar(vista, estado, "Cancelar convite",
-                        "Cancelar o convite enviado a " + email + "?" + aviso,
+                var reenviar = new Button("Reenviar");
+                reenviar.getStyleClass().add("outline-button");
+                acao(reenviar, () -> executarConta(vista, reenviar, estado,
+                        () -> respostas.reenviarConvitePersistido(grupoId, convite.getId()),
+                        resultado -> concluirEnvio(resultado, recarregar)));
+                var acoes = new FlowPane(8, 6);
+                acoes.getChildren().addAll(reenviar, confirmar(vista, estado, "Cancelar convite",
+                        "Cancelar o convite para " + email + "?" + aviso,
                         () -> respostas.cancelarConvitePersistido(convite.getId()), recarregar));
+                convites.getChildren().add(acoes);
             }
-            convites.getChildren().add(mensagem("O envio de convites ainda não está configurado."));
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void ligarEnvio(BorderPane vista, Label estado, VBox painel, GridPane formulario, Button enviar,
+                            Long grupoId, com.gestaofinanceira.service.gerirConvites.AgregadoService servico,
+                            Runnable recarregar) {
+        var papel = (ComboBox<String>) formulario.lookup("#member-role");
+        papel.getItems().setAll("Adulto", "Criança");
+        papel.setValue("Adulto");
+        var email = (TextField) formulario.lookup(".text-field");
+        email.setId("invite-email");
+        var nome = new TextField();
+        nome.setPromptText("Nome da criança");
+        var senha = new PasswordField();
+        senha.setPromptText("Palavra-passe inicial");
+        nome.getStyleClass().add("soft-field");
+        senha.getStyleClass().add("soft-field");
+        var dados = new VBox(8, nome, senha);
+        dados.visibleProperty().bind(papel.valueProperty().isEqualTo("Criança"));
+        dados.managedProperty().bind(dados.visibleProperty());
+        painel.getChildren().addAll(formulario, dados, enviar);
+        acao(enviar, () -> {
+            String destino = email.getText();
+            String nomeCrianca = nome.getText();
+            String inicial = senha.getText();
+            boolean crianca = dados.isVisible();
+            executarConta(vista, enviar, estado, () -> crianca
+                    ? servico.convidarCriancaPersistida(grupoId, nomeCrianca, destino, inicial)
+                    : servico.convidarAdultoPersistido(grupoId, destino),
+                    resultado -> concluirEnvio(resultado, recarregar));
+        });
+    }
+
+    private void concluirEnvio(ResultadoEnvio resultado, Runnable recarregar) {
+        avisoConvite = resultado.enviado() ? "O servidor de e-mail aceitou o convite."
+                : "Convite guardado. Envio por e-mail não confirmado. Podes usar Reenviar.";
+        recarregar.run();
     }
 
     private void mostrarRecuperacao(BorderPane vista, VBox formulario, Membro membro) {

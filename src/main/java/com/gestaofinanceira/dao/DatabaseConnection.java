@@ -39,6 +39,10 @@ public final class DatabaseConnection {
 
     private static final ThreadLocal<TransactionContext> TRANSACTION_ATUAL = new ThreadLocal<>();
 
+    public static boolean emTransacao() {
+        return TRANSACTION_ATUAL.get() != null;
+    }
+
     private DatabaseConnection() {
     }
 

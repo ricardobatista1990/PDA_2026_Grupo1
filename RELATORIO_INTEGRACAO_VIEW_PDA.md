@@ -8,6 +8,14 @@ A aplicação arranca no ecrã de entrada e usa MySQL por padrão para cadastro,
 
 A View foi transportada de `codigo-view` para uma branch de integração baseada no merge do PR #61. Foram preservados os 28 FXML, o CSS, as fontes, os ícones, a estrutura de navegação e os padrões de layout. Os dados fictícios da apresentação continuam acessíveis no modo explícito `--preview` e nas capturas do modo `--check`. No arranque normal, os ecrãs apresentam dados reais da execução ou indicam a dependência em falta. A base partilhada manteve-se apenas em leitura; as alterações estão na branch do PR #62. [Merge do PR #61](https://github.com/ricardobatista1990/PDA_2026_Grupo1/commit/e14b3273a083d2c871aa3cd0badb3bd6bf90edea)
 
+## Recuperação de acesso e convites por e-mail
+
+- A recuperação pública em MySQL usa o serviço e o DAO existentes. O código segue apenas por e-mail. A View recebe o valor introduzido num campo oculto e pede a nova palavra-passe duas vezes. O serviço guarda o verificador HMAC. O modo SMTP não mantém mensagens na caixa em memória dos testes.
+- O gestor pode convidar adultos e crianças. A opção B confirma a transação antes de contactar o SMTP. Para uma criança, a conta, a participação e o convite são gravados juntos. A palavra-passe inicial fica fora do e-mail. Se o envio falhar, o convite continua pendente. «Reenviar» verifica de novo o gestor, o estado e a validade, preservando o ID e a data. A aceitação pelo servidor não garante entrega. Se a confirmação se perder, um reenvio pode originar dois e-mails para o mesmo convite.
+- O envio usa Jakarta Mail com STARTTLS obrigatório ou SSL/TLS. Assumi o endereço de autenticação como remetente porque a configuração existente não distingue os dois. Usar os campos SMTP de `integracoes.properties.example` no ficheiro local ignorado pelo Git. Para a recuperação, definir também `RECUPERACAO_OTP_HMAC_SECRET` no ambiente com uma chave estável de pelo menos 32 bytes aleatórios codificada em Base64. Não incluir segredos no repositório.
+- Verifiquei em JavaFX, MySQL `pda_local` e SMTP isolado com TLS o pedido e reenvio de código, a redefinição, a entrada com a nova palavra-passe, os dois tipos de convite e o reenvio de adulto. Usei temporariamente um modelo com `{codigo}` e repus o original. O servidor de teste não encaminha mensagens. Em H2 validei falha de envio após confirmação, reenvio sem duplicação, rejeição de terceiros e convites cancelados ou expirados, reversão de criação inválida e cancelamento de criança.
+- Falta o António incluir `{codigo}` no conteúdo do único modelo ativo de `RecuperacaoPassword` na escola. O dump e a base manual também precisam dessa atualização para testar a recuperação. Configurar SMTP e HMAC no ambiente de execução e validar a entrega numa caixa autorizada. A aplicação continua a recusar o pedido se o modelo não permitir enviar o código. Os avisos automáticos de orçamento e movimentos ficam fora desta alteração.
+
 ## Como testar sem escrever na base da escola
 
 **No Mac preparado para a demonstração**, abre `ABRIR_PDA_LOCAL.command` na pasta do projeto. O atalho e o servidor local estão fora do Git. O atalho inicia o MySQL se necessário e seleciona `pda_manual`. A base `pda_local` está reservada aos ensaios automáticos.
@@ -23,7 +31,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 128 testes em `mvn -o -B -ntp package` e 35 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 128 testes em `mvn -o -B -ntp package` e 37 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
@@ -33,7 +41,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 - O diagnóstico pelo atalho confirmou `pda_manual`, MySQL 8.4.13 e 21 rubricas ativas. Em leitura, confirmei zero contas e zero movimentos antes dos testes manuais. A segunda execução do atalho terminou com o aviso de aplicação aberta. O primeiro processo manteve o bloqueio de instância.
 - Comparei os nomes das colunas dos `INSERT` nos DAOs com as 32 tabelas do dump de 16/12. Todas ficaram representadas e não encontrei colunas de inserção ausentes. Esta verificação estática não executa as 32 inserções. No JAR contei 28 FXML e confirmei a ausência de `db.properties` e `integracoes.properties`.
-- A aceitação integral do anexo continua pendente. A equipa adiou a criação persistida de convites até decidir o tratamento de falhas de entrega. A resposta, a expiração e o cancelamento já usam JDBC. O serviço de notificações mantém os e-mails em memória. O diagnóstico de 16/12 na escola confirmou a ligação e as 21 rubricas ativas, mas também a falta de `{codigo}` no modelo de recuperação. Em `pda_manual`, nenhum dos quatro modelos ativos contém o marcador. Ambas as verificações foram apenas de leitura. Sem estas condições, a recuperação pública e a entrega de convites não podem ser validadas de ponta a ponta.
+- O diagnóstico de 16/12 na escola confirmou a ligação e as 21 rubricas ativas. Faltava o marcador `{codigo}` no modelo de recuperação. Em `pda_manual`, nenhum dos quatro modelos ativos continha o marcador. Ambas as verificações foram apenas de leitura.
 
 ### Consulta de empresas em nif.pt
 
@@ -115,7 +123,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 ### Expiração de convites
 
 - Os convites fora do prazo desapareciam da lista, mas podiam ficar pendentes na base indefinidamente. Agora, ao abrir «Membros e convites», a consulta guarda o estado Expirado dos convites que a conta pode consultar. Reutiliza a regra de 21 dias do `ConviteService` e o catálogo de estados, sem alterar o SQL ou criar um prazo na base. O [cartão D06](https://trello.com/c/qIRzXIcw) remete a validade para a regra da aplicação.
-- A atualização condicional só altera convites ainda pendentes. Não marca data de resposta nem cria participantes. O prazo é avaliado durante a consulta, resposta ou cancelamento. Não há tarefa agendada. O envio continua dependente da decisão da equipa sobre falhas de entrega.
+- A atualização condicional só altera convites ainda pendentes. Não marca data de resposta nem cria participantes. O prazo é avaliado durante a consulta, resposta ou cancelamento. Não há tarefa agendada.
 - No MySQL local, abri a interface com o destinatário, depois com o gestor e de novo com o gestor após reiniciar. Dos três convites preparados pelo DAO, a primeira consulta expirou apenas o convite do destinatário. A segunda expirou o outro convite antigo e manteve o recente disponível. Confirmei os estados por releitura. O teste JDBC isolado também confirmou a recusa de acesso à lista de enviados por quem não é gestor, o bloqueio de aceitação tardia e a preservação de um cancelamento.
 - A leitura dos catálogos de `gerirConvites.AgregadoService.paraMySql` passou de 16 ligações para uma, medindo a diferença do contador MySQL `Connections` durante a criação do serviço local. A consulta do destinatário e a resolução dos nomes também partilham a ligação da transação.
 
@@ -196,7 +204,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - Preparei contas e convites de teste através dos DAOs no MySQL isolado. Uma criança aceitou o convite e entrou no agregado sem participação pessoal. Outra recusou e regressou ao login. A consulta SQL confirmou os estados Aceite e Ativa no primeiro caso, Recusado e Saiu com conta desativada no segundo.
 - Testei a rejeição de palavras-passe diferentes, a gravação pelo gestor, o login da criança numa nova execução e o cancelamento da edição. A criança não tem ações de redefinição ou saída autónoma. A confirmação de remoção pelo gestor avisa da desativação da conta.
 - Os convites recebidos mostram o nome do agregado em vez do identificador numérico. Verifiquei o nome na conta convidada e a navegação entre dois agregados do mesmo gestor. O teste JDBC exclui convites de outra conta e convites já respondidos.
-- A recuperação pública explica a indisponibilidade do e-mail e indica o percurso do gestor. Não foi enviado nenhum código nem criado um canal alternativo de entrega.
+- O gestor mantém a recuperação de crianças. A recuperação pública por e-mail está descrita no início deste relatório.
 
 ### Divisão de despesas e respostas
 
@@ -256,8 +264,8 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 | Área | Dependência |
 | --- | --- |
-| Recuperação e notificações | A recuperação de crianças pelo gestor foi validada. A recuperação por e-mail depende do canal de entrega e do marcador `{codigo}` no modelo aprovado. Os convites e avisos também dependem da entrega real. Não foram enviados e-mails. |
-| Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. O gestor pode consultar e cancelar convites pendentes. Falta o envio pelo ecrã. Validei a resposta de crianças e a seleção entre dois agregados. |
+| Recuperação e notificações | Recuperação de crianças pelo gestor e recuperação por e-mail validadas localmente. Falta configurar o modelo da escola, SMTP e HMAC e testar a entrega externa. |
+| Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. O gestor pode criar, consultar, reenviar e cancelar convites pendentes. Validei a resposta de crianças e a seleção entre dois agregados. |
 | Propostas | Consulta, aceitação e recusa ligadas. Distribuições iguais, individuais e cópia do ano anterior validadas na interface. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
 | Administração | A mudança de tipo de rubricas existentes aguarda decisão sobre M06. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. A edição do nome e do estado preserva ambas as colunas. |
 | Movimentos | Divisões iguais e por percentagem validadas. A equipa definiu estes dois métodos. A introdução por valor e a alteração de totais já divididos requerem decisão. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
@@ -289,7 +297,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 Os caminhos em `target/` referem-se aos resultados locais da execução e não integram a branch.
 
-- **Compilação e testes.** Com JDK 17, o empacotamento executou os 128 testes da aplicação. O perfil `jdbc-isolado` executou separadamente 35 testes H2. As duas execuções terminaram sem falhas, erros ou testes ignorados.
+- **Compilação e testes.** Com JDK 17, o empacotamento executou os 128 testes da aplicação. O perfil `jdbc-isolado` executou separadamente 37 testes H2. As duas execuções terminaram sem falhas, erros ou testes ignorados.
 - **Arranque e pré-visualização.** `mvn -o -B -ntp javafx:run -Djavafx.args=--check` carregou 25 ecrãs em 1360×765, 1000×700 e 650×400, incluindo os componentes FXML partilhados. O verificador cobre ainda a troca de contexto e as proteções dos campos de entrada. `target/check-preview.log`
 - **Integração de controlos.** O percurso JavaFX em H2 MySQL verificou cadastro, login, movimentos, orçamento, perfil, preferências, objetivos e fecho/reabertura. O H2 foi usado apenas localmente; a instância partilhada não recebeu gravações.
 - **Revisão visual.** Comparei o dashboard funcional com as capturas da View de referência. Conferi a hierarquia, a grelha, os valores reais e a navegação em janela normal e compacta. `target/verificacao-view/dashboard-funcional-normal.png` · `target/verificacao-view/dashboard-funcional-compacto.png`
@@ -307,7 +315,7 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 1. Antes de testar na escola, confirmar a ligação em leitura com `./TESTAR_PDA.command --verificar-bd`. As gravações dos ensaios devem continuar no ambiente isolado.
 2. Continuar os percursos pendentes na base MySQL local, mantendo os dados de teste separados da instância partilhada.
-3. Retomar com a equipa as decisões que continuam pendentes: recuperação, agregados e convites partilhados, propostas, armazenamento/acesso a PDFs, limites de recorrência, templates e canais de envio.
+3. Confirmar o modelo atualizado pelo António e testar a entrega autorizada. Rever com a equipa as propostas, o acesso a PDFs, os limites de recorrência e as restantes notificações.
 4. Obter a revisão cruzada do PR #62 pelo GitFlow acordado. Validar em particular a paridade visual e os seletores de ficheiros nos outros sistemas operativos da equipa.
 
 ## Inventário e correções
@@ -319,7 +327,7 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 ### Inventário do PR
 
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 100 ficheiros e altera 36. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 22 ficheiros Java novos e 34 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 102 ficheiros e altera 38. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 24 ficheiros Java novos e 36 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
 
 | DAOs alterados | Razão |
 | --- | --- |
@@ -380,7 +388,7 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 - O serviço de gestão de convites usa os catálogos e DAOs existentes para consultar convites pendentes do destinatário e gravar aceitação, recusa ou cancelamento. Quando se tenta responder ou cancelar após o fim do prazo, grava a expiração.
 - A aceitação de um adulto grava a participação pendente de proposta de orçamento. A lógica da criança reutiliza a participação existente e mantém as regras de ativação ou desativação da conta. A resposta e as alterações relacionadas pertencem à mesma transação. O DAO atualiza apenas convites que ainda estão pendentes.
 - A suite Maven passou os 122 testes. O percurso JDBC em H2 confirmou a aceitação de adulto, rejeição de outro destinatário e da segunda resposta, expiração, cancelamento e rollback do membro quando falha a escrita do convite. A validação posterior de contas de criança cobre a aceitação e a recusa.
-- Na fase inicial, a lista omitia convites fora do prazo e só a tentativa de resposta ou cancelamento gravava a expiração. A validação atual no início do relatório descreve a correção. A criação e o envio continuam dependentes da decisão de recuperação de falhas de entrega. A ligação dos ecrãs e a escrita num MySQL de testes ainda estão pendentes.
+- Na fase inicial, a lista omitia convites fora do prazo e só a tentativa de resposta ou cancelamento gravava a expiração. A validação atual no início do relatório descreve a correção. A opção B e os testes posteriores estão descritos no início do relatório.
 
 
 ## Encerramento de conta e agregado partilhado em JDBC
@@ -414,9 +422,9 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 
 - O dump de 16/12 já inclui `codigo_recuperacao.tentativas_falhadas`. O serviço usa o DAO de recuperação para gravar o verificador HMAC, contar falhas, aplicar o limite existente e consumir o código. O segredo mantém-se na configuração externa.
 - O código e a palavra-passe são alterados na mesma transação com a conta bloqueada por registo. O reset limpa tentativas e o bloqueio temporário identificado. Preserva bloqueios administrativos e bloqueios antigos sem classificação para evitar contornar uma decisão administrativa.
-- O pedido guarda o código, chama o serviço de notificações e invalida pedidos anteriores na mesma transação. Uma exceção na notificação reverte o pedido e preserva o anterior. Depois de uma entrega real, uma falha de commit ainda pode exigir um novo pedido. O projeto ainda usa uma caixa de saída em memória e o envio real depende do canal aprovado.
+- O pedido guarda o código, chama o serviço de notificações e invalida pedidos anteriores na mesma transação. Uma exceção na notificação reverte o pedido e preserva o anterior. Depois de uma entrega real, uma falha de commit ainda pode exigir um novo pedido. A caixa de saída em memória permanece nos testes isolados.
 - Os 122 testes Maven passaram. Em H2, confirmei HMAC sem OTP na tabela, rollback com falha simulada na notificação, cinco falhas persistidas entre instâncias, uso único, preservação do bloqueio administrativo e entrada com a nova palavra-passe após desbloqueio.
-- A entrega real, a ligação ao ecrã e a verificação de escrita com o dump num MySQL de testes ainda estão pendentes.
+- A ligação ao ecrã e a escrita no MySQL local foram verificadas posteriormente. Falta testar a entrega externa.
 
 
 ## Recuperação de criança e validação de respostas a convites

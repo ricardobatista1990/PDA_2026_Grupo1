@@ -16,6 +16,8 @@ import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.service.ConviteService;
 import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.CatalogoNotificacoes;
+import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.membro.Membro;
@@ -46,7 +48,7 @@ import java.util.List;
  *       responde à proposta de orçamento (UC09 a UC11).</li>
  *   <li>Cada convite dá origem, no máximo, a um membro ({@code UNIQUE(convite_id)}).</li>
  * </ul>
- * <b>Contrato de armazenamento</b> (sem JDBC/MySQL nesta fase):
+ * <b>Contrato dos métodos em memória</b>:
  * <ul>
  *   <li>as listas recebidas ({@code convites}, {@code membros}, {@code utilizadores}) são o
  *       armazenamento: o serviço acrescenta-lhes o que cria. Quando existir o DAO, cada operação
@@ -109,10 +111,14 @@ public class AgregadoService {
 
     /** Configura consulta e respostas JDBC com os catálogos existentes. */
     public static AgregadoService paraMySql(AuthService autenticacao) {
-        return DatabaseConnection.inTransaction(() -> carregarCatalogos(autenticacao));
+        return paraMySql(autenticacao, null);
     }
 
-    private static AgregadoService carregarCatalogos(AuthService autenticacao) {
+    public static AgregadoService paraMySql(AuthService autenticacao, EmailConvite canal) {
+        return DatabaseConnection.inTransaction(() -> carregarCatalogos(autenticacao, canal));
+    }
+
+    private static AgregadoService carregarCatalogos(AuthService autenticacao, EmailConvite canal) {
         var tipos = new TipoUtilizadorDaoImpl();
         var papeis = new PapelAgregadoDaoImpl();
         var participacoes = new EstadoParticipacaoDaoImpl();
@@ -132,7 +138,103 @@ public class AgregadoService {
         var expirado = estados.procurarPorDesignacao(EstadoConvite.EXPIRADO).orElseThrow();
         return new AgregadoService(new ConviteService(expirado), autenticacao,
                 com.gestaofinanceira.service.AgregadoService.paraMySql(autenticacao),
-                null, catalogo, Clock.systemDefaultZone());
+                canal, catalogo, Clock.systemDefaultZone());
+    }
+
+    public record ResultadoEnvio(Long conviteId, boolean enviado) {}
+    private record Envio(Convite convite, Membro gestor) {}
+
+    public ResultadoEnvio convidarAdultoPersistido(Long grupoId, String endereco) {
+        return criarConvite(grupoId, endereco, false, null, null);
+    }
+
+    public ResultadoEnvio convidarCriancaPersistida(Long grupoId, String nome, String endereco, String senha) {
+        return criarConvite(grupoId, endereco, true, nome, senha);
+    }
+
+    private Membro bloquearGestor(Long grupoId) {
+        new AgregadoDaoImpl().procurarParaAlterar(grupoId).filter(Agregado::isAtivo)
+                .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+        var conta = exigirContaPersistida(true);
+        var detalhe = agregados.consultarAgregadoPersistido(grupoId);
+        var gestor = detalhe.getGestorAtivo();
+        if (detalhe.isIndividual() || !conta.getId().equals(gestor.getUtilizador().getId())) {
+            throw new SecurityException("Só o gestor de um agregado partilhado pode enviar convites.");
+        }
+        return gestor;
+    }
+
+    private ResultadoEnvio criarConvite(Long grupoId, String endereco, boolean crianca, String nome, String senha) {
+        exigirTransacaoPropria();
+        var envio = DatabaseConnection.inTransaction(() -> {
+            var gestor = bloquearGestor(grupoId);
+            var grupo = gestor.getAgregado();
+            String destino = PermissoesConvite.normalizar(endereco);
+            var convites = new ConviteDaoImpl();
+            var membros = new MembroDaoImpl();
+            permissoes.validarSemDuplicados(grupo, destino,
+                    pendentesNoPrazo(convites, convites.listarPorAgregado(grupoId)), membros.listarPorAgregado(grupoId));
+            var agora = LocalDateTime.now(relogio);
+            var tipo = crianca ? catalogo.getTipoCrianca() : catalogo.getTipoAdulto();
+            var convite = convites.inserir(new Convite(grupoId, tipo, catalogo.getConvitePendente(), destino, agora));
+            if (convite.getId() == null) throw new DaoException("Não foi possível guardar o convite.");
+            if (crianca) {
+                var contas = new UtilizadorDaoImpl();
+                permissoes.validarEmailSemConta(destino, contas.procurarPorEmail(destino).stream().toList());
+                var conta = contas.inserir(novaCrianca(nome, destino, senha, agora));
+                membros.inserir(membroCrianca(conta, grupo, convite, agora));
+            }
+            return new Envio(convite, gestor);
+        });
+        return enviarAposConfirmacao(envio);
+    }
+
+    public ResultadoEnvio reenviarConvitePersistido(Long grupoId, Long conviteId) {
+        exigirTransacaoPropria();
+        var envio = DatabaseConnection.inTransaction(() -> {
+            var gestor = bloquearGestor(grupoId);
+            var dao = new ConviteDaoImpl();
+            var convite = dao.procurarPorId(conviteId).filter(c -> c.getAgregadoId() == grupoId.longValue())
+                    .orElseThrow(() -> new IllegalArgumentException("O convite está indisponível."));
+            if (pendentesNoPrazo(dao, List.of(convite)).isEmpty()) return null;
+            return new Envio(convite, gestor);
+        });
+        if (envio == null) throw new IllegalStateException("O convite já não está pendente.");
+        return enviarAposConfirmacao(envio);
+    }
+
+    private static void exigirTransacaoPropria() {
+        if (DatabaseConnection.emTransacao()) {
+            throw new IllegalStateException("O envio requer uma transação própria para confirmar primeiro o convite.");
+        }
+    }
+
+    private ResultadoEnvio enviarAposConfirmacao(Envio envio) {
+        Long id = envio.convite().getId();
+        try {
+            var canal = email;
+            if (canal == null) {
+                var modelo = DatabaseConnection.inTransaction(() ->
+                        new CatalogoNotificacoes().exigirTemplateUnico(CatalogoNotificacoes.TIPO_CONVITE));
+                canal = new EmailConvite(NotificacaoService.paraSmtp()::enviarEmail, modelo);
+            }
+            canal.enviar(envio.convite(), envio.gestor());
+            return new ResultadoEnvio(id, true);
+        } catch (RuntimeException falhaEnvio) {
+            // O convite já foi confirmado. Um reenvio conserva o ID e a validade.
+            return new ResultadoEnvio(id, false);
+        }
+    }
+
+    private Utilizador novaCrianca(String nome, String destino, String senha, LocalDateTime agora) {
+        var conta = new Utilizador(catalogo.getTipoCrianca(), nome, destino, AuthService.criarHashPalavraPasse(senha));
+        conta.setDataRegisto(agora);
+        return conta;
+    }
+
+    private Membro membroCrianca(Utilizador conta, Agregado grupo, Convite convite, LocalDateTime agora) {
+        return new Membro(null, conta, grupo, catalogo.getPapelCrianca(),
+                catalogo.getParticipacaoPendente(), convite, null, null, agora, null);
     }
 
     public List<Convite> listarConvitesPendentesPersistidos() {
@@ -363,13 +465,10 @@ public class AgregadoService {
         permissoes.validarEmailSemConta(emailLimpo, utilizadores);
 
         LocalDateTime agora = LocalDateTime.now(relogio);
-        Utilizador crianca = new Utilizador(catalogo.getTipoCrianca(), nome, emailLimpo,
-                AuthService.criarHashPalavraPasse(palavraPasseTexto));
-        crianca.setDataRegisto(agora);
+        Utilizador crianca = novaCrianca(nome, emailLimpo, palavraPasseTexto, agora);
         Convite convite = new Convite(agregado.getId(), catalogo.getTipoCrianca(), catalogo.getConvitePendente(),
                 emailLimpo, agora);
-        Membro membro = new Membro(null, crianca, agregado, catalogo.getPapelCrianca(),
-                catalogo.getParticipacaoPendente(), convite, null, null, agora, null);
+        Membro membro = membroCrianca(crianca, agregado, convite, agora);
 
         // 2) Guardar os três primeiro, enviar depois. Se algo falhar, retira-se o que já entrou.
         AlteracoesPendentes alteracoes = new AlteracoesPendentes();

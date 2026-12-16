@@ -22,7 +22,7 @@ public final class VerificarBaseDados {
     public static String verificarModeloRecuperacao() {
         try {
             DatabaseConnection.inTransaction(RecuperacaoPasswordService::carregarTemplateGuardado);
-            return "Modelo de recuperação válido. O envio por e-mail ainda não está integrado.";
+            return "Modelo de recuperação válido. O envio SMTP não foi testado.";
         } catch (IllegalArgumentException erro) {
             return "O modelo de recuperação precisa do marcador {codigo}.";
         } catch (IllegalStateException erro) {

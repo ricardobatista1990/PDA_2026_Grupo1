@@ -380,6 +380,11 @@ class PersistenciaJdbcIT {
         assertEquals("Pendente", dao.procurarPorId(outro.getId()).orElseThrow().getEstado().getDesignacao());
 
         var enviados = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor);
+        assertThrows(SecurityException.class, () -> destinatario.reenviarConvitePersistido(casa.getId(), recente.getId()));
+        assertThrows(SecurityException.class, () -> destinatario.convidarAdultoPersistido(casa.getId(), "novo2@example.net"));
+        var vencido = dao.inserir(new Convite(casa.getId(), tipo, pendente, "vencido@example.net", antigo));
+        assertThrows(IllegalStateException.class, () -> enviados.reenviarConvitePersistido(casa.getId(), vencido.getId()));
+        assertEquals("Expirado", dao.procurarPorId(vencido.getId()).orElseThrow().getEstado().getDesignacao());
         var lista = enviados.listarConvitesEnviadosPendentesPersistidos(casa.getId());
         assertEquals(1, lista.size());
         assertEquals(recente.getId(), lista.get(0).getId());
@@ -387,6 +392,64 @@ class PersistenciaJdbcIT {
         enviados.cancelarConvitePersistido(recente.getId());
         assertTrue(enviados.listarConvitesEnviadosPendentesPersistidos(casa.getId()).isEmpty());
         assertEquals("Cancelado", dao.procurarPorId(recente.getId()).orElseThrow().getEstado().getDesignacao());
+    }
+
+    @Test
+    void falhaDeEnvioConservaConviteConfirmadoEReenvioPreservaPrazo() {
+        var gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", EMAIL, SENHA);
+        gestor.iniciarSessaoPersistida(EMAIL, SENHA);
+        var grupo = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado().getId();
+        var dao = new ConviteDaoImpl();
+        var modelo = new TemplateNotificacao(new TipoNotificacao("Convite", "Teste"), "Convite", "{gestor}");
+        var tentativas = new java.util.ArrayList<String>();
+        var canal = new com.gestaofinanceira.service.gerirConvites.EmailConvite((destino, template, valores) -> {
+            assertFalse(DatabaseConnection.emTransacao());
+            assertEquals(1, dao.listarPorAgregado(grupo).size());
+            tentativas.add(destino);
+            if (tentativas.size() == 1) throw new IllegalStateException("SMTP indisponível");
+        }, modelo);
+        var servico = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor, canal);
+        String destino = "convidado@example.net";
+        var resultado = servico.convidarAdultoPersistido(grupo, destino);
+        assertFalse(resultado.enviado());
+        var id = resultado.conviteId();
+        var data = dao.procurarPorId(id).orElseThrow().getDataEnvio();
+        assertThrows(IllegalStateException.class, () -> servico.convidarAdultoPersistido(grupo, destino));
+        assertThrows(IllegalStateException.class, () -> DatabaseConnection.inTransaction(
+                () -> servico.reenviarConvitePersistido(grupo, id)));
+        var reenvio = servico.reenviarConvitePersistido(grupo, id);
+        assertTrue(reenvio.enviado());
+        assertEquals(id, reenvio.conviteId());
+        assertEquals(data, dao.procurarPorId(id).orElseThrow().getDataEnvio());
+        servico.cancelarConvitePersistido(id);
+        assertThrows(IllegalStateException.class, () -> servico.reenviarConvitePersistido(grupo, id));
+        assertEquals(java.util.List.of(destino, destino), tentativas);
+    }
+
+    @Test
+    void conviteDeCriancaGuardaContaEMembroJuntosMesmoSemEmail() {
+        var gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", EMAIL, SENHA);
+        gestor.iniciarSessaoPersistida(EMAIL, SENHA);
+        var grupo = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado().getId();
+        var canal = new com.gestaofinanceira.service.gerirConvites.EmailConvite((destino, template, valores) -> {
+            throw new IllegalStateException("SMTP indisponível");
+        }, new TemplateNotificacao(new TipoNotificacao("Convite", "Teste"), "Convite", "{gestor}"));
+        var servico = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor, canal);
+        String destino = "menor@example.net";
+        assertThrows(IllegalArgumentException.class,
+                () -> servico.convidarCriancaPersistida(grupo, "Filho", destino, ""));
+        assertTrue(new ConviteDaoImpl().listarPorAgregado(grupo).isEmpty());
+        var resultado = servico.convidarCriancaPersistida(grupo, "Filho", destino, SENHA);
+        assertFalse(resultado.enviado());
+        var contas = new UtilizadorDaoImpl();
+        var conta = contas.procurarPorEmail(destino).orElseThrow();
+        var participacoes = new MembroDaoImpl().listarPorUtilizador(conta.getId());
+        assertEquals(1, participacoes.size());
+        assertEquals(grupo, participacoes.get(0).getAgregado().getId());
+        servico.cancelarConvitePersistido(resultado.conviteId());
+        assertFalse(contas.procurarPorId(conta.getId()).orElseThrow().isAtivo());
     }
 
     @Test

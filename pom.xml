@@ -50,6 +50,12 @@
             <version>2.13.2</version>
         </dependency>
 
+        <dependency>
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>jakarta.mail</artifactId>
+            <version>2.0.3</version>
+        </dependency>
+
         <!-- Testes Unitários JUnit 5 -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

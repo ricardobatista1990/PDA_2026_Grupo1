@@ -10,6 +10,7 @@ import java.util.List;
 /** Seleciona templates do catálogo existente, sem depender de IDs fixos. */
 public final class CatalogoNotificacoes {
     public static final String TIPO_RECUPERACAO = "RecuperacaoPassword";
+    public static final String TIPO_CONVITE = "Convite";
     public static final String TIPO_ORCAMENTO = "Orcamento";
 
     private final TipoNotificacaoDaoImpl tipos = new TipoNotificacaoDaoImpl();

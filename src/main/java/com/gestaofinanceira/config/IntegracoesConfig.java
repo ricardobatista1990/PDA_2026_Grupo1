@@ -107,6 +107,10 @@ public final class IntegracoesConfig {
         return api;
     }
 
+    public static ConfiguracaoServicoEmail carregarEmail() {
+        return criarConfiguracaoEmail(ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties()));
+    }
+
     private static ConfiguracaoServicoEmail criarConfiguracaoEmail(LeitorConfiguracao leitor) {
         String servidor = leitor.obrigatoria("smtp.servidor", "SMTP_HOST");
         int porta = leitor.inteiro("smtp.porta", "SMTP_PORT");

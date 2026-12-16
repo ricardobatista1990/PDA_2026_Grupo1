@@ -128,6 +128,12 @@ public class RecuperacaoPasswordService {
         this.relogio = relogio;
     }
 
+    public static RecuperacaoPasswordService paraMySql() {
+        var template = DatabaseConnection.inTransaction(RecuperacaoPasswordService::carregarTemplateGuardado);
+        return new RecuperacaoPasswordService(NotificacaoService.paraSmtp(), template,
+                new ArmazenamentoCodigosEmMemoria());
+    }
+
     /** Resolve o template ativo de recuperação e confirma que ele inclui o código. */
     public static TemplateNotificacao carregarTemplateGuardado() {
         var template = new CatalogoNotificacoes().exigirTemplateUnico(CatalogoNotificacoes.TIPO_RECUPERACAO);
