@@ -33,7 +33,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 - O diagnóstico pelo atalho confirmou `pda_manual`, MySQL 8.4.13 e 21 rubricas ativas. Em leitura, confirmei zero contas e zero movimentos antes dos testes manuais. A segunda execução do atalho terminou com o aviso de aplicação aberta. O primeiro processo manteve o bloqueio de instância.
 - Comparei os nomes das colunas dos `INSERT` nos DAOs com as 32 tabelas do dump de 16/12. Todas ficaram representadas e não encontrei colunas de inserção ausentes. Esta verificação estática não executa as 32 inserções. No JAR contei 28 FXML e confirmei a ausência de `db.properties` e `integracoes.properties`.
-- A aceitação integral do anexo continua pendente. A equipa adiou a criação persistida de convites até decidir o tratamento de falhas de entrega. A resposta, a expiração e o cancelamento já usam JDBC. O serviço de notificações mantém os e-mails em memória. O modelo de recuperação do dump não contém `{codigo}`. Sem estas condições, a recuperação pública e a entrega de convites não podem ser validadas de ponta a ponta.
+- A aceitação integral do anexo continua pendente. A equipa adiou a criação persistida de convites até decidir o tratamento de falhas de entrega. A resposta, a expiração e o cancelamento já usam JDBC. O serviço de notificações mantém os e-mails em memória. O diagnóstico de 16/12 na escola confirmou a ligação e as 21 rubricas ativas, mas também a falta de `{codigo}` no modelo de recuperação. Em `pda_manual`, nenhum dos quatro modelos ativos contém o marcador. Ambas as verificações foram apenas de leitura. Sem estas condições, a recuperação pública e a entrega de convites não podem ser validadas de ponta a ponta.
 
 ### Revisão do NIF lido na fatura
 
