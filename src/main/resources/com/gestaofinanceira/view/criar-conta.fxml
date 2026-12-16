@@ -34,6 +34,7 @@
                         </VBox>
                         <Button id="register-submit" text="Criar conta" maxWidth="Infinity" styleClass="action-button"/>
                         <Label id="register-status" text="A conta será mantida em memória até fechares a aplicação." wrapText="true" maxWidth="Infinity" styleClass="auth-status"/>
+                        <Button id="verificar-ligacao" text="Voltar a verificar ligação" visible="false" managed="false" maxWidth="Infinity" styleClass="text-link"/>
                         <Button id="go-entrar" text="Já tenho conta" maxWidth="Infinity" styleClass="text-link"/>
                     </VBox>
                 </VBox>

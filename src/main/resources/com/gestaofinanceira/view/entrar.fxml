@@ -26,6 +26,7 @@
                         </VBox>
                         <Button id="login-submit" text="Iniciar sessão" maxWidth="Infinity" styleClass="action-button"/>
                         <Label id="login-status" text="As contas desta versão existem apenas enquanto a aplicação está aberta." wrapText="true" maxWidth="Infinity" styleClass="auth-status"/>
+                        <Button id="verificar-ligacao" text="Voltar a verificar ligação" visible="false" managed="false" maxWidth="Infinity" styleClass="text-link"/>
                         <Button id="go-criar-conta" text="Criar uma conta" maxWidth="Infinity" styleClass="outline-button"/>
                         <Button id="go-recuperar-senha" text="Esqueci-me da palavra-passe" maxWidth="Infinity" styleClass="text-link"/>
                     </VBox>

@@ -4,6 +4,7 @@ import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
+import com.gestaofinanceira.diagnostico.VerificarBaseDados;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.Sessao;
@@ -99,15 +100,17 @@ final class ContaController {
         return autenticacao == null ? Optional.empty() : autenticacao.obterSessaoAtiva();
     }
 
-    private String baseConfirmada;
-
-    private void indicarBase(Label estado, String instrucao) {
+    private void indicarBase(BorderPane vista, Label estado, String instrucao) {
         if (!persistencia) return;
-        if (baseConfirmada != null) {
-            estado.setText("MySQL · " + baseConfirmada + " · " + instrucao);
-            return;
-        }
+        Button repetir = (Button) vista.lookup("#verificar-ligacao");
+        repetir.managedProperty().bind(repetir.visibleProperty());
+        ControlosView.acao(repetir, () -> verificarBase(estado, instrucao, repetir));
+        verificarBase(estado, instrucao, repetir);
+    }
 
+    private void verificarBase(Label estado, String instrucao, Button repetir) {
+        repetir.setVisible(false);
+        estado.getStyleClass().remove("feedback-error");
         String aviso = "A verificar a ligação ao MySQL…";
         estado.setText(aviso);
         var tarefa = new Task<String>() {
@@ -127,10 +130,9 @@ final class ContaController {
             }
         };
         tarefa.setOnSucceeded(e -> {
-            baseConfirmada = tarefa.getValue();
             // Uma resposta tardia não deve apagar mensagens do formulário.
             if (aviso.equals(estado.getText())) {
-                estado.setText("MySQL · " + baseConfirmada + " · " + instrucao);
+                estado.setText("MySQL · " + tarefa.getValue() + " · " + instrucao);
             }
         });
         tarefa.setOnFailed(e -> {
@@ -138,7 +140,8 @@ final class ContaController {
             Throwable erro = tarefa.getException();
             ControlosView.erro(estado, erro instanceof IllegalStateException && erro.getCause() == null
                     ? erro.getMessage()
-                    : "Não foi possível verificar o MySQL. Confirma o servidor ou a VPN e tenta novamente.");
+                    : VerificarBaseDados.mensagemLigacao(erro));
+            repetir.setVisible(true);
         });
         ControlosView.executarEmSegundoPlano(tarefa);
     }
@@ -148,7 +151,7 @@ final class ContaController {
         TextField senha = campo(vista, "login-password");
         Button entrar = (Button) vista.lookup("#login-submit");
         Label estado = (Label) vista.lookup("#login-status");
-        indicarBase(estado, "Entra com uma conta desta base.");
+        indicarBase(vista, estado, "Entra com uma conta desta base.");
         if (contaDesativada) {
             estado.setText("Conta desativada. A sessão foi encerrada.");
             contaDesativada = false;
@@ -192,7 +195,7 @@ final class ContaController {
         TextField confirmar = campo(vista, "register-confirm");
         Button criar = (Button) vista.lookup("#register-submit");
         Label estado = (Label) vista.lookup("#register-status");
-        indicarBase(estado, "A conta e o agregado pessoal serão guardados nesta base.");
+        indicarBase(vista, estado, "A conta e o agregado pessoal serão guardados nesta base.");
         ControlosView.acao(criar, () -> {
             if (!senha.getText().equals(confirmar.getText())) {
                 ControlosView.erro(estado, "As palavras-passe têm de coincidir.");

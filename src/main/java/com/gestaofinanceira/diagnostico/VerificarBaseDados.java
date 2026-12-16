@@ -97,11 +97,7 @@ public final class VerificarBaseDados {
             // Evita imprimir mensagens do driver, que podem incluir dados da configuração local.
             System.err.println("Falha na verificação JDBC (SQLState " + erro.getSQLState()
                     + ", código " + erro.getErrorCode() + ").");
-            if (falhouResolucaoDoEndereco(erro)) {
-                System.err.println("O endereço da base não foi resolvido. Confirma a VPN e o servidor em db.properties ou DB_URL.");
-            } else {
-                System.err.println("Confirma a configuração e a VPN, se aplicável.");
-            }
+            System.err.println(mensagemLigacao(erro));
             System.exit(2);
         } catch (IllegalStateException erro) {
             System.err.println(erro.getMessage());
@@ -109,13 +105,17 @@ public final class VerificarBaseDados {
         }
     }
 
-    private static boolean falhouResolucaoDoEndereco(SQLException erro) {
+    public static String mensagemLigacao(Throwable erro) {
         for (Throwable causa = erro; causa != null; causa = causa.getCause()) {
             if (causa instanceof UnknownHostException) {
-                return true;
+                return "Não foi possível resolver o endereço do MySQL. Confirma a VPN e o servidor em db.properties ou DB_URL.";
+            }
+            if (causa instanceof SQLException sql) {
+                if (sql.getErrorCode() == 1045) return "O MySQL recusou as credenciais. Confirma a configuração local.";
+                if (sql.getErrorCode() == 1049) return "A base de dados configurada não existe no servidor.";
             }
         }
-        return false;
+        return "Não foi possível verificar o MySQL. Confirma o servidor ou a VPN e tenta novamente.";
     }
 
     private static void verificarColuna(Connection ligacao, String tabela, String coluna,
