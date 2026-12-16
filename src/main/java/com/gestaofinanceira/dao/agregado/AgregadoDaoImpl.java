@@ -66,6 +66,20 @@ public class AgregadoDaoImpl implements AgregadoDao {
         }
     }
 
+    /** Identifica um agregado pessoal pela associação explícita da conta. */
+    public boolean isPessoal(Long agregadoId) {
+        String sql = "SELECT 1 FROM utilizador WHERE agregado_pessoal_id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, agregadoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao identificar o agregado pessoal.", e);
+        }
+    }
+
     @Override
     public List<Agregado> listarTodos() {
         return executarLista("SELECT id, nome, data_criacao, ativo FROM agregado ORDER BY nome");

@@ -29,7 +29,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 | Área | Dependência |
 | --- | --- |
 | Recuperação de acesso e conta administrativa | A recuperação mantém o armazenamento em memória por decisão da equipa. A gestão administrativa de contas não foi ligada porque os papéis, bloqueios administrativos e fluxo de autorização continuam pendentes de validação funcional. |
-| Agregado partilhado, membros, convites e divisão | Exigem participantes e papéis associados a identidades persistidas. A coordenação entre gravação e envio de convites continua por decidir. O seletor informa a indisponibilidade do contexto e preserva o regresso a Pessoal. |
+| Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar, sair e remover membros. Falta ligar estas ações aos ecrãs. Convites, encerramento do agregado e divisão requerem integração adicional. A coordenação entre gravação e envio de convites continua por decidir. |
 | Propostas e respostas ao orçamento | Orçamentos pessoais estão persistidos. As propostas partilhadas ainda dependem do fluxo de participação e respostas pendente. No fecho anual, o Service calcula valores do ano seguinte quando aplicável; a View não aplica uma proposta automaticamente. |
 | Administração e edição de rubricas | A escrita no catálogo e a administração de utilizadores requerem uma sessão persistida de Administrador e os respetivos percursos de autorização. A View mantém a leitura do catálogo e não apresenta ações de escrita indisponíveis. |
 | Partilha, recorrências, fornecedor associado, anexo e justificações | A versão funcional trata movimentos simples. Os controlos adicionais dependem da identidade e do contexto persistidos. A equipa ainda precisa de fechar o regime de armazenamento dos PDFs. O leitor de PDFs digitalizados e o transporte do ficheiro entre computadores também continuam pendentes. |
@@ -105,3 +105,12 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 - `ContasMySql` reutiliza a consulta protegida para entrada por e-mail e edição por ID. Uma tentativa incorreta é gravada antes de devolver a mensagem de erro. Ao atingir o limite existente, a sessão termina e a próxima entrada encontra o bloqueio temporário guardado.
 - A suite Maven passou os 122 testes. O percurso JDBC em H2 confirmou a alteração de credenciais, a contagem persistida de tentativas, o fim da sessão e a rejeição de nova entrada durante o bloqueio.
 - A escrita na instância MySQL de testes e os restantes critérios do relatório JDBC continuam por validar.
+
+
+## Gestão de agregados partilhados em JDBC
+
+- `AgregadoService` carrega os catálogos existentes e usa a sessão ativa para identificar a conta. A criação grava agregado e gestor inicial na mesma transação e identifica o agregado pessoal pela chave explícita da conta.
+- A consulta verifica a participação e a existência de um único gestor ativo. As cópias devolvidas omitem a palavra-passe e aplicam as mesmas restrições de acesso aos dados de participação que o fluxo em memória.
+- Saída e remoção bloqueiam o agregado durante a transação e mantêm a participação histórica com o estado e a data de saída. A desativação da conta de criança, quando aplicável à remoção, faz parte da mesma transação.
+- `AgregadoDaoImpl` consulta a associação pessoal com um parâmetro JDBC. O esquema e os ficheiros da View desta etapa continuam como estavam.
+- A suite Maven passou os 122 testes. O percurso JDBC em H2 confirmou criação, leitura, rejeição de consulta sem participação e de remoção sem permissão, saída e remoção com histórico. A ligação dos ecrãs e a verificação de escrita em MySQL ainda estão pendentes.
