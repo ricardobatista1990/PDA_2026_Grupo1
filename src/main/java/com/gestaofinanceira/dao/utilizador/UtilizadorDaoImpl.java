@@ -41,11 +41,14 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
 
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) u.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID da conta criada.");
+                }
+                u.setId(rs.getLong(1));
             }
             return u;
         } catch (SQLException e) {
-            throw new DaoException("Erro ao inserir Utilizador", e);
+            throw erroDeGravacao("Erro ao inserir Utilizador", e);
         }
     }
 
@@ -69,8 +72,16 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
 
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new DaoException("Erro ao atualizar Utilizador", e);
+            throw erroDeGravacao("Erro ao atualizar Utilizador", e);
         }
+    }
+
+    private static RuntimeException erroDeGravacao(String mensagem, SQLException erro) {
+        // Nestas instruções, o e-mail é a única chave única fornecida ou alterada.
+        if (erro.getErrorCode() == 1062 || "23505".equals(erro.getSQLState())) {
+            return new IllegalArgumentException("Já existe uma conta registada com o e-mail indicado.", erro);
+        }
+        return new DaoException(mensagem, erro);
     }
 
     /** Guarda o novo hash e levanta apenas um bloqueio temporário identificado. */

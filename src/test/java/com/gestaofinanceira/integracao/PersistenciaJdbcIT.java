@@ -88,7 +88,9 @@ class PersistenciaJdbcIT {
     void registoAtomicoELoginNoutraInstancia() {
         var primeira = autenticacao();
         var criada = primeira.registarContaPersistida("Conta de teste", EMAIL, SENHA);
-        assertThrows(DaoException.class, () -> primeira.registarContaPersistida("Duplicada", EMAIL, SENHA));
+        var duplicada = assertThrows(IllegalArgumentException.class,
+                () -> autenticacao().registarContaPersistida("Duplicada", "  ADULTO@example.net  ", SENHA));
+        assertEquals("Já existe uma conta registada com o e-mail indicado.", duplicada.getMessage());
         assertEquals(1, new AgregadoDaoImpl().listarTodos().size());
         assertEquals(1, new UtilizadorDaoImpl().listarTodos().size());
         assertEquals(1, new MembroDaoImpl().listarTodos().size());

@@ -242,3 +242,10 @@ mvn -Pjdbc-isolado test
 - `OrcamentoService` bloqueia o agregado antes do orçamento e confirma a participação do Gestor dentro da transação. A criação, a edição de linhas, a confirmação, a eliminação e a geração de propostas seguem a mesma ordem que o fecho anual.
 - O teste de concorrência em H2 confirmou que uma edição aguarda o agregado bloqueado por outra ligação. Após o encerramento do agregado, uma nova tentativa é recusada e os dados ficam como estavam. O teste de fecho anual confirmou a exigência dos doze meses, a releitura da data de fecho e a recusa da reabertura. A proposta calculada continua a ser devolvida para confirmação posterior, conforme o comportamento existente.
 - O percurso JavaFX em JDBC isolado confirmou o cadastro, a autenticação, o orçamento e a releitura após nova entrada. Os três modos de proposta e o rollback das respetivas linhas voltaram a passar no percurso isolado. A validação de gravações num MySQL de testes permanece pendente.
+
+## Registo, diagnóstico e embalagem
+
+- `UtilizadorDaoImpl` distingue e-mail duplicado de falha de ligação ou de gravação. A View existente apresenta o motivo da recusa. O DAO exige a chave gerada pela inserção da conta antes de continuar a transação do registo.
+- O percurso JavaFX em H2 confirmou a mensagem ao repetir um e-mail com maiúsculas e o login com a conta inicial. O teste JDBC confirmou que a tentativa repetida não deixou um agregado nem uma participação extra na base isolada.
+- O Maven exclui `db.properties` da cópia de recursos e do JAR. Num projeto temporário, coloquei um ficheiro de teste com o mesmo nome em `target/classes` e confirmei que ficou fora do JAR.
+- Na verificação mais recente da base configurada, o JDBC devolveu `08S01` porque o endereço não resolveu por DNS. O diagnóstico agora identifica esse caso sem imprimir o endereço nem as credenciais. A leitura tinha sido confirmada anteriormente com a VPN ligada. A disponibilidade da ligação atual e os testes de gravação em MySQL continuam pendentes.
