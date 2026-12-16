@@ -6,6 +6,9 @@ import com.gestaofinanceira.model.integracao.MetodoAutenticacao;
 import com.gestaofinanceira.model.integracao.MetodoEncriptacao;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -46,6 +49,35 @@ public final class IntegracoesConfig {
     public static IntegracoesConfig carregar(Path ficheiro,
                                              Map<String, String> ambiente,
                                              Properties propriedadesSistema) {
+        var leitor = ler(ficheiro, ambiente, propriedadesSistema);
+        return new IntegracoesConfig(criarConfiguracaoApi(leitor), criarConfiguracaoEmail(leitor));
+    }
+
+    /** Apenas o resultado das validações locais, sem credenciais nem chamadas externas. */
+    public record EstadoLocal(boolean nifValido, boolean smtpValido) {}
+
+    public static EstadoLocal verificar() {
+        return verificar(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties());
+    }
+
+    static EstadoLocal verificar(Path ficheiro, Map<String, String> ambiente, Properties sistema) {
+        var leitor = ler(ficheiro, ambiente, sistema);
+        boolean nifValido = true;
+        boolean smtpValido = true;
+        try {
+            criarConfiguracaoApi(leitor);
+        } catch (IllegalArgumentException | IllegalStateException erro) {
+            nifValido = false;
+        }
+        try {
+            validarEnvio(criarConfiguracaoEmail(leitor));
+        } catch (IllegalArgumentException | IllegalStateException erro) {
+            smtpValido = false;
+        }
+        return new EstadoLocal(nifValido, smtpValido);
+    }
+
+    private static LeitorConfiguracao ler(Path ficheiro, Map<String, String> ambiente, Properties propriedadesSistema) {
         Objects.requireNonNull(ficheiro, "Indica o ficheiro de configuração.");
         Objects.requireNonNull(ambiente, "Indica as variáveis de ambiente.");
         Objects.requireNonNull(propriedadesSistema, "Indica as propriedades do sistema.");
@@ -54,15 +86,17 @@ public final class IntegracoesConfig {
         if (Files.exists(ficheiro)) {
             try (Reader reader = Files.newBufferedReader(ficheiro, StandardCharsets.UTF_8)) {
                 locais.load(reader);
-            } catch (IOException erro) {
+            } catch (IOException | IllegalArgumentException erro) {
                 throw new IllegalStateException("Não foi possível ler o ficheiro local de integrações.", erro);
             }
         }
 
-        LeitorConfiguracao leitor = new LeitorConfiguracao(locais, ambiente, propriedadesSistema);
-        ConfiguracaoApi api = criarConfiguracaoApi(leitor);
-        ConfiguracaoServicoEmail email = criarConfiguracaoEmail(leitor);
-        return new IntegracoesConfig(api, email);
+        return new LeitorConfiguracao(locais, ambiente, propriedadesSistema);
+    }
+
+    /** A consulta de empresas é independente das definições de e-mail. */
+    public static ConfiguracaoApi carregarNif() {
+        return criarConfiguracaoApi(ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties()));
     }
 
     private static ConfiguracaoApi criarConfiguracaoApi(LeitorConfiguracao leitor) {
@@ -74,6 +108,44 @@ public final class IntegracoesConfig {
         ConfiguracaoApi api = new ConfiguracaoApi("nif.pt", url, chave, segredo, limite);
         validar(api, "A configuração da API nif.pt é inválida.");
         return api;
+    }
+
+    public static String enderecoSuporte() {
+        var leitor = ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties());
+        String email = leitor.opcional("suporte.email", "SUPORTE_EMAIL");
+        if (email == null) return null;
+        try {
+            var destino = new InternetAddress(email, true);
+            destino.validate();
+            return !destino.isGroup() && email.equals(destino.getAddress()) ? email : null;
+        } catch (AddressException erro) {
+            return null;
+        }
+    }
+
+    public static ConfiguracaoServicoEmail carregarEmail() {
+        var email = criarConfiguracaoEmail(ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties()));
+        validarEnvio(email);
+        return email;
+    }
+
+    /** Requisitos do transporte SMTP da aplicação, sem abrir ligação ao servidor. */
+    private static void validarEnvio(ConfiguracaoServicoEmail email) {
+        if (email.getMetodoEncriptacao() == MetodoEncriptacao.NENHUMA) {
+            throw new IllegalStateException("Configura STARTTLS ou SSL/TLS para enviar e-mail.");
+        }
+        if (email.getMetodoAutenticacao() == MetodoAutenticacao.CRAM_MD5) {
+            throw new IllegalStateException("Configura LOGIN, PLAIN ou XOAUTH2 para enviar e-mail.");
+        }
+        try {
+            var remetente = new InternetAddress(email.getUtilizador(), true);
+            remetente.validate();
+            if (remetente.isGroup() || !email.getUtilizador().equals(remetente.getAddress())) {
+                throw new IllegalArgumentException("Usa o endereço de e-mail do remetente como utilizador SMTP.");
+            }
+        } catch (AddressException erro) {
+            throw new IllegalArgumentException("Indica um endereço de e-mail válido como utilizador SMTP.");
+        }
     }
 
     private static ConfiguracaoServicoEmail criarConfiguracaoEmail(LeitorConfiguracao leitor) {
@@ -144,6 +216,10 @@ public final class IntegracoesConfig {
         private String obter(String chave, String variavelAmbiente) {
             String valor = ambiente.get(variavelAmbiente);
             if (valor != null && !valor.isBlank()) return valor;
+            if ("NIF_API_KEY".equals(variavelAmbiente)) {
+                valor = ambiente.get("NIF_PT_API_KEY");
+                if (valor != null && !valor.isBlank()) return valor;
+            }
             valor = sistema.getProperty(chave);
             if (valor != null && !valor.isBlank()) return valor;
             valor = locais.getProperty(chave);

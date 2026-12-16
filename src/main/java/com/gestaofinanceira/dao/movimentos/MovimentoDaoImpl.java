@@ -23,7 +23,9 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
 import java.sql.*;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public class MovimentoDaoImpl implements MovimentoDao {
@@ -110,7 +112,7 @@ public class MovimentoDaoImpl implements MovimentoDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+                return rs.next() ? Optional.of(mapear(rs, new Referencias())) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Movimento por ID", e);
@@ -120,14 +122,12 @@ public class MovimentoDaoImpl implements MovimentoDao {
     @Override
     public List<Movimento> listarPorAgregado(Long agregadoId) {
         String sql = "SELECT * FROM movimento WHERE agregado_id = ? AND ativo = TRUE ORDER BY data_documento DESC, id DESC";
-        List<Movimento> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, agregadoId);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+                return lerLista(rs);
             }
-            return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar Movimentos por agregado", e);
         }
@@ -136,32 +136,72 @@ public class MovimentoDaoImpl implements MovimentoDao {
     @Override
     public List<Movimento> listarPorAgregadoEPeriodo(Long agregadoId, LocalDate inicio, LocalDate fim) {
         String sql = "SELECT * FROM movimento WHERE agregado_id = ? AND ativo = TRUE AND data_documento BETWEEN ? AND ? ORDER BY data_documento DESC, id DESC";
-        List<Movimento> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, agregadoId);
             ps.setDate(2, Date.valueOf(inicio));
             ps.setDate(3, Date.valueOf(fim));
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+                return lerLista(rs);
             }
-            return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar Movimentos por período", e);
+        }
+    }
+
+    /** Restringe a leitura antes de carregar as entidades de cada movimento. */
+    public List<Movimento> listarParaHistorico(Long agregadoId, LocalDate inicio, LocalDate fim,
+                                               Long rubricaId, Long fornecedorId, Long autorId, Boolean necessario) {
+        String sql = "SELECT * FROM movimento WHERE agregado_id = ? AND ativo = TRUE AND visivel = TRUE";
+        if (inicio != null) sql += " AND data_documento >= ?";
+        if (fim != null) sql += " AND data_documento <= ?";
+        if (rubricaId != null) sql += " AND rubrica_id = ?";
+        if (fornecedorId != null) sql += " AND fornecedor_id = ?";
+        if (autorId != null) sql += " AND utilizador_id = ?";
+        if (necessario != null) sql += " AND necessario = ?";
+        sql += " ORDER BY data_documento DESC, id DESC";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int indice = 1;
+            ps.setLong(indice++, agregadoId);
+            if (inicio != null) ps.setDate(indice++, Date.valueOf(inicio));
+            if (fim != null) ps.setDate(indice++, Date.valueOf(fim));
+            if (rubricaId != null) ps.setLong(indice++, rubricaId);
+            if (fornecedorId != null) ps.setLong(indice++, fornecedorId);
+            if (autorId != null) ps.setLong(indice++, autorId);
+            if (necessario != null) ps.setBoolean(indice, necessario);
+            try (ResultSet rs = ps.executeQuery()) {
+                return lerLista(rs);
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao consultar o histórico de movimentos.", e);
+        }
+    }
+
+    public List<Movimento> listarRecorrentesOcultosAte(Long agregadoId, LocalDate fim) {
+        String sql = "SELECT * FROM movimento WHERE agregado_id = ? AND ativo = TRUE AND visivel = FALSE "
+                + "AND despesa_recorrente_id IS NOT NULL AND data_documento <= ? ORDER BY data_documento, id";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, agregadoId);
+            ps.setDate(2, Date.valueOf(fim));
+            try (ResultSet rs = ps.executeQuery()) {
+                return lerLista(rs);
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao consultar ocorrências recorrentes ocultas.", e);
         }
     }
 
     @Override
     public List<Movimento> listarPorUtilizador(Long utilizadorId) {
         String sql = "SELECT * FROM movimento WHERE utilizador_id = ? AND ativo = TRUE ORDER BY data_documento DESC, id DESC";
-        List<Movimento> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, utilizadorId);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+                return lerLista(rs);
             }
-            return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar Movimentos por utilizador", e);
         }
@@ -170,14 +210,12 @@ public class MovimentoDaoImpl implements MovimentoDao {
     @Override
     public List<Movimento> listarPorRubrica(Long rubricaId) {
         String sql = "SELECT * FROM movimento WHERE rubrica_id = ? AND ativo = TRUE ORDER BY data_documento DESC, id DESC";
-        List<Movimento> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, rubricaId);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+                return lerLista(rs);
             }
-            return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar Movimentos por rubrica", e);
         }
@@ -186,12 +224,10 @@ public class MovimentoDaoImpl implements MovimentoDao {
     @Override
     public List<Movimento> listarTodos() {
         String sql = "SELECT * FROM movimento ORDER BY data_documento DESC, id DESC";
-        List<Movimento> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
-            return lista;
+            return lerLista(rs);
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar todos os Movimentos", e);
         }
@@ -210,22 +246,42 @@ public class MovimentoDaoImpl implements MovimentoDao {
         }
     }
 
-    private Movimento mapear(ResultSet rs) throws SQLException {
-        Utilizador utilizador = utilizadorDao.procurarPorId(rs.getLong("utilizador_id"))
-                .orElseThrow(() -> new DaoException("Utilizador não encontrado"));
-        Agregado agregado = agregadoDao.procurarPorId(rs.getLong("agregado_id"))
-                .orElseThrow(() -> new DaoException("Agregado não encontrado"));
-        Rubrica rubrica = rubricaDao.procurarPorId(rs.getLong("rubrica_id"))
-                .orElseThrow(() -> new DaoException("Rubrica não encontrada"));
+    /** Cada lista tem as suas referências. Não se partilham objetos entre consultas ou sessões. */
+    private static final class Referencias {
+        final Map<Long, Utilizador> utilizadores = new HashMap<>();
+        final Map<Long, Agregado> agregados = new HashMap<>();
+        final Map<Long, Rubrica> rubricas = new HashMap<>();
+        final Map<Long, Fornecedor> fornecedores = new HashMap<>();
+        final Map<Long, DespesaRecorrente> series = new HashMap<>();
+        final Map<Long, FechoMensal> fechos = new HashMap<>();
+    }
+
+    private List<Movimento> lerLista(ResultSet rs) throws SQLException {
+        var referencias = new Referencias();
+        List<Movimento> lista = new ArrayList<>();
+        while (rs.next()) lista.add(mapear(rs, referencias));
+        return lista;
+    }
+
+    private Movimento mapear(ResultSet rs, Referencias refs) throws SQLException {
+        Utilizador utilizador = refs.utilizadores.computeIfAbsent(rs.getLong("utilizador_id"), id ->
+                utilizadorDao.procurarPorId(id).orElseThrow(() -> new DaoException("Utilizador não encontrado")));
+        Agregado agregado = refs.agregados.computeIfAbsent(rs.getLong("agregado_id"), id ->
+                agregadoDao.procurarPorId(id).orElseThrow(() -> new DaoException("Agregado não encontrado")));
+        Rubrica rubrica = refs.rubricas.computeIfAbsent(rs.getLong("rubrica_id"), id ->
+                rubricaDao.procurarPorId(id).orElseThrow(() -> new DaoException("Rubrica não encontrada")));
 
         long fId = rs.getLong("fornecedor_id");
-        Fornecedor fornecedor = rs.wasNull() ? null : fornecedorDao.procurarPorId(fId).orElseThrow(() -> new DaoException("O movimento aponta para um registo de fornecedor inexistente."));
+        Fornecedor fornecedor = rs.wasNull() ? null : refs.fornecedores.computeIfAbsent(fId, id ->
+                fornecedorDao.procurarPorId(id).orElseThrow(() -> new DaoException("Fornecedor inexistente.")));
 
         long drId = rs.getLong("despesa_recorrente_id");
-        DespesaRecorrente recorrente = rs.wasNull() ? null : recorrenteDao.procurarPorId(drId).orElseThrow(() -> new DaoException("O movimento aponta para um registo de série recorrente inexistente."));
+        DespesaRecorrente recorrente = rs.wasNull() ? null : refs.series.computeIfAbsent(drId, id ->
+                recorrenteDao.procurarPorId(id).orElseThrow(() -> new DaoException("Série recorrente inexistente.")));
 
         long fmId = rs.getLong("fecho_mensal_id");
-        FechoMensal fecho = rs.wasNull() ? null : fechoMensalDao.procurarPorId(fmId).orElseThrow(() -> new DaoException("O movimento aponta para um registo de fecho mensal inexistente."));
+        FechoMensal fecho = rs.wasNull() ? null : refs.fechos.computeIfAbsent(fmId, id ->
+                fechoMensalDao.procurarPorId(id).orElseThrow(() -> new DaoException("Fecho mensal inexistente.")));
 
         return new Movimento(
                 rs.getLong("id"),

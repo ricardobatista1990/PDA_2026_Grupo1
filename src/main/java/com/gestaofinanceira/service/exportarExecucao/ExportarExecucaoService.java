@@ -1,5 +1,6 @@
 package com.gestaofinanceira.service.exportarExecucao;
 
+import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.analise.IndicadorRubrica;
 import com.gestaofinanceira.controller.analise.Indicadores;
@@ -89,21 +90,23 @@ public class ExportarExecucaoService {
             throw new SecurityException("É necessária uma conta guardada.");
         }
 
-        OrcamentoAnual orcamento = new OrcamentoAnualDaoImpl()
-                .procurarPorId(Objects.requireNonNull(orcamentoId, "Indica o orçamento."))
-                .orElseThrow(() -> new SecurityException("Orçamento indisponível para exportação."));
-        Long agregadoId = orcamento.getAgregado().getId();
-        Membro membro = new MembroDaoImpl().procurarAtivoPorUtilizadorEAgregado(utilizadorId, agregadoId)
-                .orElseThrow(() -> new SecurityException("Orçamento indisponível para exportação."));
-        if (!membro.getAgregado().isAtivo() || !membro.getUtilizador().podeManterSessao() || !orcamento.isAtivo()) {
-            throw new SecurityException("Orçamento indisponível para exportação.");
-        }
+        return DatabaseConnection.inTransaction(() -> {
+            OrcamentoAnual orcamento = new OrcamentoAnualDaoImpl()
+                    .procurarPorId(Objects.requireNonNull(orcamentoId, "Indica o orçamento."))
+                    .orElseThrow(() -> new SecurityException("Orçamento indisponível para exportação."));
+            Long agregadoId = orcamento.getAgregado().getId();
+            Membro membro = new MembroDaoImpl().procurarAtivoPorUtilizadorEAgregado(utilizadorId, agregadoId)
+                    .orElseThrow(() -> new SecurityException("Orçamento indisponível para exportação."));
+            if (!membro.getAgregado().isAtivo() || !membro.getUtilizador().podeManterSessao() || !orcamento.isAtivo()) {
+                throw new SecurityException("Orçamento indisponível para exportação.");
+            }
 
-        int ano = orcamento.getAno();
-        List<LinhaOrcamento> linhas = new LinhaOrcamentoDaoImpl().listarPorOrcamento(orcamentoId);
-        List<Movimento> movimentos = new MovimentoDaoImpl().listarPorAgregadoEPeriodo(agregadoId,
-                LocalDate.of(ano, 1, 1), LocalDate.of(ano, 12, 31));
-        return montarResultado(orcamento, linhas, movimentos, detalheMensal);
+            int ano = orcamento.getAno();
+            List<LinhaOrcamento> linhas = new LinhaOrcamentoDaoImpl().listarPorOrcamento(orcamentoId);
+            List<Movimento> movimentos = new MovimentoDaoImpl().listarPorAgregadoEPeriodo(agregadoId,
+                    LocalDate.of(ano, 1, 1), LocalDate.of(ano, 12, 31));
+            return montarResultado(orcamento, linhas, movimentos, detalheMensal);
+        });
     }
 
     /**

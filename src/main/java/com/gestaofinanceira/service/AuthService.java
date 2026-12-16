@@ -1,5 +1,11 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.utilizador.UtilizadorDao;
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
@@ -247,6 +253,16 @@ public final class AuthService {
      */
     public ResultadoRegisto registarConta(String nome, String email, String nif,
                                           String palavraPasse, String nomeAgregado) {
+        return registarConta(nome, email, nif, palavraPasse, nomeAgregado, false);
+    }
+
+    /** Cria os três registos numa transação com os catálogos e validações do registo normal. */
+    public ResultadoRegisto registarContaPersistida(String nome, String email, String palavraPasse) {
+        return registarConta(nome, email, null, palavraPasse, null, true);
+    }
+
+    private ResultadoRegisto registarConta(String nome, String email, String nif,
+                                           String palavraPasse, String nomeAgregado, boolean persistir) {
         validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
         validarPalavraPasseTexto(palavraPasse);
 
@@ -284,6 +300,11 @@ public final class AuthService {
                 copiarEstado(estadoAtivo),
                 agora
         );
+
+        if (persistir) {
+            new ContasMySql().guardar(utilizador, agregado, membro);
+            return new ResultadoRegisto(utilizador, agregado, membro);
+        }
 
         // Só guarda em memória e ativa o controlo de unicidade depois de tudo estar válido (registo atómico)
         utilizadores.add(utilizador);
@@ -326,11 +347,8 @@ public final class AuthService {
         }
         limparTentativasFalhadas(registado);
 
-        Utilizador validacao = new Utilizador();
-        validacao.setNome(nome);
-        validacao.setEmail(email);
-        validacao.setNif(nif);
-        String emailNormalizado = normalizarEmail(validacao.getEmail());
+        Utilizador validacao = validarDadosPerfil(nome, email, nif);
+        String emailNormalizado = validacao.getEmail();
         UtilizadorRegistado existente = utilizadoresPorEmail.get(emailNormalizado);
         if (existente != null && existente != registado) {
             throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
@@ -461,6 +479,168 @@ public final class AuthService {
      */
     public List<Membro> listarMembros() {
         return Collections.unmodifiableList(new ArrayList<>(membros));
+    }
+
+    /**
+     * Usa as mesmas regras de autenticação, lendo e gravando as tentativas sob bloqueio da conta.
+     * A sessão só fica disponível depois de concluir a transação.
+     */
+    public Sessao iniciarSessaoPersistida(String email, String palavraPasse) {
+        String endereco = normalizarEmail(email);
+        if (endereco == null || palavraPasse == null || palavraPasse.isBlank()) {
+            throw new IllegalArgumentException("Indica o e-mail e a palavra-passe.");
+        }
+        if (temSessaoAtiva()) {
+            throw new IllegalStateException("Termina a sessão atual antes de iniciar outra.");
+        }
+        var dados = new ContasMySql();
+        try {
+            IllegalStateException recusada = DatabaseConnection.inTransaction(() -> {
+                var conta = dados.procurarParaAutenticar(endereco);
+                if (conta == null) {
+                    return new IllegalStateException(MENSAGEM_CREDENCIAIS_INVALIDAS);
+                }
+                if (contaBloqueadaAdministrativamente(conta)) {
+                    return new IllegalStateException("A conta encontra-se bloqueada.");
+                }
+                var utilizador = carregarContaPersistida(conta);
+
+                utilizadoresPorEmail.put(endereco, utilizador);
+                IllegalStateException falha = null;
+                try {
+                    iniciarSessao(endereco, palavraPasse);
+                } catch (IllegalStateException erro) {
+                    falha = erro;
+                } finally {
+                    utilizadoresPorEmail.remove(endereco, utilizador);
+                }
+                LocalDateTime novoLimite = utilizador.isBloqueioTemporarioPorTentativas()
+                        ? utilizador.getDataBloqueio().plus(duracaoBloqueio) : null;
+                dados.guardarAutenticacao(utilizador, novoLimite);
+                return falha;
+            });
+            if (recusada != null) {
+                throw recusada;
+            }
+            guardarUtilizadorPersistido((UtilizadorRegistado) sessaoAtual.getUtilizador());
+            return sessaoAtual;
+        } catch (RuntimeException erro) {
+            sessaoAtual = null;
+            throw erro;
+        }
+    }
+
+    public Membro consultarParticipacaoPessoalPersistida() {
+        var utilizador = obterSessaoAtiva().orElseThrow().getUtilizador();
+        if (utilizador.getId() == null) {
+            throw new IllegalStateException("A conta não está guardada na base de dados.");
+        }
+        return new ContasMySql().consultarParticipacaoPessoal(utilizador.getId());
+    }
+
+    /** Confirma a palavra-passe e grava o perfil com a conta bloqueada durante a transação. */
+    public Utilizador editarPerfilPersistido(Utilizador utilizador, String palavraPasseAtual,
+                                             String nome, String email, String nif, String novaPalavraPasse) {
+        var sessao = obterSessaoAtiva().orElseThrow(() -> new SecurityException("Inicia sessão para editar o perfil."));
+        if (sessao.getUtilizador() != utilizador || utilizador.getId() == null) {
+            throw new SecurityException("Conta indisponível para edição.");
+        }
+        var dados = new ContasMySql();
+        var atual = (UtilizadorRegistado) sessao.getUtilizador();
+        var agora = LocalDateTime.now(relogio);
+        ResultadoPerfil resultado = DatabaseConnection.inTransaction(() -> {
+            var conta = dados.procurarParaEditar(atual.getId());
+            if (conta == null || contaBloqueadaAdministrativamente(conta)) {
+                return new ResultadoPerfil(null, "Conta indisponível para edição.", true);
+            }
+            var guardado = carregarContaPersistida(conta);
+            if (!guardado.isAtivo() || !guardado.getTipoUtilizador().isAtivo()
+                    || avaliarBloqueio(guardado, agora) != EstadoBloqueio.NAO_BLOQUEADO) {
+                return new ResultadoPerfil(null, "Conta indisponível para edição.", true);
+            }
+            if (!verificarPalavraPasse(palavraPasseAtual, guardado.getPalavraPasse())) {
+                boolean bloqueada = registarTentativaFalhadaEVerificarBloqueio(guardado, agora);
+                dados.guardarAutenticacao(guardado, bloqueada ? agora.plus(duracaoBloqueio) : null);
+                return new ResultadoPerfil(null, "Palavra-passe atual incorreta.", bloqueada);
+            }
+
+            var perfil = validarDadosPerfil(nome, email, nif);
+            var dao = new UtilizadorDaoImpl();
+            if (dao.procurarPorEmail(perfil.getEmail())
+                    .filter(outra -> !outra.getId().equals(guardado.getId())).isPresent()) {
+                throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+            }
+            if (novaPalavraPasse != null) {
+                guardado.definirPalavraPasseInterna(criarHashPalavraPasse(novaPalavraPasse));
+            }
+            guardado.definirNomeInterno(perfil.getNome());
+            guardado.definirEmailInterno(perfil.getEmail());
+            guardado.definirNifInterno(perfil.getNif());
+            limparTentativasFalhadas(guardado);
+            if (!dao.atualizar(guardado)) {
+                throw new IllegalStateException("A conta deixou de existir na base de dados.");
+            }
+            dados.guardarAutenticacao(guardado, null);
+            return new ResultadoPerfil(guardado, null, false);
+        });
+        if (resultado.erro() != null) {
+            if (resultado.terminarSessao()) {
+                terminarSessao();
+            }
+            throw new SecurityException(resultado.erro());
+        }
+        var guardado = resultado.perfil();
+        atual.definirNomeInterno(guardado.getNome());
+        atual.definirEmailInterno(guardado.getEmail());
+        atual.definirNifInterno(guardado.getNif());
+        atual.definirPalavraPasseInterna(guardado.getPalavraPasse());
+        limparTentativasFalhadas(atual);
+        guardarUtilizadorPersistido(atual);
+        return atual;
+    }
+
+    private record ResultadoPerfil(UtilizadorRegistado perfil, String erro, boolean terminarSessao) {
+    }
+
+    static Utilizador validarDadosPerfil(String nome, String email, String nif) {
+        var perfil = new Utilizador();
+        perfil.setNome(nome);
+        perfil.setEmail(normalizarEmail(email));
+        perfil.setNif(nif);
+        return perfil;
+    }
+
+    private boolean contaBloqueadaAdministrativamente(UtilizadorDao.Conta conta) {
+        return conta.bloqueioAdministrativo()
+                || (conta.utilizador().isBloqueado() && conta.bloqueioTemporarioAte() == null);
+    }
+
+    private UtilizadorRegistado carregarContaPersistida(UtilizadorDao.Conta conta) {
+        var origem = conta.utilizador();
+        var utilizador = new UtilizadorRegistado();
+        utilizador.setId(origem.getId());
+        utilizador.setNome(origem.getNome());
+        utilizador.setEmail(origem.getEmail());
+        utilizador.setNif(origem.getNif());
+        utilizador.setTipoUtilizador(origem.getTipoUtilizador());
+        utilizador.setPalavraPasse(origem.getPalavraPasse());
+        utilizador.setDataRegisto(origem.getDataRegisto());
+        utilizador.setUltimoLogin(origem.getUltimoLogin());
+        utilizador.setTentativasFalhadas(origem.getTentativasFalhadas());
+        LocalDateTime ate = conta.bloqueioTemporarioAte();
+        if (ate != null) {
+            utilizador.bloquearPorTentativas(ate.minus(duracaoBloqueio));
+        }
+        utilizador.setAtivo(origem.isAtivo());
+        utilizador.marcarComoRegistado();
+        return utilizador;
+    }
+
+    private void guardarUtilizadorPersistido(UtilizadorRegistado utilizador) {
+        utilizadores.removeIf(existente -> utilizador.getId().equals(existente.getId()));
+        utilizadoresPorEmail.entrySet().removeIf(entrada -> utilizador.getId().equals(entrada.getValue().getId()));
+        utilizadores.add(utilizador);
+        utilizadoresPorEmail.put(normalizarEmail(utilizador.getEmail()), utilizador);
     }
 
     /**
@@ -597,6 +777,52 @@ public final class AuthService {
         sessaoEncerrada.terminar(agora);
         sessaoAtual = null;
         return utilizador;
+    }
+
+    /** Desativa a conta e encerra as suas participações numa única transação JDBC. */
+    public Utilizador eliminarContaPersistida(boolean confirmada) {
+        if (!confirmada) {
+            throw new IllegalStateException("A eliminação da conta tem de ser confirmada.");
+        }
+        Sessao sessao = obterSessaoAtiva().orElseThrow(
+                () -> new SecurityException("É necessário ter uma sessão ativa para eliminar a própria conta."));
+        var atual = (UtilizadorRegistado) sessao.getUtilizador();
+        Long id = atual.getId();
+        if (id == null) {
+            throw new SecurityException("É necessária uma conta guardada.");
+        }
+        var agora = LocalDateTime.now(relogio);
+        if (agora.isBefore(sessao.getDataHoraInicio())) {
+            throw new IllegalStateException("A hora atual não pode ser anterior ao início da sessão.");
+        }
+        var agregados = AgregadoService.paraMySql(this);
+        var agregadosDao = new AgregadoDaoImpl();
+        var ids = new MembroDaoImpl().listarPorUtilizador(id).stream()
+                .map(m -> m.getAgregado().getId()).distinct().sorted().toList();
+        DatabaseConnection.inTransaction(() -> {
+            for (Long agregadoId : ids) {
+                agregadosDao.procurarParaAlterar(agregadoId)
+                        .orElseThrow(() -> new DaoException("Um agregado da conta deixou de existir."));
+            }
+            var conta = new ContasMySql().procurarParaEditar(id);
+            if (conta == null || contaBloqueadaAdministrativamente(conta) || !conta.utilizador().podeManterSessao()) {
+                throw new SecurityException("A conta está indisponível.");
+            }
+            // O papel pode ter mudado desde o login. Aplica a restrição também à conta relida.
+            if (TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(
+                    conta.utilizador().getTipoUtilizador().getDesignacao())) {
+                throw new IllegalStateException("O administrador não pode desativar a própria conta.");
+            }
+            agregados.encerrarParticipacoesPersistidas(id, agora, ids);
+            if (!new UtilizadorDaoImpl().eliminar(id)) {
+                throw new DaoException("Não foi possível desativar a conta.");
+            }
+            return null;
+        });
+        atual.desativarInterno();
+        sessao.terminar(agora);
+        sessaoAtual = null;
+        return atual;
     }
 
     /**
@@ -742,6 +968,50 @@ public final class AuthService {
         }
 
         return utilizador;
+    }
+
+    Utilizador registarContaAdministrativaPersistida(TipoUtilizador tipo, String nome, String email,
+                                                     String nif, String palavraPasse) {
+        if (TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao())) {
+            return registarConta(nome, email, nif, palavraPasse, null, true).getUtilizador();
+        }
+        if (!tipo.isAtivo() || !TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao())) {
+            throw new IllegalArgumentException("Indica um tipo de conta ativo: Adulto ou Administrador.");
+        }
+        var conta = validarDadosPerfil(nome, email, nif);
+        conta.setTipoUtilizador(tipo);
+        conta.setPalavraPasse(criarHashPalavraPasse(palavraPasse));
+        conta.setDataRegisto(LocalDateTime.now(relogio));
+        new UtilizadorDaoImpl().inserir(conta);
+        if (conta.getId() == null) {
+            throw new DaoException("O MySQL não devolveu o ID da conta.");
+        }
+        return conta;
+    }
+
+    /** Garante a associação pessoal de uma conta que passa a Adulto, dentro da transação do chamador. */
+    void garantirAgregadoPessoalPersistido(Utilizador adulto) {
+        var dados = new ContasMySql();
+        if (dados.procurarIdAgregadoPessoal(adulto.getId()) != null) {
+            var membro = dados.consultarParticipacaoPessoal(adulto.getId());
+            if (!membro.getAgregado().isAtivo() || !PapelAgregado.GESTOR.equalsIgnoreCase(
+                    membro.getPapelAgregado().getDesignacao())) {
+                throw new IllegalStateException("O agregado pessoal da conta não está disponível para a transição.");
+            }
+            return;
+        }
+        validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
+        var agora = LocalDateTime.now(relogio);
+        var agregado = new AgregadoDaoImpl().inserir(new Agregado(null, gerarNomeAgregadoPadrao(adulto.getNome()), agora, true));
+        if (agregado.getId() == null) {
+            throw new DaoException("O MySQL não devolveu o ID do agregado pessoal.");
+        }
+        var membro = new MembroDaoImpl().inserir(new Membro(null, adulto, agregado, papelGestor,
+                estadoAtivo, null, null, null, agora, null));
+        if (membro.getId() == null) {
+            throw new DaoException("O MySQL não devolveu o ID da participação pessoal.");
+        }
+        dados.associarAgregadoPessoal(adulto, agregado);
     }
 
     /**

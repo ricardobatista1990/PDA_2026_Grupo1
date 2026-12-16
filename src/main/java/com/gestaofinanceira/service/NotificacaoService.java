@@ -1,5 +1,6 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.config.IntegracoesConfig;
 import com.gestaofinanceira.model.integracao.ConfiguracaoServicoEmail;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
 
@@ -10,17 +11,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Serviço de notificações por e-mail (Serviço de e-mail, ator secundário).
- * <p>
- * Nesta fase não há envio real (sem SMTP, sem JDBC/MySQL): o serviço monta o e-mail
- * a partir de um {@link TemplateNotificacao}, troca os marcadores (ex.: {@code {codigo}})
- * pelos valores e guarda-o numa "caixa de saída" em memória, que os testes podem consultar.
- * Quando houver envio real, só muda o método {@link #enviarEmail}.
- */
+/** Usa SMTP na aplicação e uma caixa em memória nos testes isolados. */
 public class NotificacaoService {
 
     private final ConfiguracaoServicoEmail configuracao;
+    private final boolean smtp;
     private final Clock relogio;
     private final List<EmailEnviado> enviados;
 
@@ -36,6 +31,15 @@ public class NotificacaoService {
      * @param relogio      relógio usado na data de envio (útil para testes)
      */
     public NotificacaoService(ConfiguracaoServicoEmail configuracao, Clock relogio) {
+        this(configuracao, relogio, false);
+    }
+
+    public static NotificacaoService paraSmtp() {
+        return new NotificacaoService(IntegracoesConfig.carregarEmail(), Clock.systemDefaultZone(), true);
+    }
+
+    private NotificacaoService(ConfiguracaoServicoEmail configuracao, Clock relogio, boolean smtp) {
+        this.smtp = smtp;
         if (configuracao == null) {
             throw new IllegalArgumentException("A configuração do serviço de e-mail é obrigatória.");
         }
@@ -73,8 +77,20 @@ public class NotificacaoService {
 
         String assunto = preencher(template.getAssunto(), valores);
         String conteudo = preencher(template.getConteudo(), valores);
+        return entregar(destinatario, assunto, conteudo);
+    }
+
+    public void enviarSuporte(String destino, String contacto, String mensagem) {
+        entregar(destino, "Pedido de suporte PDA", "Contacto para resposta: " + contacto + "\n\n" + mensagem);
+    }
+
+    private EmailEnviado entregar(String destinatario, String assunto, String conteudo) {
         EmailEnviado email = new EmailEnviado(destinatario.trim(), assunto, conteudo, LocalDateTime.now(relogio));
-        enviados.add(email);
+        if (smtp) {
+            EnvioSmtp.enviar(configuracao, email);
+        } else {
+            enviados.add(email);
+        }
         return email;
     }
 

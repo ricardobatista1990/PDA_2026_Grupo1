@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center><VBox spacing="20" styleClass="content">
+        <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+        <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
+            <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-propostas" text="Voltar às propostas" styleClass="outline-button"/><Button id="go-orcamento-detalhe" text="Ver orçamento atual" styleClass="outline-button"/></FlowPane>
+            <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
+                <VBox spacing="10" styleClass="card">
+                    <Label text="Proposta equilibrada" styleClass="section-title"/>
+                    <Label text="Criada por Sebastian · 18 de novembro de 2026" styleClass="caption, muted"/>
+                    <HBox styleClass="data-row"><Label text="Rendimento anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Despesa anual prevista"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Saldo anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 €" styleClass="positive"/></HBox>
+                    <Label text="Valores da proposta de demonstração. As previsões mensais são calculadas a partir dos valores anuais." wrapText="true" styleClass="caption, muted"/>
+                </VBox>
+                <VBox spacing="10" styleClass="card" GridPane.columnIndex="1">
+                    <Label text="Alterações por rubrica" styleClass="section-title"/>
+                    <HBox styleClass="data-row"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="10.800 € / ano"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Alimentação"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 € / ano"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Transportes"/><Region HBox.hgrow="ALWAYS"/><Label text="2.400 € / ano"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Lazer e outros"/><Region HBox.hgrow="ALWAYS"/><Label text="0 € / ano"/></HBox>
+                    <Button id="go-orcamento-detalhe" text="Ver projeção mensal calculada" styleClass="outline-button"/>
+                </VBox>
+            </GridPane>
+            <VBox spacing="10" styleClass="card">
+                <Label text="Responder à proposta" styleClass="section-title"/>
+                <Label text="Revê os valores com o agregado antes de decidir." wrapText="true" styleClass="small, muted"/>
+                <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-proposta-criar" text="Sugerir alterações" styleClass="outline-button"/><Button text="Aceitar proposta" styleClass="action-button"/></FlowPane>
+                <VBox spacing="6" styleClass="danger-area"><Label text="Zona de atenção" styleClass="danger-title"/><Label text="Eliminar a proposta é uma ação irreversível nesta demonstração." wrapText="true" styleClass="caption, muted"/><Button text="Eliminar proposta" styleClass="danger-button"/></VBox>
+                <Label text="Estas ações são apenas visuais nesta versão; nenhuma proposta é alterada ou eliminada." wrapText="true" styleClass="caption, muted"/>
+            </VBox>
+        </VBox>
+    </VBox></center>
+</BorderPane>

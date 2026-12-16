@@ -1,6 +1,7 @@
 package com.gestaofinanceira.dao.rubrica;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
@@ -29,9 +30,7 @@ public class RubricaDaoImpl implements RubricaDao {
             ps.setString(3, r.getCategoria());
             ps.setBoolean(4, r.isAtivo());
             ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) r.setId(rs.getLong(1));
-            }
+            r.setId(JdbcHelper.extrairIdGerado(ps));
             return r;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir Rubrica", e);
@@ -54,10 +53,33 @@ public class RubricaDaoImpl implements RubricaDao {
         }
     }
 
+    /** Preserva a categoria original da BD quando o tipo não muda. */
+    public boolean atualizarNomeEEstado(Rubrica rubrica) {
+        String sql = "UPDATE rubrica SET nome = ?, ativo = ? WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, rubrica.getNome());
+            ps.setBoolean(2, rubrica.isAtivo());
+            ps.setLong(3, rubrica.getId());
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao guardar o nome e o estado da rubrica.", e);
+        }
+    }
+
     @Override
     public Optional<Rubrica> procurarPorId(Long id) {
+        return procurarPorId(id, BASE_SELECT + "WHERE r.id = ?");
+    }
+
+    /** Lê e bloqueia a rubrica na transação do serviço. */
+    public Optional<Rubrica> procurarPorIdParaAlterar(Long id) {
+        return procurarPorId(id, BASE_SELECT + "WHERE r.id = ? FOR UPDATE");
+    }
+
+    private Optional<Rubrica> procurarPorId(Long id, String sql) {
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE r.id = ?")) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();

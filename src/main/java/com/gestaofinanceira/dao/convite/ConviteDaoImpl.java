@@ -1,6 +1,7 @@
 package com.gestaofinanceira.dao.convite;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.convite.EstadoConvite;
@@ -36,9 +37,7 @@ public class ConviteDaoImpl implements ConviteDao {
             else ps.setTimestamp(6, Timestamp.valueOf(c.getDataResposta()));
 
             ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) c.setId(rs.getLong(1));
-            }
+            c.setId(JdbcHelper.extrairIdGerado(ps));
             return c;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir Convite", e);
@@ -47,13 +46,28 @@ public class ConviteDaoImpl implements ConviteDao {
 
     @Override
     public boolean atualizar(Convite c) {
+        return atualizarEstado(c, false);
+    }
+
+    /** Só aplica a transição se outro processo ainda não tiver encerrado o convite. */
+    public boolean atualizarPendente(Convite c) {
+        return atualizarEstado(c, true);
+    }
+
+    private boolean atualizarEstado(Convite c, boolean apenasPendente) {
         String sql = "UPDATE convite SET estado_convite_id = ?, data_resposta = ? WHERE id = ?";
+        if (apenasPendente) {
+            sql += " AND estado_convite_id = (SELECT id FROM estado_convite WHERE designacao = ?)";
+        }
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, c.getEstado().getId());
             if (c.getDataResposta() == null) ps.setNull(2, Types.TIMESTAMP);
             else ps.setTimestamp(2, Timestamp.valueOf(c.getDataResposta()));
             ps.setLong(3, c.getId());
+            if (apenasPendente) {
+                ps.setString(4, EstadoConvite.PENDENTE);
+            }
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar Convite", e);

@@ -16,9 +16,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDao;
 import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl;
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDao;
 import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.ajudaesuporte.PerguntaFrequente;
@@ -320,7 +320,7 @@ public class AjudaESuporteService {
     private final Supplier<Optional<Sessao>> sessaoAtiva;
     private final CanalEntregaSuporte canalEntregaSuporte;
     private final CategoriaAjudaDao categoriaDao;
-    private final PerguntaFrequenteDao perguntaDao;
+    private final PerguntaFrequenteDaoImpl perguntaDao;
     private final UtilizadorDaoImpl utilizadorDao = new UtilizadorDaoImpl();
     private final Map<Long, CategoriaAjuda> categorias = new LinkedHashMap<>();
     private final Map<Long, FaqRegistro> faqs = new LinkedHashMap<>();
@@ -330,7 +330,21 @@ public class AjudaESuporteService {
 
     /** Usa as categorias e perguntas da base de dados. O visitante continua sem precisar de sessão. */
     public AjudaESuporteService(AuthService autenticacao, CanalEntregaSuporte canalEntregaSuporte) {
-        this.sessaoAtiva = Objects.requireNonNull(autenticacao, "Indica a autenticação.")::obterSessaoAtiva;
+        this(Objects.requireNonNull(autenticacao, "Indica a autenticação.")::obterSessaoAtiva,
+                canalEntregaSuporte);
+    }
+
+    /** Consulta pública de FAQs, com as mesmas regras de visibilidade da consulta autenticada. */
+    public static AjudaESuporteService consultaPublica() {
+        return consultaPublica(null);
+    }
+
+    public static AjudaESuporteService consultaPublica(CanalEntregaSuporte canal) {
+        return new AjudaESuporteService(Optional::empty, canal);
+    }
+
+    private AjudaESuporteService(Supplier<Optional<Sessao>> sessaoAtiva, CanalEntregaSuporte canalEntregaSuporte) {
+        this.sessaoAtiva = sessaoAtiva;
         this.canalEntregaSuporte = canalEntregaSuporte;
         this.categoriaDao = new CategoriaAjudaDaoImpl();
         this.perguntaDao = new PerguntaFrequenteDaoImpl();
@@ -409,6 +423,10 @@ public class AjudaESuporteService {
             exigirAdministrador(sessao, "consultar categorias inativas");
         }
         atualizarCategoriasGuardadas();
+        return categoriasVisiveis(incluirInativas);
+    }
+
+    private List<CategoriaAjuda> categoriasVisiveis(boolean incluirInativas) {
         List<CategoriaAjuda> resultado = new ArrayList<>();
         for (CategoriaAjuda c : categorias.values()) {
             if (incluirInativas || isCategoriaAtiva(c.id())) {
@@ -443,11 +461,18 @@ public class AjudaESuporteService {
             String termoPesquisa,
             boolean incluirInativas
     ) {
+        return consultarAjuda(sessao, categoriaId, termoPesquisa, incluirInativas).perguntas();
+    }
+
+    public record ConsultaAjuda(List<CategoriaAjuda> categorias, List<FaqItem> perguntas) {}
+
+    /** A pesquisa e o seletor usam as categorias ativas da mesma leitura. */
+    public synchronized ConsultaAjuda consultarAjuda(Sessao sessao, Long categoriaId,
+                                                     String termoPesquisa, boolean incluirInativas) {
         if (incluirInativas) {
             exigirAdministrador(sessao, "consultar perguntas frequentes inativas");
         }
         String termo = termoPesquisa != null ? normalizarTexto(termoPesquisa) : "";
-        atualizarCategoriasGuardadas();
         List<FaqItem> resultado = new ArrayList<>();
         for (FaqRegistro faq : listarRegistos()) {
             if (!incluirInativas && (!faq.isAtivo() || !isCategoriaAtiva(faq.getCategoriaAjudaId()))) {
@@ -461,11 +486,14 @@ public class AjudaESuporteService {
             }
             resultado.add(paraFaqItem(faq));
         }
-        return List.copyOf(resultado);
+        return new ConsultaAjuda(categoriasVisiveis(false), List.copyOf(resultado));
     }
 
     public synchronized FaqItem criarFaq(Sessao sessao, Long categoriaId, String pergunta, String resposta) {
-        exigirAdministrador(sessao, "criar perguntas frequentes");
+        return guardarFaq(sessao, "criar perguntas frequentes", () -> criarFaqInterno(categoriaId, pergunta, resposta));
+    }
+
+    private FaqItem criarFaqInterno(Long categoriaId, String pergunta, String resposta) {
         atualizarCategoriasGuardadas();
         CategoriaAjuda cat = exigirCategoriaValida(categoriaId);
         if (perguntaDao != null) {
@@ -484,8 +512,7 @@ public class AjudaESuporteService {
             String pergunta,
             String resposta
     ) {
-        exigirAdministrador(sessao, "editar perguntas frequentes");
-        editarFaqInterno(faq != null ? faq.getId() : null, categoriaId, pergunta, resposta);
+        editarFaq(sessao, faq != null ? faq.getId() : null, categoriaId, pergunta, resposta);
     }
 
     public synchronized FaqItem editarFaq(
@@ -495,18 +522,16 @@ public class AjudaESuporteService {
             String pergunta,
             String resposta
     ) {
-        exigirAdministrador(sessao, "editar perguntas frequentes");
-        return editarFaqInterno(faqId, categoriaId, pergunta, resposta);
+        return guardarFaq(sessao, "editar perguntas frequentes",
+                () -> editarFaqInterno(faqId, categoriaId, pergunta, resposta));
     }
 
     public synchronized void alternarAtivoFaq(Sessao sessao, FaqItem faq) {
-        exigirAdministrador(sessao, "alterar o estado de perguntas frequentes");
-        alternarAtivoInterno(faq != null ? faq.getId() : null);
+        alternarAtivoFaq(sessao, faq != null ? faq.getId() : null);
     }
 
     public synchronized FaqItem alternarAtivoFaq(Sessao sessao, Long faqId) {
-        exigirAdministrador(sessao, "alterar o estado de perguntas frequentes");
-        return alternarAtivoInterno(faqId);
+        return guardarFaq(sessao, "alterar o estado de perguntas frequentes", () -> alternarAtivoInterno(faqId));
     }
 
     /**
@@ -515,11 +540,10 @@ public class AjudaESuporteService {
      */
     public synchronized String responderChatbot(String mensagemUtilizador) {
         if (mensagemUtilizador == null || mensagemUtilizador.isBlank()) {
-            return "Escreve uma duvida ou palavra-chave para eu procurar nas perguntas frequentes.";
+            return "Escreve uma dúvida ou palavra-chave para eu procurar nas perguntas frequentes.";
         }
         String[] palavras = normalizarTexto(mensagemUtilizador).split("[^\\p{L}\\p{N}]+");
 
-        atualizarCategoriasGuardadas();
         FaqRegistro melhorFaq = null;
         int melhorPontuacao = 0;
         for (FaqRegistro faq : listarRegistos()) {
@@ -539,8 +563,7 @@ public class AjudaESuporteService {
                     + "P: " + item.getPergunta() + "\n"
                     + "R: " + item.getResposta();
         }
-        return "Nao encontrei uma resposta direta nas FAQs para '" + mensagemUtilizador.trim()
-                + "'. Podes tentar outras palavras ou usar o formulario de Contacto de Suporte.";
+        return "Não encontrei uma resposta nas perguntas frequentes. Tenta outras palavras-chave.";
     }
 
     /**
@@ -620,6 +643,13 @@ public class AjudaESuporteService {
 
     /** Exige sessão válida de Administrador, com o estado atual da conta no registo. */
     private void exigirAdministrador(Sessao sessao, String acao) {
+        exigirAdministradorNaSessao(sessao, acao);
+        if (!podeAdministrarNaBase(sessao)) {
+            throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
+        }
+    }
+
+    private void exigirAdministradorNaSessao(Sessao sessao, String acao) {
         ContaDaSessao conta = exigirSessaoValida(sessao, acao);
         if (!conta.ativa()) {
             throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
@@ -627,7 +657,7 @@ public class AjudaESuporteService {
         if (conta.bloqueada()) {
             throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
         }
-        if (!conta.administrador() || !podeAdministrarNaBase(sessao)) {
+        if (!conta.administrador()) {
             throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
         }
     }
@@ -659,13 +689,33 @@ public class AjudaESuporteService {
 
     // ------------------------------------------------------------------ internos
 
+    private FaqItem guardarFaq(Sessao sessao, String acao, Supplier<FaqItem> gravar) {
+        exigirAdministradorNaSessao(sessao, acao);
+        if (perguntaDao == null) {
+            return gravar.get();
+        }
+        return DatabaseConnection.inTransaction(() -> {
+            Long id = sessao.getUtilizador().getId();
+            if (id == null || !utilizadorDao.bloquearParaAlterar(id)) {
+                throw new SecurityException("A conta guardada não permite " + acao + ".");
+            }
+            exigirAdministrador(sessao, acao);
+            return gravar.get();
+        });
+    }
+
+    private FaqRegistro procurarFaqParaAlterar(Long faqId) {
+        var registo = perguntaDao == null ? procurarRegistroPorId(faqId)
+                : perguntaDao.procurarParaAlterar(faqId).map(this::paraRegisto);
+        return registo.orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
+    }
+
     private FaqItem editarFaqInterno(Long faqId, Long categoriaId, String pergunta, String resposta) {
         if (faqId == null) {
             throw new IllegalArgumentException("Seleciona uma pergunta na tabela para editar.");
         }
         atualizarCategoriasGuardadas();
-        FaqRegistro registro = procurarRegistroPorId(faqId)
-                .orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
+        FaqRegistro registro = procurarFaqParaAlterar(faqId);
         registro.editar(exigirCategoriaValida(categoriaId), pergunta, resposta);
         guardarRegisto(registro);
         return paraFaqItem(registro);
@@ -676,8 +726,7 @@ public class AjudaESuporteService {
             throw new IllegalArgumentException("Seleciona uma pergunta na tabela.");
         }
         atualizarCategoriasGuardadas();
-        FaqRegistro registro = procurarRegistroPorId(faqId)
-                .orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
+        FaqRegistro registro = procurarFaqParaAlterar(faqId);
         registro.alternarAtivo();
         guardarRegisto(registro);
         return paraFaqItem(registro);
@@ -697,21 +746,23 @@ public class AjudaESuporteService {
         if (perguntaDao == null) {
             return new ArrayList<>(faqs.values());
         }
-        List<FaqRegistro> registos = new ArrayList<>();
-        for (PerguntaFrequente pergunta : perguntaDao.listarTodos()) {
-            registos.add(paraRegisto(pergunta));
-        }
-        return registos;
+        return DatabaseConnection.inTransaction(() -> {
+            var guardadas = atualizarCategoriasGuardadas();
+            List<FaqRegistro> registos = new ArrayList<>();
+            for (PerguntaFrequente pergunta : perguntaDao.listarComCategorias(guardadas)) {
+                registos.add(paraRegisto(pergunta));
+            }
+            return registos;
+        });
     }
 
-    private void atualizarCategoriasGuardadas() {
-        if (categoriaDao != null) {
-            List<CategoriaAjuda> guardadas = new ArrayList<>();
-            for (com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda categoria : categoriaDao.listarTodos()) {
-                guardadas.add(paraCategoria(categoria));
-            }
-            validarECarregarCategorias(guardadas);
-        }
+    private List<com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda> atualizarCategoriasGuardadas() {
+        if (categoriaDao == null) return List.of();
+        var guardadas = categoriaDao.listarTodos();
+        List<CategoriaAjuda> opcoes = new ArrayList<>();
+        for (var categoria : guardadas) opcoes.add(paraCategoria(categoria));
+        validarECarregarCategorias(opcoes);
+        return guardadas;
     }
 
     private static CategoriaAjuda paraCategoria(com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda categoria) {

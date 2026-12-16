@@ -1,6 +1,7 @@
 package com.gestaofinanceira.dao.integracao;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.integracao.ConfiguracaoServicoEmail;
 import com.gestaofinanceira.model.integracao.MetodoAutenticacao;
@@ -27,9 +28,7 @@ public class ConfiguracaoServicoEmailDaoImpl implements ConfiguracaoServicoEmail
             ps.setString(6, c.getPalavraPasse());
             ps.setBoolean(7, c.isAtivo());
             ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) c.setId(rs.getLong(1));
-            }
+            c.setId(JdbcHelper.extrairIdGerado(ps));
             return c;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir ConfiguracaoServicoEmail", e);

@@ -1,7 +1,14 @@
 package com.gestaofinanceira.service.recuperarPassword;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.CatalogoNotificacoes;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
@@ -39,7 +46,7 @@ import java.util.Map;
  * ({@link #redefinirPeloGestor}).
  * <p>
  * Os códigos são guardados através de um {@link ArmazenamentoCodigos} (contrato explícito).
- * Sem JDBC/MySQL nesta fase: usa-se {@link ArmazenamentoCodigosEmMemoria}.
+ * Os percursos JDBC usam o DAO da aplicação, com o mesmo gerador e verificador HMAC.
  */
 public class RecuperacaoPasswordService {
 
@@ -100,17 +107,17 @@ public class RecuperacaoPasswordService {
                                       TemplateNotificacao templateRecuperacao,
                                       ArmazenamentoCodigos armazenamento,
                                       int validadeMinutos, Clock relogio, String segredoHmac) {
+        this(notificacaoService, templateRecuperacao, armazenamento, validadeMinutos, relogio, segredoHmac, false);
+    }
+
+    private RecuperacaoPasswordService(NotificacaoService notificacaoService, TemplateNotificacao templateRecuperacao,
+                                       ArmazenamentoCodigos armazenamento, int validadeMinutos, Clock relogio,
+                                       String segredoHmac, boolean persistente) {
         if (notificacaoService == null) {
             throw new IllegalArgumentException("O serviço de notificações é obrigatório.");
         }
-        if (templateRecuperacao == null) {
-            throw new IllegalArgumentException("O template do e-mail de recuperação é obrigatório.");
-        }
-        if (templateRecuperacao.getConteudo() == null
-                || !templateRecuperacao.getConteudo().contains("{" + MARCADOR_CODIGO + "}")) {
-            throw new IllegalArgumentException("O template de recuperação tem de conter o marcador {codigo}.");
-        }
-        if (armazenamento == null) {
+        validarTemplateRecuperacao(templateRecuperacao);
+        if (!persistente && armazenamento == null) {
             throw new IllegalArgumentException("O armazenamento dos códigos é obrigatório.");
         }
         if (validadeMinutos <= 0) {
@@ -125,6 +132,133 @@ public class RecuperacaoPasswordService {
         this.armazenamento = armazenamento;
         this.validadeMinutos = validadeMinutos;
         this.relogio = relogio;
+    }
+
+    public static RecuperacaoPasswordService paraMySql() {
+        var template = DatabaseConnection.inTransaction(RecuperacaoPasswordService::carregarTemplateGuardado);
+        return new RecuperacaoPasswordService(NotificacaoService.paraSmtp(), template,
+                null, VALIDADE_MINUTOS_PADRAO, Clock.systemDefaultZone(), obterSegredoHmacConfigurado(), true);
+    }
+
+    /** Resolve o template ativo de recuperação e confirma que ele inclui o código. */
+    public static TemplateNotificacao carregarTemplateGuardado() {
+        var template = new CatalogoNotificacoes().exigirTemplateUnico(CatalogoNotificacoes.TIPO_RECUPERACAO);
+        validarTemplateRecuperacao(template);
+        return template;
+    }
+
+    private static void validarTemplateRecuperacao(TemplateNotificacao template) {
+        if (template == null || !template.isAtivo() || template.getConteudo() == null
+                || !template.getConteudo().contains("{" + MARCADOR_CODIGO + "}")) {
+            throw new IllegalArgumentException("O template de recuperação tem de estar ativo e conter o marcador {codigo}.");
+        }
+    }
+
+    /** Guarda o pedido e confirma-o depois de o serviço de notificações aceitar o envio. */
+    public CodigoRecuperacao pedirRecuperacaoPersistida(String email) {
+        return DatabaseConnection.inTransaction(() -> {
+            Utilizador conta = bloquearContaParaRecuperacao(email);
+            if (conta == null) {
+                return null;
+            }
+            var pedido = prepararPedido(conta);
+            var dao = new CodigoRecuperacaoDaoImpl();
+            var codigo = dao.inserir(pedido.codigo());
+            if (codigo.getId() == null) {
+                throw new DaoException("Não foi possível guardar o pedido de recuperação.");
+            }
+            notificacaoService.enviarEmail(conta.getEmail(), templateRecuperacao, pedido.marcadores());
+            dao.desativarOutrosPedidos(conta.getId(), codigo.getId());
+            return codigo;
+        });
+    }
+
+    public CodigoRecuperacao validarCodigoPersistido(String email, String codigoTexto) {
+        return DatabaseConnection.inTransaction(() ->
+                validarCodigoGuardado(bloquearContaParaRecuperacao(email), codigoTexto, new CodigoRecuperacaoDaoImpl()));
+    }
+
+    /** Consome o código e grava o novo hash juntos. Uma tentativa incorreta é confirmada antes do erro. */
+    public Utilizador redefinirPalavraPassePersistida(String email, String codigoTexto, String novaPalavraPasse,
+                                                     String confirmacao) {
+        Utilizador atualizado = DatabaseConnection.inTransaction(() -> {
+            var conta = bloquearContaParaRecuperacao(email);
+            var codigos = new CodigoRecuperacaoDaoImpl();
+            var codigo = validarCodigoGuardado(conta, codigoTexto, codigos);
+            if (codigo == null) {
+                return null;
+            }
+            String hash = validarNovaPalavraPasse(novaPalavraPasse, confirmacao);
+            codigo.marcarComoUsado(LocalDateTime.now(relogio));
+            if (!codigos.atualizar(codigo)) {
+                throw new DaoException("Não foi possível consumir o código de recuperação.");
+            }
+            codigos.desativarOutrosPedidos(conta.getId(), codigo.getId());
+
+            var utilizadores = new UtilizadorDaoImpl();
+            if (!utilizadores.redefinirPalavraPasse(conta.getId(), hash)) {
+                throw new DaoException("Não foi possível gravar a nova palavra-passe.");
+            }
+            return utilizadores.procurarPorId(conta.getId()).orElseThrow();
+        });
+        if (atualizado == null) {
+            throw new IllegalArgumentException("O código é inválido ou já expirou. Peça um novo código.");
+        }
+        return atualizado;
+    }
+
+    private Utilizador bloquearContaParaRecuperacao(String email) {
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+        var dao = new UtilizadorDaoImpl();
+        var endereco = email.trim().toLowerCase(Locale.ROOT);
+        // Bloqueia a conta antes de ler o conjunto de códigos, também entre instâncias da aplicação.
+        var id = dao.bloquearPorEmail(endereco);
+        return id.flatMap(dao::procurarPorId)
+                .filter(conta -> conta.isAtivo() && conta.getTipoUtilizador().isAtivo() && !isCrianca(conta))
+                .filter(conta -> endereco.equalsIgnoreCase(conta.getEmail())).orElse(null);
+    }
+
+    private CodigoRecuperacao validarCodigoGuardado(Utilizador conta, String texto, CodigoRecuperacaoDaoImpl dao) {
+        if (conta == null) {
+            return null;
+        }
+        var agora = LocalDateTime.now(relogio);
+        var candidatos = dao.listarPorUtilizador(conta.getId()).stream().filter(c -> c.isValido(agora)).toList();
+        var limpo = texto == null ? "" : texto.trim();
+        for (CodigoRecuperacao codigo : candidatos) {
+            if (verificarCodigo(limpo, codigo.getCodigo())) {
+                return codigo;
+            }
+        }
+        for (CodigoRecuperacao codigo : candidatos) {
+            if (!dao.registarTentativaFalhada(codigo.getId(), MAX_TENTATIVAS_CODIGO)) {
+                throw new IllegalStateException("O código deixou de estar disponível.");
+            }
+        }
+        return null;
+    }
+
+    private record Pedido(CodigoRecuperacao codigo, Map<String, String> marcadores) {
+    }
+
+    private Pedido prepararPedido(Utilizador conta) {
+        String texto = gerarCodigo();
+        var codigo = new CodigoRecuperacao(conta, gerarHashCodigo(texto),
+                LocalDateTime.now(relogio).plusMinutes(validadeMinutos));
+        Map<String, String> valores = new LinkedHashMap<>();
+        valores.put(MARCADOR_NOME, conta.getNome());
+        valores.put(MARCADOR_CODIGO, texto);
+        valores.put(MARCADOR_MINUTOS, String.valueOf(validadeMinutos));
+        return new Pedido(codigo, valores);
+    }
+
+    private static String validarNovaPalavraPasse(String novaPalavraPasse, String confirmacao) {
+        if (novaPalavraPasse == null || !novaPalavraPasse.equals(confirmacao)) {
+            throw new IllegalArgumentException("A nova palavra-passe e a confirmação não coincidem.");
+        }
+        return AuthService.criarHashPalavraPasse(novaPalavraPasse);
     }
 
     // ---------------------------------------------------------------- passo 1
@@ -158,16 +292,9 @@ public class RecuperacaoPasswordService {
             return null;
         }
 
-        // 1) Preparar (nada muda ainda)
-        LocalDateTime agora = LocalDateTime.now(relogio);
-        String codigoTexto = gerarCodigo();
-        CodigoRecuperacao codigo = new CodigoRecuperacao(utilizador, gerarHashCodigo(codigoTexto),
-                agora.plusMinutes(validadeMinutos));
-        List<CodigoRecuperacao> anteriores = codigosValidos(utilizador, agora);
-        Map<String, String> valores = new LinkedHashMap<>();
-        valores.put(MARCADOR_NOME, utilizador.getNome());
-        valores.put(MARCADOR_CODIGO, codigoTexto);
-        valores.put(MARCADOR_MINUTOS, String.valueOf(validadeMinutos));
+        var pedido = prepararPedido(utilizador);
+        var codigo = pedido.codigo();
+        List<CodigoRecuperacao> anteriores = codigosValidos(utilizador, LocalDateTime.now(relogio));
 
         // 2) Guardar. Se falhar, nada foi enviado nem alterado.
         try {
@@ -178,7 +305,7 @@ public class RecuperacaoPasswordService {
 
         // 3) Enviar. Se falhar, desfaz o passo 2 (os anteriores ainda não foram mexidos).
         try {
-            notificacaoService.enviarEmail(utilizador.getEmail(), templateRecuperacao, valores);
+            notificacaoService.enviarEmail(utilizador.getEmail(), templateRecuperacao, pedido.marcadores());
         } catch (RuntimeException e) {
             armazenamento.anularPedido(codigo);
             throw e;
@@ -240,11 +367,7 @@ public class RecuperacaoPasswordService {
         if (codigo == null) {
             throw new IllegalArgumentException("O código é inválido ou já expirou. Peça um novo código.");
         }
-        if (novaPalavraPasse == null || !novaPalavraPasse.equals(confirmacao)) {
-            throw new IllegalArgumentException("A nova palavra-passe e a confirmação não coincidem.");
-        }
-        // Calcula o hash antes de mexer em qualquer coisa (se a palavra-passe for fraca, nada muda)
-        String hash = AuthService.criarHashPalavraPasse(novaPalavraPasse);
+        String hash = validarNovaPalavraPasse(novaPalavraPasse, confirmacao);
 
         codigo.marcarComoUsado(LocalDateTime.now(relogio));
         Utilizador utilizador = codigo.getUtilizador();
@@ -270,6 +393,62 @@ public class RecuperacaoPasswordService {
      * @throws IllegalStateException    se o gestor não for Gestor ativo do mesmo agregado ou o utilizador não for criança
      */
     public Utilizador redefinirPeloGestor(Membro gestor, Membro crianca, String novaPalavraPasse) {
+        Utilizador utilizador = validarRecuperacaoPeloGestor(gestor, crianca);
+        utilizador.setPalavraPasse(AuthService.criarHashPalavraPasse(novaPalavraPasse));
+        utilizador.reiniciarTentativasFalhadas();
+        if (utilizador.isBloqueado()) {
+            utilizador.desbloquear();
+        }
+        return utilizador;
+    }
+
+    /** Confirma a autorização atual do gestor e grava o novo hash da criança. */
+    public static Utilizador redefinirPeloGestorPersistido(AuthService autenticacao, Long agregadoId, Long criancaId,
+                                                     String novaPalavraPasse) {
+        var gestorId = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão como gestor do agregado."))
+                .getUtilizador().getId();
+        if (gestorId == null || agregadoId == null || criancaId == null) {
+            throw new IllegalArgumentException("São necessários o gestor, o agregado e a criança guardados.");
+        }
+        return DatabaseConnection.inTransaction(() -> {
+            new AgregadoDaoImpl().procurarParaAlterar(agregadoId)
+                    .filter(com.gestaofinanceira.model.agregado.Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+
+            var contas = new UtilizadorDaoImpl();
+            long primeiro = Math.min(gestorId, criancaId);
+            long segundo = Math.max(gestorId, criancaId);
+            if (!contas.bloquearParaAlterar(primeiro) || (segundo != primeiro && !contas.bloquearParaAlterar(segundo))) {
+                throw new SecurityException("O gestor ou a criança estão indisponíveis.");
+            }
+
+            var membros = new MembroDaoImpl();
+            var gestor = membros.procurarAtivoPorUtilizadorEAgregado(gestorId, agregadoId)
+                    .orElseThrow(() -> new SecurityException("Só o gestor ativo pode redefinir esta palavra-passe."));
+            var contaGestor = gestor.getUtilizador();
+            if (!contaGestor.podeManterSessao()
+                    || !TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(contaGestor.getTipoUtilizador().getDesignacao())
+                    || !PapelAgregado.GESTOR.equalsIgnoreCase(gestor.getPapelAgregado().getDesignacao())) {
+                throw new SecurityException("Só o gestor adulto ativo pode redefinir esta palavra-passe.");
+            }
+            var crianca = membros.procurarAtivoPorUtilizadorEAgregado(criancaId, agregadoId)
+                    .orElseThrow(() -> new IllegalArgumentException("A criança não tem participação ativa no agregado."));
+            var conta = validarRecuperacaoPeloGestor(gestor, crianca);
+            if (!conta.isAtivo() || !conta.getTipoUtilizador().isAtivo()
+                    || !PapelAgregado.CRIANCA.equalsIgnoreCase(crianca.getPapelAgregado().getDesignacao())) {
+                throw new IllegalStateException("A conta de criança está indisponível.");
+            }
+
+            var hash = AuthService.criarHashPalavraPasse(novaPalavraPasse);
+            if (!contas.redefinirPalavraPasse(conta.getId(), hash)) {
+                throw new DaoException("Não foi possível gravar a nova palavra-passe da criança.");
+            }
+            return contas.procurarPorId(conta.getId()).orElseThrow();
+        });
+    }
+
+    private static Utilizador validarRecuperacaoPeloGestor(Membro gestor, Membro crianca) {
         if (gestor == null || crianca == null) {
             throw new IllegalArgumentException("O gestor e a criança são obrigatórios.");
         }
@@ -288,11 +467,6 @@ public class RecuperacaoPasswordService {
         Utilizador utilizador = crianca.getUtilizador();
         if (utilizador == null || !isCrianca(utilizador)) {
             throw new IllegalStateException("Este caminho só serve para contas de criança.");
-        }
-        utilizador.setPalavraPasse(AuthService.criarHashPalavraPasse(novaPalavraPasse));
-        utilizador.reiniciarTentativasFalhadas();
-        if (utilizador.isBloqueado()) {
-            utilizador.desbloquear();
         }
         return utilizador;
     }
@@ -344,6 +518,16 @@ public class RecuperacaoPasswordService {
             return mac.doFinal(codigoTexto.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             throw new IllegalStateException("Não foi possível calcular o verificador HMAC do código.", e);
+        }
+    }
+
+    /** Usa a validação do serviço sem criar pedidos nem devolver o segredo. */
+    public static boolean temSegredoConfigurado() {
+        try {
+            criarChaveHmac(obterSegredoHmacConfigurado());
+            return true;
+        } catch (IllegalStateException | IllegalArgumentException erro) {
+            return false;
         }
     }
 
@@ -416,7 +600,10 @@ public class RecuperacaoPasswordService {
                 && TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(utilizador.getTipoUtilizador().getDesignacao());
     }
 
-    private static void validarUtilizadores(List<Utilizador> utilizadores) {
+    private void validarUtilizadores(List<Utilizador> utilizadores) {
+        if (armazenamento == null) {
+            throw new IllegalStateException("Usa os métodos de recuperação persistida com o MySQL.");
+        }
         if (utilizadores == null) {
             throw new IllegalArgumentException("A lista de utilizadores é obrigatória.");
         }

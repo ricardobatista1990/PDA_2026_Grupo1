@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center><VBox spacing="20" styleClass="content"><fx:include fx:id="pageHeader" source="page-header.fxml"/>
+        <VBox spacing="16" styleClass="page-body">
+
+            <HBox spacing="12"><Button id="go-definicoes" text="Voltar às definições" styleClass="outline-button"/></HBox>
+            <VBox spacing="10" styleClass="card"><Label text="Utilizadores" styleClass="section-title"/>
+                    <HBox spacing="12" styleClass="data-row"><VBox spacing="4"><Label text="Ryan Possan Rubi"/><Label text="ryan@exemplo.pt" styleClass="caption, muted"/></VBox><Region HBox.hgrow="ALWAYS"/><Label text="Administrador" styleClass="info"/><Label text="Ativo" styleClass="positive"/></HBox>
+                    <HBox spacing="12" styleClass="data-row"><VBox spacing="4"><Label text="Sebastian"/><Label text="sebastian@exemplo.pt" styleClass="caption, muted"/></VBox><Region HBox.hgrow="ALWAYS"/><Label text="Membro" styleClass="info"/><Label text="Ativo" styleClass="positive"/></HBox>
+                <HBox spacing="12"><Button text="Convidar utilizador" styleClass="action-button"/><Button text="Gerir permissões" styleClass="outline-button"/></HBox>
+            </VBox>
+            <VBox spacing="8" styleClass="card"><Label text="Dados protegidos" styleClass="section-title"/><Label text="A interface mostra apenas nome, e-mail, papel e estado. Nunca apresenta palavras-passe, hashes ou segredos." wrapText="true" styleClass="small, muted"/></VBox>
+        </VBox>
+    </VBox></center>
+</BorderPane>

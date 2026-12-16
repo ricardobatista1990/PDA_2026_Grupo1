@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.RowConstraints?>
+<?import javafx.scene.layout.VBox?>
+
+<!-- Orçamento anual · referência Fidelidade Codex · valores da demonstração -->
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900"
+            stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center>
+        <VBox spacing="20" styleClass="content">
+            <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+            <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
+                <HBox spacing="16" styleClass="period-fields">
+                    <VBox spacing="6"><Label text="Ano" styleClass="caption, muted"/><ComboBox id="budget-year" maxWidth="Infinity" styleClass="soft-field, period-field"/></VBox>
+                    <VBox spacing="6"><Label text="Mês em análise" styleClass="caption, muted"/><ComboBox id="budget-month" maxWidth="Infinity" styleClass="soft-field, period-field"/></VBox>
+                </HBox>
+                <GridPane id="budget-grid" hgap="16" vgap="16" VBox.vgrow="ALWAYS" styleClass="page-grid">
+                    <columnConstraints>
+                        <ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.334"/>
+                    </columnConstraints>
+                    <rowConstraints><RowConstraints/><RowConstraints vgrow="ALWAYS"/><RowConstraints/></rowConstraints>
+                    <VBox id="budget-income" spacing="8" styleClass="card, annual-metric">
+                        <Label text="Rendimento previsto no mês" styleClass="section-title"/><Label id="budget-income-value" text="2.400,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
+                    </VBox>
+                    <VBox id="budget-expected" GridPane.columnIndex="1" spacing="8" styleClass="card, annual-metric">
+                        <Label text="Despesa prevista no mês" styleClass="section-title"/><Label id="budget-expected-value" text="1.550,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
+                    </VBox>
+                    <VBox id="budget-actual" GridPane.columnIndex="2" spacing="8" styleClass="card, annual-metric">
+                        <Label text="Despesa realizada no mês" styleClass="section-title"/><Label id="budget-actual-value" text="1.215,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
+                    </VBox>
+                    <VBox id="budget-execution" GridPane.rowIndex="1" spacing="22" styleClass="card, dashboard-panel">
+                        <Label text="Previsto e executado" styleClass="section-title"/>
+                        <VBox spacing="8" styleClass="budget-row">
+                            <HBox alignment="CENTER_LEFT" maxWidth="Infinity"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="750 € / 900 €" styleClass="small, muted"/></HBox>
+                            <ProgressBar progress="0.83" maxWidth="Infinity" styleClass="warning"/>
+                        </VBox>
+                        <VBox spacing="8" styleClass="budget-row">
+                            <HBox alignment="CENTER_LEFT" maxWidth="Infinity"><Label text="Alimentação"/><Region HBox.hgrow="ALWAYS"/><Label text="320 € / 450 €" styleClass="small, muted"/></HBox>
+                            <ProgressBar progress="0.71" maxWidth="Infinity" styleClass="positive"/>
+                        </VBox>
+                        <VBox spacing="8" styleClass="budget-row">
+                            <HBox alignment="CENTER_LEFT" maxWidth="Infinity"><Label text="Transportes"/><Region HBox.hgrow="ALWAYS"/><Label text="145 € / 200 €" styleClass="small, muted"/></HBox>
+                            <ProgressBar progress="0.73" maxWidth="Infinity" styleClass="positive"/>
+                        </VBox>
+                    </VBox>
+                    <VBox id="annual-plan" GridPane.rowIndex="1" GridPane.columnIndex="2" alignment="CENTER_LEFT" spacing="14" styleClass="card, annual-plan">
+                        <Label id="budget-annual-title" text="Previsão anual · 2026" styleClass="section-title"/>
+                        <Label text="O plano confirmado mantém os valores anuais por rubrica. A execução mensal é calculada a partir dele." wrapText="true" styleClass="small, muted"/>
+                        <HBox alignment="CENTER_LEFT" styleClass="data-row"><Label text="Receitas previstas"/><Region HBox.hgrow="ALWAYS"/><Label id="budget-annual-income" text="24.000 €" styleClass="positive"/></HBox>
+                        <HBox alignment="CENTER_LEFT" styleClass="data-row"><Label text="Despesas previstas"/><Region HBox.hgrow="ALWAYS"/><Label id="budget-annual-expenses" text="18.600 €"/></HBox>
+                        <HBox alignment="CENTER_LEFT" styleClass="data-row"><Label text="Saldo previsto"/><Region HBox.hgrow="ALWAYS"/><Label id="budget-annual-balance" text="5.400 €" styleClass="positive"/></HBox>
+                        <Label id="budget-annual-status" text="Valores de demonstração. A previsão mensal é calculada pelo serviço." wrapText="true" styleClass="caption, muted"/>
+                        <Region VBox.vgrow="ALWAYS"/>
+                        <FlowPane hgap="10" vgap="8" styleClass="responsive-actions">
+                            <Button id="go-orcamento-detalhe" text="Gerir orçamento" styleClass="outline-button"/><Button id="go-propostas" text="Ver propostas" styleClass="outline-button"/>
+                            <Button id="go-fecho" text="Fechar mês" styleClass="action-button"/>
+                        </FlowPane>
+                    </VBox>
+                </GridPane>
+            </VBox>
+        </VBox>
+    </center>
+</BorderPane>

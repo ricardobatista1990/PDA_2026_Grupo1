@@ -7,6 +7,7 @@ import com.gestaofinanceira.model.ajudaesuporte.PerguntaFrequente;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 
@@ -54,7 +55,17 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
 
     @Override
     public Optional<PerguntaFrequente> procurarPorId(Long id) {
-        String sql = "SELECT id, categoria_ajuda_id, pergunta, resposta, ativo FROM pergunta_frequente WHERE id = ?";
+        return procurarPorId(id, "SELECT id, categoria_ajuda_id, pergunta, resposta, ativo "
+                + "FROM pergunta_frequente WHERE id = ?");
+    }
+
+    /** Lê e bloqueia a FAQ durante a alteração. */
+    public Optional<PerguntaFrequente> procurarParaAlterar(Long id) {
+        return procurarPorId(id, "SELECT id, categoria_ajuda_id, pergunta, resposta, ativo "
+                + "FROM pergunta_frequente WHERE id = ? FOR UPDATE");
+    }
+
+    private Optional<PerguntaFrequente> procurarPorId(Long id, String sql) {
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
@@ -103,12 +114,23 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
 
     @Override
     public List<PerguntaFrequente> listarTodos() {
+        return listarComCategorias(categoriaDao.listarTodos());
+    }
+
+    /** Reutiliza o catálogo da própria consulta em vez de procurar a categoria de cada pergunta. */
+    public List<PerguntaFrequente> listarComCategorias(List<CategoriaAjuda> categorias) {
+        var porId = new HashMap<Long, CategoriaAjuda>();
+        for (CategoriaAjuda categoria : categorias) porId.put(categoria.getId(), categoria);
         String sql = "SELECT id, categoria_ajuda_id, pergunta, resposta, ativo FROM pergunta_frequente ORDER BY id";
         List<PerguntaFrequente> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+            while (rs.next()) {
+                var categoria = porId.get(rs.getLong("categoria_ajuda_id"));
+                if (categoria == null) throw new DaoException("CategoriaAjuda não encontrada");
+                lista.add(mapear(rs, categoria));
+            }
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar PerguntaFrequente", e);
@@ -130,6 +152,10 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
     private PerguntaFrequente mapear(ResultSet rs) throws SQLException {
         CategoriaAjuda cat = categoriaDao.procurarPorId(rs.getLong("categoria_ajuda_id"))
                 .orElseThrow(() -> new DaoException("CategoriaAjuda não encontrada"));
+        return mapear(rs, cat);
+    }
+
+    private PerguntaFrequente mapear(ResultSet rs, CategoriaAjuda cat) throws SQLException {
         return new PerguntaFrequente(
                 rs.getLong("id"),
                 cat,

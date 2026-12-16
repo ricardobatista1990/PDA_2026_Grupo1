@@ -2,6 +2,9 @@ package com.gestaofinanceira.controller.orcamento;
 
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
+import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDao;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDao;
@@ -23,6 +26,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.function.BiFunction;
 import java.util.Map;
 import java.util.Objects;
 
@@ -39,8 +44,8 @@ import java.util.Objects;
  *   <li>o membro <b>só aceita ou recusa</b> (regra combinada com o Ryan): não sugere alterações.</li>
  * </ul>
  *
- * <p>A geração só calcula as linhas da proposta. A resposta pode ser gravada
- * no estado da participação através do serviço ligado ao MySQL.</p>
+ * <p>As operações JDBC gravam as linhas no orçamento em preparação e a resposta no estado
+ * da participação.</p>
  *
  * @author Ricardo Batista
  */
@@ -67,6 +72,155 @@ public class PropostaOrcamentoService {
         this.membroDao = new MembroDaoImpl();
         this.orcamentoDao = new OrcamentoAnualDaoImpl();
         this.estadoDao = new EstadoParticipacaoDaoImpl();
+    }
+
+    /** Cria o rascunho e as linhas numa só transação, após revisão pelo gestor. */
+    public OrcamentoAnual criarRascunhoPeloAnoAnterior(Long agregadoId, int ano, List<LinhaOrcamento> revistas) {
+        exigirSessao();
+        return DatabaseConnection.inTransaction(() -> {
+            var destino = new OrcamentoService(autenticacao).criarOrcamento(agregadoId, ano);
+            var gravadas = guardarPropostaPeloAnoAnterior(destino.getId());
+            // Se o catálogo mudou durante a revisão, reverter também a criação do orçamento.
+            for (var linha : gravadas) {
+                var revista = procurarLinha(revistas, linha.getRubrica());
+                if (revistas.size() != gravadas.size() || revista == null
+                        || revista.getValorPrevisto().compareTo(linha.getValorPrevisto()) != 0) {
+                    throw new IllegalStateException("A proposta mudou. Revê os valores antes de guardar.");
+                }
+            }
+            return destino;
+        });
+    }
+
+    /** Copia as linhas elegíveis do ano anterior para o orçamento em preparação. */
+    public List<LinhaOrcamento> guardarPropostaPeloAnoAnterior(Long orcamentoId) {
+        var linhasDao = new LinhaOrcamentoDaoImpl();
+        return guardarProposta(orcamentoId, (destino, existentes) -> {
+            var anterior = orcamentoDao.procurarPorAgregadoEAno(destino.getAgregado().getId(), destino.getAno() - 1)
+                    .filter(OrcamentoAnual::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("Não existe orçamento ativo do ano anterior."));
+            return gerarPeloAnoAnterior(destino, existentes, linhasDao.listarPorOrcamento(anterior.getId()));
+        });
+    }
+
+    /** Grava as linhas geradas pelas partes iguais e os respetivos valores anuais. */
+    public List<LinhaOrcamento> guardarPropostaEmPartesIguais(Long orcamentoId, BigDecimal percentagem,
+                                                             List<Long> rubricas) {
+        return guardarProposta(orcamentoId, (destino, existentes) -> {
+            var ids = Objects.requireNonNull(rubricas, "Indica as rubricas.");
+            var dao = new RubricaDaoImpl();
+            var guardadas = ids.stream().map(id -> exigirRubricaGuardada(dao, id)).toList();
+            return gerarEmPartesIguais(destino, existentes, percentagem, guardadas);
+        });
+    }
+
+    /** Grava a distribuição escolhida pelo gestor, pela ordem de rubricas recebida. */
+    public List<LinhaOrcamento> guardarPropostaPorRubrica(Long orcamentoId, BigDecimal aDistribuir,
+                                                         Map<Long, BigDecimal> percentagens) {
+        return guardarProposta(orcamentoId, (destino, existentes) -> {
+            var dao = new RubricaDaoImpl();
+            Map<Rubrica, BigDecimal> guardadas = new LinkedHashMap<>();
+            Objects.requireNonNull(percentagens, "Indica as percentagens por rubrica.")
+                    .forEach((id, percentagem) -> guardadas.put(exigirRubricaGuardada(dao, id), percentagem));
+            return gerarPorRubrica(destino, existentes, aDistribuir, guardadas);
+        });
+    }
+
+    private List<LinhaOrcamento> guardarProposta(Long orcamentoId,
+            BiFunction<OrcamentoAnual, List<LinhaOrcamento>, List<LinhaOrcamento>> gerar) {
+        exigirSessao();
+        var linhasDao = new LinhaOrcamentoDaoImpl();
+        return new OrcamentoService(autenticacao).alterarOrcamento(orcamentoId, destino -> {
+            var novas = gerar.apply(destino, linhasDao.listarPorOrcamento(orcamentoId));
+            for (LinhaOrcamento linha : novas) {
+                linhasDao.inserir(linha);
+            }
+            return List.copyOf(novas);
+        });
+    }
+
+    public record PropostaPendente(Long membroId, Long orcamentoId, String agregado, int ano) {}
+
+    public List<PropostaPendente> listarPropostasPendentes() {
+        return DatabaseConnection.inTransaction(() -> {
+            var sessao = exigirSessao();
+            var resultado = new ArrayList<PropostaPendente>();
+            for (var membro : membroDao.listarPorUtilizador(sessao.getUtilizador().getId())) {
+                if (!membro.getUtilizador().podeManterSessao() || !pendente(membro)) continue;
+                for (var plano : orcamentoDao.listarPorAgregado(membro.getAgregado().getId())) {
+                    if (abertoParaResposta(plano)) {
+                        resultado.add(new PropostaPendente(membro.getId(), plano.getId(),
+                                plano.getAgregado().getNome(), plano.getAno()));
+                    }
+                }
+            }
+            return List.copyOf(resultado);
+        });
+    }
+
+    public void responderProposta(PropostaPendente proposta, boolean aceitar) {
+        var membro = exigirMembroDaSessao(proposta.membroId(), exigirSessao());
+        var plano = procurarOrcamento(proposta.orcamentoId());
+        responder(membro, plano, null, aceitar ? EstadoParticipacao.DESIGNACAO_ATIVA
+                : EstadoProposta.REJEITADA.getEstadoParticipacao());
+    }
+
+    private boolean pendente(Membro membro) {
+        var estado = membro.getEstadoParticipacao();
+        return estado != null && membro.getDataSaida() == null
+                && EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estado.getDesignacao());
+    }
+
+    private boolean abertoParaResposta(OrcamentoAnual plano) {
+        return plano.getAgregado().isAtivo() && plano.isAtivo() && plano.isConfirmado() && !plano.isFechado();
+    }
+
+    /** Permite ao próprio convidado ler as linhas antes de aceitar ou recusar a proposta confirmada. */
+    public List<LinhaOrcamento> consultarPropostaPendente(Long membroId, Long orcamentoId) {
+        var sessao = exigirSessao();
+        return DatabaseConnection.inTransaction(() -> {
+            var orcamento = procurarOrcamento(orcamentoId);
+            var membro = exigirMembroDaSessao(membroId, sessao);
+            exigirRespostaPossivel(membro, orcamento);
+            return new LinhaOrcamentoDaoImpl().listarPorOrcamento(orcamentoId);
+        });
+    }
+
+    private Sessao exigirSessao() {
+        if (autenticacao == null) {
+            throw new IllegalStateException("Usa o serviço de propostas ligado ao MySQL.");
+        }
+        var sessao = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão para aceder à proposta."));
+        if (sessao.getUtilizador().getId() == null) {
+            throw new SecurityException("É necessária uma conta guardada.");
+        }
+        return sessao;
+    }
+
+    private OrcamentoAnual procurarOrcamento(Long id) {
+        return orcamentoDao.procurarPorId(Objects.requireNonNull(id, "Indica o orçamento."))
+                .orElseThrow(() -> new IllegalArgumentException("O orçamento não existe."));
+    }
+
+    private static void bloquearAgregado(Long agregadoId) {
+        new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(agregado -> agregado.isAtivo())
+                .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+    }
+
+    private Membro exigirMembroDaSessao(Long id, Sessao sessao) {
+        var membro = membroDao.procurarPorId(Objects.requireNonNull(id, "Indica a participação."))
+                .orElseThrow(() -> new IllegalArgumentException("A participação não existe."));
+        if (!sessao.getUtilizador().getId().equals(membro.getUtilizador().getId())
+                || !membro.getUtilizador().podeManterSessao()) {
+            throw new SecurityException("Só o próprio membro pode consultar ou responder à proposta.");
+        }
+        return membro;
+    }
+
+    private static Rubrica exigirRubricaGuardada(RubricaDaoImpl dao, Long id) {
+        return dao.procurarPorId(Objects.requireNonNull(id, "Indica a rubrica."))
+                .orElseThrow(() -> new IllegalArgumentException("A rubrica não existe."));
     }
 
     // ================================================================== UC12 · gerar a proposta
@@ -229,17 +383,13 @@ public class PropostaOrcamentoService {
         if (membro == null || membro.getId() == null || orcamento == null || orcamento.getId() == null) {
             throw new IllegalArgumentException("Indica o membro e o orçamento guardados.");
         }
-        Sessao sessao = autenticacao.obterSessaoAtiva()
-                .orElseThrow(() -> new SecurityException("Inicia sessão para responder à proposta."));
+        Sessao sessao = exigirSessao();
+        Long agregadoId = procurarOrcamento(orcamento.getId()).getAgregado().getId();
         DatabaseConnection.inTransaction(() -> {
+            bloquearAgregado(agregadoId);
             OrcamentoAnual confirmado = orcamentoDao.procurarParaAlterar(orcamento.getId())
                     .orElseThrow(() -> new IllegalArgumentException("O orçamento não existe."));
-            Membro guardado = membroDao.procurarPorId(membro.getId())
-                    .orElseThrow(() -> new IllegalArgumentException("O membro não existe."));
-            if (!guardado.getUtilizador().equals(sessao.getUtilizador())
-                    || !guardado.getUtilizador().podeManterSessao()) {
-                throw new SecurityException("Só o próprio membro pode responder à proposta.");
-            }
+            Membro guardado = exigirMembroDaSessao(membro.getId(), sessao);
             exigirRespostaPossivel(guardado, confirmado);
             EstadoParticipacao novo = estadoDao.procurarPorDesignacao(designacao)
                     .orElseThrow(() -> new DaoException("Falta o estado de participação " + designacao + "."));
@@ -260,12 +410,10 @@ public class PropostaOrcamentoService {
         if (!mesmo(membro.getAgregado(), orcamento.getAgregado())) {
             throw new IllegalArgumentException("O orçamento não é do agregado deste membro.");
         }
-        if (!orcamento.getAgregado().isAtivo() || !orcamento.isAtivo() || !orcamento.isConfirmado() || orcamento.isFechado()) {
+        if (!abertoParaResposta(orcamento)) {
             throw new IllegalStateException("Só se responde a um orçamento confirmado, ativo e ainda aberto.");
         }
-        EstadoParticipacao estado = membro.getEstadoParticipacao();
-        if (estado == null || membro.getDataSaida() != null
-                || !EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estado.getDesignacao())) {
+        if (!pendente(membro)) {
             throw new IllegalStateException("Só um membro pendente pode responder à proposta.");
         }
     }

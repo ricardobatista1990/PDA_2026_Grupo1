@@ -1,6 +1,9 @@
 package com.gestaofinanceira.service.exportarMovimentos;
 
+import com.gestaofinanceira.model.movimentos.Movimento;
+
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * O que a exportação produziu: o texto do CSV e os números para o utilizador (e o Ricardo)
@@ -11,13 +14,13 @@ import java.math.BigDecimal;
 public final class ResultadoExportacao {
 
     private final String conteudo;
-    private final int quantidade;
+    private final List<Movimento> movimentos;
     private final BigDecimal totalGastos;
     private final BigDecimal totalRendimentos;
 
-    ResultadoExportacao(String conteudo, int quantidade, BigDecimal totalGastos, BigDecimal totalRendimentos) {
+    ResultadoExportacao(String conteudo, List<Movimento> movimentos, BigDecimal totalGastos, BigDecimal totalRendimentos) {
         this.conteudo = conteudo;
-        this.quantidade = quantidade;
+        this.movimentos = List.copyOf(movimentos);
         this.totalGastos = totalGastos;
         this.totalRendimentos = totalRendimentos;
     }
@@ -27,13 +30,18 @@ public final class ResultadoExportacao {
         return conteudo;
     }
 
+    /** Permite apresentar as mesmas linhas sem repetir a consulta ao MySQL. */
+    public List<Movimento> getMovimentos() {
+        return movimentos;
+    }
+
     /** Número de movimentos exportados (linhas sem contar o cabeçalho). */
     public int getQuantidade() {
-        return quantidade;
+        return movimentos.size();
     }
 
     public boolean isVazio() {
-        return quantidade == 0;
+        return movimentos.isEmpty();
     }
 
     public BigDecimal getTotalGastos() {

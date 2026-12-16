@@ -149,6 +149,10 @@ public class PermissoesConvite {
             throw new IllegalArgumentException("O convite, o convidado, o agregado e a lista de membros são obrigatórios.");
         }
         exigirAtorAutenticado(convidado);
+        validarDestinatario(convite, convidado, agregado, membros);
+    }
+
+    static void validarDestinatario(Convite convite, Utilizador convidado, Agregado agregado, List<Membro> membros) {
         if (agregado.getId() == null || convite.getAgregadoId() != agregado.getId().longValue()) {
             throw new IllegalArgumentException("O convite não é deste agregado.");
         }

@@ -1,6 +1,7 @@
 package com.gestaofinanceira.dao.integracao;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.integracao.ConfiguracaoApi;
 
@@ -23,9 +24,7 @@ public class ConfiguracaoApiDaoImpl implements ConfiguracaoApiDao {
             ps.setInt(5, c.getLimitePedidos());
             ps.setBoolean(6, c.isAtivo());
             ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) c.setId(rs.getLong(1));
-            }
+            c.setId(JdbcHelper.extrairIdGerado(ps));
             return c;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir ConfiguracaoApi", e);

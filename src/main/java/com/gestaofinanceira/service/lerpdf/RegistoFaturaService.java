@@ -1,6 +1,7 @@
 package com.gestaofinanceira.service.lerpdf;
 
 import com.gestaofinanceira.service.validarnif.NifService;
+import com.gestaofinanceira.service.validarnif.NifPt;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDao;
@@ -16,10 +17,12 @@ import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.ConsultaMovimentoService;
 import com.gestaofinanceira.service.MovimentoService;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Confirmar e gravar o movimento lido de uma fatura (PK3 · UC18 com UC19 · RF-DOC-06 e RF-DOC-07).
@@ -39,11 +42,13 @@ import java.util.Objects;
 public class RegistoFaturaService {
 
     private final MovimentoService movimentos;
+    private final ConsultaMovimentoService consultas;
     private final DocumentoPdfDao documentoDao;
     private final FornecedorDao fornecedorDao;
 
     public RegistoFaturaService() {
         this.movimentos = null;
+        this.consultas = null;
         this.documentoDao = null;
         this.fornecedorDao = null;
     }
@@ -51,6 +56,7 @@ public class RegistoFaturaService {
     /** Cria o serviço para confirmar faturas com a sessão ativa e gravá-las no MySQL. */
     public RegistoFaturaService(AuthService autenticacao) {
         this.movimentos = new MovimentoService(autenticacao);
+        this.consultas = new ConsultaMovimentoService(autenticacao);
         this.documentoDao = new DocumentoPdfDaoImpl();
         this.fornecedorDao = new FornecedorDaoImpl();
     }
@@ -59,19 +65,46 @@ public class RegistoFaturaService {
     public DocumentoPdf confirmar(LeituraFatura leitura, Agregado agregado, Rubrica rubrica,
                                   Fornecedor fornecedor, String descricao, boolean necessario,
                                   String nomeFicheiro, String caminho) {
-        if (movimentos == null) {
-            throw new IllegalStateException("Usa o serviço de faturas ligado ao MySQL.");
-        }
+        exigirPersistencia();
         validarLeituraEFornecedor(leitura, fornecedor);
         return DatabaseConnection.inTransaction(() -> {
             Movimento movimento = movimentos.registarMovimentoComFornecedor(agregado, rubrica, leitura.getTotal(),
                     leitura.getData(), descricao, leitura.getNomeComercial(), necessario,
-                    () -> guardarFornecedor(fornecedor));
+                    () -> guardarFornecedor(fornecedor, false));
             return documentoDao.inserir(new DocumentoPdf(movimento, nomeFicheiro, caminho));
         });
     }
 
-    private Fornecedor guardarFornecedor(Fornecedor fornecedor) {
+    /** A criação manual e a gravação que usa o fornecedor têm de resultar em conjunto. */
+    public <T> T registarComFornecedor(Long agregadoId, String nif, String denominacao, String cae,
+                                       java.util.function.Function<Fornecedor, T> registar) {
+        return registarComFornecedor(agregadoId, nif, denominacao, cae, null, registar);
+    }
+
+    public <T> T registarComFornecedor(Long agregadoId, String nif, String denominacao, String cae,
+                                       NifPt.Empresa empresa, java.util.function.Function<Fornecedor, T> registar) {
+        exigirPersistencia();
+        return DatabaseConnection.inTransaction(() -> {
+            var existente = consultas.consultarFornecedor(agregadoId, nif);
+            if (existente.isPresent()) {
+                var fornecedor = existente.get();
+                if (denominacao == null || cae == null
+                        || !fornecedor.getDenominacao().equalsIgnoreCase(denominacao.strip())
+                        || !fornecedor.getCae().equalsIgnoreCase(cae.strip())) {
+                    throw new IllegalArgumentException("Os dados diferem do fornecedor guardado. Consulta o NIF antes de continuar.");
+                }
+                return registar.apply(fornecedor);
+            }
+            var confirmado = empresa == null ? null : empresa.confirmar(nif, denominacao, cae);
+            if (confirmado != null) {
+                return registar.apply(guardarFornecedor(confirmado, true));
+            }
+            var novo = new NifService(null).criarManual(nif, denominacao, cae, new java.util.ArrayList<>());
+            return registar.apply(guardarFornecedor(novo, false));
+        });
+    }
+
+    private Fornecedor guardarFornecedor(Fornecedor fornecedor, boolean validadoPelaApi) {
         if (fornecedor == null) {
             return null;
         }
@@ -79,7 +112,7 @@ public class RegistoFaturaService {
         Fornecedor guardado = fornecedorDao.procurarPorNif(nif).orElse(null);
         if (guardado == null) {
             return fornecedorDao.inserir(new Fornecedor(null, nif, fornecedor.getDenominacao(),
-                    fornecedor.getCae(), false, null, true));
+                    fornecedor.getCae(), validadoPelaApi, null, true));
         }
         if (!guardado.isAtivo()) {
             guardado.setAtivo(true);
@@ -180,11 +213,20 @@ public class RegistoFaturaService {
         return documento;
     }
 
+    /** A criação ou edição e a referência ao documento são confirmadas em conjunto. */
+    public Movimento guardarComDocumento(java.util.function.Supplier<Movimento> guardar,
+                                          String nomeFicheiro, String caminho) {
+        exigirPersistencia();
+        return DatabaseConnection.inTransaction(() -> {
+            var movimento = guardar.get();
+            anexarDocumento(movimento, nomeFicheiro, caminho);
+            return movimento;
+        });
+    }
+
     /** Anexa um único PDF a um movimento gravado, respeitando as permissões e o fecho do movimento. */
     public DocumentoPdf anexarDocumento(Movimento movimento, String nomeFicheiro, String caminho) {
-        if (movimentos == null) {
-            throw new IllegalStateException("Usa o serviço de faturas ligado ao MySQL.");
-        }
+        exigirPersistencia();
         return DatabaseConnection.inTransaction(() -> {
             Movimento guardado = movimentos.procurarMovimentoEditavel(movimento);
             if (documentoDao.procurarPorMovimento(guardado.getId()).isPresent()) {
@@ -192,6 +234,39 @@ public class RegistoFaturaService {
             }
             return documentoDao.inserir(new DocumentoPdf(guardado, nomeFicheiro, caminho));
         });
+    }
+
+    /** Consulta metadados do PDF quando o movimento é acessível no histórico. */
+    public Optional<ReferenciaPdf> consultarReferenciaPdf(Long agregadoId, Long movimentoId) {
+        exigirPersistencia();
+        return DatabaseConnection.inTransaction(() -> {
+            consultas.consultarMovimento(agregadoId, movimentoId);
+            return documentoDao.procurarPorMovimento(movimentoId)
+                    .map(documento -> new ReferenciaPdf(documento.getId(), documento.getNomeFicheiro(), documento.getCaminho()));
+        });
+    }
+
+    /** Retoma a classificação do fornecedor apenas a partir de movimentos acessíveis. */
+    public Optional<SugestaoFatura> sugerirClassificacao(Long agregadoId, String nif) {
+        exigirPersistencia();
+        String limpo = NifService.limpar(nif);
+        if (limpo == null || limpo.isBlank()) {
+            return Optional.empty();
+        }
+        return DatabaseConnection.inTransaction(() -> consultas.consultarUltimoMovimentoDoFornecedor(agregadoId, limpo)
+                .map(movimento -> new SugestaoFatura(movimento.getRubrica(), movimento.isNecessario())));
+    }
+
+    public record ReferenciaPdf(Long id, String nomeFicheiro, String caminho) {
+    }
+
+    public record SugestaoFatura(Rubrica rubrica, boolean necessaria) {
+    }
+
+    private void exigirPersistencia() {
+        if (documentoDao == null) {
+            throw new IllegalStateException("Usa o serviço de faturas ligado ao MySQL.");
+        }
     }
 
     private static void validarLeituraEFornecedor(LeituraFatura leitura, Fornecedor fornecedor) {

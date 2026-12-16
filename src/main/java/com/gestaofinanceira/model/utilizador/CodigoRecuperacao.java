@@ -23,6 +23,7 @@ public class CodigoRecuperacao implements EntidadeIdentificavel {
     private String codigo; // O servico de recuperacao calcula o hash antes; o modelo apenas recebe e guarda esse valor (nunca texto simples)
     private LocalDateTime dataExpiracao;
     private boolean usado;
+    private int tentativasFalhadas;
     private boolean ativo;
 
     /**
@@ -58,6 +59,14 @@ public class CodigoRecuperacao implements EntidadeIdentificavel {
      */
     public CodigoRecuperacao(Long id, Utilizador utilizador, String codigo,
                              LocalDateTime dataExpiracao, boolean usado, boolean ativo) {
+        this(id, utilizador, codigo, dataExpiracao, usado, ativo, 0);
+    }
+
+    /** Reconstituição de um pedido persistido. O incremento é atómico no DAO. */
+    public CodigoRecuperacao(Long id, Utilizador utilizador, String codigo, LocalDateTime dataExpiracao,
+                             boolean usado, boolean ativo, int tentativasFalhadas) {
+        if (tentativasFalhadas < 0) throw new IllegalArgumentException("Número de tentativas inválido.");
+        this.tentativasFalhadas = tentativasFalhadas;
         ValidacaoId.validar(id);
         setId(id);
         setUtilizador(utilizador);
@@ -65,6 +74,10 @@ public class CodigoRecuperacao implements EntidadeIdentificavel {
         setDataExpiracao(dataExpiracao);
         this.usado = usado;
         this.ativo = ativo;
+    }
+
+    public int getTentativasFalhadas() {
+        return tentativasFalhadas;
     }
 
     /**

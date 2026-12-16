@@ -22,7 +22,10 @@ public class AgregadoDaoImpl implements AgregadoDao {
             ps.setBoolean(3, a.isAtivo());
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) a.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do agregado.");
+                }
+                a.setId(rs.getLong(1));
             }
             return a;
         } catch (SQLException e) {
@@ -63,6 +66,20 @@ public class AgregadoDaoImpl implements AgregadoDao {
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Agregado por ID", e);
+        }
+    }
+
+    /** Identifica um agregado pessoal pela associação explícita da conta. */
+    public boolean isPessoal(Long agregadoId) {
+        String sql = "SELECT 1 FROM utilizador WHERE agregado_pessoal_id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, agregadoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao identificar o agregado pessoal.", e);
         }
     }
 

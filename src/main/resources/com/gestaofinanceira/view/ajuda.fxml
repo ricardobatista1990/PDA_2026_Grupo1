@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem">
+    <left><fx:include source="sidebar.fxml"/></left>
+    <center><VBox spacing="20" styleClass="content">
+        <fx:include fx:id="pageHeader" source="page-header.fxml"/>
+        <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
+
+            <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
+                <VBox id="faq-card" spacing="14" styleClass="card"><Label text="Perguntas frequentes" styleClass="section-title"/>
+                    <HBox spacing="8"><TextField id="faq-search" promptText="Pesquisar perguntas frequentes" HBox.hgrow="ALWAYS" styleClass="soft-field"/><Button id="faq-find" text="Pesquisar" styleClass="outline-button"/></HBox>
+                    <VBox id="faq-results" spacing="8"/>
+                    <VBox id="sample-faq-1" spacing="4"><Label text="Como registo um movimento?" styleClass="small, strong"/><Label text="Abre Movimentos e escolhe “Novo movimento”. Preenche a data, a descrição, o valor e a rubrica. O PDF é opcional." wrapText="true" styleClass="small, muted"/></VBox>
+                    <VBox id="sample-faq-2" spacing="4"><Label text="Como partilho uma despesa?" styleClass="small, strong"/><Label text="No registo do movimento, ativa “Dividir esta despesa com o agregado” e escolhe o método. A opção de visibilidade controla separadamente se os outros membros podem consultar o movimento." wrapText="true" styleClass="small, muted"/></VBox>
+                    <VBox id="sample-faq-3" spacing="4"><Label text="Como fecho o mês?" styleClass="small, strong"/><Label text="Abre Análise e escolhe “Fechar mês”. O fecho mensal e a reabertura são separados do fecho anual." wrapText="true" styleClass="small, muted"/></VBox>
+                </VBox>
+                <VBox spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Contactar suporte" styleClass="section-title"/><Label text="Não incluas palavras-passe nem dados bancários." wrapText="true" styleClass="small, muted"/><TextArea promptText="Escreve aqui a tua mensagem" prefRowCount="4" wrapText="true"/><Button text="Enviar mensagem" styleClass="action-button"/><Label id="support-status" wrapText="true" styleClass="small, muted"/><Button id="go-entrar" text="Voltar a iniciar sessão" styleClass="outline-button"/></VBox>
+            </GridPane>
+        </VBox>
+    </VBox></center>
+</BorderPane>

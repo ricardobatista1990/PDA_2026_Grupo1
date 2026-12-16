@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.effect.ColorAdjust?>
+<?import javafx.scene.image.Image?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<!-- Menu partilhado pelos ecrãs principais. -->
+<VBox id="dashboard-sidebar" xmlns:fx="http://javafx.com/fxml/1"
+      prefWidth="251" minWidth="0" styleClass="sidebar">
+    <Label text="margem." styleClass="logo"/>
+    <Region styleClass="logo-underline"/>
+    <Region prefHeight="58" styleClass="sidebar-brand-gap"/>
+    <Label text="AMBIENTE ATIVO" styleClass="side-caption"/>
+    <Region prefHeight="12" styleClass="sidebar-context-gap"/>
+    <VBox id="active-context" spacing="9" styleClass="active-context"
+          accessibleRole="BUTTON" accessibleText="Ambiente ativo. Alternar entre Pessoal e Agregado."
+          focusTraversable="true">
+        <Label id="context-title" text="PESSOAL"/>
+        <Label id="context-subtitle" text="As minhas finanças" styleClass="side-caption"/>
+    </VBox>
+    <Region prefHeight="33" styleClass="sidebar-section-gap"/>
+    <Label text="MENU PRINCIPAL" styleClass="side-caption"/>
+    <Region prefHeight="17" styleClass="sidebar-menu-gap"/>
+    <VBox spacing="13" styleClass="sidebar-menu">
+        <HBox id="nav-dashboard" accessibleRole="BUTTON" accessibleText="Abrir visão geral" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">
+            <ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/visao-geral.png"/></ImageView>
+            <Label text="Visão geral"/>
+        </HBox>
+        <HBox id="nav-movements" accessibleRole="BUTTON" accessibleText="Abrir movimentos" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">
+            <ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/movimentos.png"/></ImageView>
+            <Label text="Movimentos"/>
+        </HBox>
+        <HBox id="nav-budget" accessibleRole="BUTTON" accessibleText="Abrir orçamento" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">
+            <ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/orcamento.png"/></ImageView>
+            <Label text="Orçamento"/>
+        </HBox>
+        <HBox id="nav-goals" accessibleRole="BUTTON" accessibleText="Abrir objetivos" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">
+            <ImageView fitWidth="20" fitHeight="20" preserveRatio="true">
+                <Image url="@icons/objetivos.png"/>
+                <effect><ColorAdjust brightness="1"/></effect>
+            </ImageView>
+            <Label text="Objetivos"/>
+        </HBox>
+        <HBox id="nav-analysis" accessibleRole="BUTTON" accessibleText="Abrir análise" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">
+            <ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/analise.png"/></ImageView>
+            <Label text="Análise"/>
+        </HBox>
+        <HBox id="nav-group" accessibleRole="BUTTON" accessibleText="Abrir membros e convites do agregado" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">
+            <ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/agregado.png"/></ImageView>
+            <Label text="Agregado"/>
+        </HBox>
+        <HBox id="nav-settings" accessibleRole="BUTTON" accessibleText="Abrir definições" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">
+            <ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/definicoes.png"/></ImageView>
+            <Label text="Definições"/>
+        </HBox>
+    </VBox>
+    <Region VBox.vgrow="ALWAYS"/>
+    <Region styleClass="nav-divider"/>
+    <HBox id="nav-help" accessibleRole="BUTTON" accessibleText="Abrir ajuda e suporte" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">
+        <ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/ajuda.png"/></ImageView>
+        <Label text="Ajuda e suporte"/>
+    </HBox>
+</VBox>

@@ -221,6 +221,13 @@ public class AlertaService {
 
     // ------------------------------------------------------------------ auxiliares (também usados pelo JustificacaoService)
 
+    /** Aplica os mesmos critérios do gasto mensal aos movimentos já autorizados pelo histórico. */
+    public List<Movimento> movimentosDaRubrica(Agregado agregado, Rubrica rubrica, YearMonth mes,
+                                              List<Movimento> movimentos) {
+        exigir(agregado, rubrica, mes);
+        return movimentos.stream().filter(m -> conta(m, agregado, rubrica, mes)).toList();
+    }
+
     boolean conta(Movimento m, Agregado agregado, Rubrica rubrica, YearMonth mes) {
         return m != null
                 && Boolean.TRUE.equals(m.isAtivo())

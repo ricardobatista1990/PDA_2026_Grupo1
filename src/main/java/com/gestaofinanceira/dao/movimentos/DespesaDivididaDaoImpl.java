@@ -11,6 +11,8 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 
@@ -66,7 +68,7 @@ public class DespesaDivididaDaoImpl implements DespesaDivididaDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+                return rs.next() ? Optional.of(mapear(rs, new Referencias())) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar DespesaDividida por ID", e);
@@ -95,11 +97,36 @@ public class DespesaDivididaDaoImpl implements DespesaDivididaDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, movimentoId);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+                var referencias = new Referencias();
+                while (rs.next()) lista.add(mapear(rs, referencias));
             }
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar DespesaDividida por movimento", e);
+        }
+    }
+
+    public List<DespesaDividida> listarPendentes(Long utilizadorId, Long agregadoId, String estado) {
+        String sql = "SELECT d.id, d.movimento_id, d.utilizador_id, d.estado_despesa_dividida_id, d.percentagem, d.valor "
+                + "FROM despesa_dividida d JOIN movimento m ON m.id = d.movimento_id "
+                + "JOIN estado_despesa_dividida e ON e.id = d.estado_despesa_dividida_id "
+                + "WHERE d.utilizador_id = ? AND m.agregado_id = ? AND e.designacao = ? "
+                + "AND m.ativo = TRUE AND m.visivel = TRUE ORDER BY m.data_documento DESC, d.id DESC";
+        List<DespesaDividida> parcelas = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, utilizadorId);
+            ps.setLong(2, agregadoId);
+            ps.setString(3, estado);
+            try (ResultSet rs = ps.executeQuery()) {
+                var referencias = new Referencias();
+                while (rs.next()) {
+                    parcelas.add(mapear(rs, referencias));
+                }
+            }
+            return parcelas;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao consultar as parcelas pendentes.", e);
         }
     }
 
@@ -111,7 +138,8 @@ public class DespesaDivididaDaoImpl implements DespesaDivididaDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, utilizadorId);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+                var referencias = new Referencias();
+                while (rs.next()) lista.add(mapear(rs, referencias));
             }
             return lista;
         } catch (SQLException e) {
@@ -126,7 +154,8 @@ public class DespesaDivididaDaoImpl implements DespesaDivididaDao {
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+            var referencias = new Referencias();
+            while (rs.next()) lista.add(mapear(rs, referencias));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar todas as DespesaDividida", e);
@@ -146,13 +175,20 @@ public class DespesaDivididaDaoImpl implements DespesaDivididaDao {
         }
     }
 
-    private DespesaDividida mapear(ResultSet rs) throws SQLException {
-        Movimento mov = movimentoDao.procurarPorId(rs.getLong("movimento_id"))
-                .orElseThrow(() -> new DaoException("Movimento não encontrado"));
-        Utilizador ut = utilizadorDao.procurarPorId(rs.getLong("utilizador_id"))
-                .orElseThrow(() -> new DaoException("Utilizador não encontrado"));
-        EstadoDespesaDividida est = estadoDao.procurarPorId(rs.getLong("estado_despesa_dividida_id"))
-                .orElseThrow(() -> new DaoException("EstadoDespesaDividida não encontrado"));
+    // Estas referências só existem durante a leitura deste resultado.
+    private static final class Referencias {
+        final Map<Long, Movimento> movimentoPorId = new HashMap<>();
+        final Map<Long, Utilizador> utilizadorPorId = new HashMap<>();
+        final Map<Long, EstadoDespesaDividida> estadoPorId = new HashMap<>();
+    }
+
+    private DespesaDividida mapear(ResultSet rs, Referencias referencias) throws SQLException {
+        Movimento mov = referencias.movimentoPorId.computeIfAbsent(rs.getLong("movimento_id"),
+                id -> movimentoDao.procurarPorId(id).orElseThrow(() -> new DaoException("Movimento não encontrado")));
+        Utilizador ut = referencias.utilizadorPorId.computeIfAbsent(rs.getLong("utilizador_id"),
+                id -> utilizadorDao.procurarPorId(id).orElseThrow(() -> new DaoException("Utilizador não encontrado")));
+        EstadoDespesaDividida est = referencias.estadoPorId.computeIfAbsent(rs.getLong("estado_despesa_dividida_id"),
+                id -> estadoDao.procurarPorId(id).orElseThrow(() -> new DaoException("EstadoDespesaDividida não encontrado")));
         return new DespesaDividida(
                 rs.getLong("id"),
                 mov,

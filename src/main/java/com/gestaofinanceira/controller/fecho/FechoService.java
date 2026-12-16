@@ -1,5 +1,6 @@
 package com.gestaofinanceira.controller.fecho;
 
+import com.gestaofinanceira.controller.alertas.AlertaService;
 import com.gestaofinanceira.controller.alertas.JustificacaoService;
 import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.analise.Indicadores;
@@ -118,11 +119,8 @@ public class FechoService {
                     gravadas.addAll(justificacaoDao.listarPorMovimento(movimento.getId()));
                 }
             }
-            ConfiguracaoAlertas configuracao = configuracaoDao.procurarPorMembro(gestor.getId())
-                    .orElse(null);
-            if (configuracao == null || !configuracao.isAtivo()) {
-                configuracao = new ConfiguracaoAlertas(gestor);
-            }
+            var configuracoes = configuracaoDao.procurarPorMembro(gestor.getId()).stream().toList();
+            var configuracao = new AlertaService().configuracaoDoMembro(gestor, configuracoes);
             ResultadoFechoMes resultado = fecharMes(agregado, mes, agora, fechoDao.listarPorAgregado(agregadoId),
                     anuais, movimentos, lerLinhas(anuais), configuracao, gravadas);
             if (resultado.novo()) {
@@ -169,12 +167,33 @@ public class FechoService {
         });
     }
 
+    /** Atualiza as ocorrências em atraso de um agregado da sessão, sem fechar o mês. */
+    public int tornarVisiveisNoArranque(Long agregadoId, LocalDate hoje) {
+        Objects.requireNonNull(hoje, "Indica a data de hoje.");
+        return DatabaseConnection.inTransaction(() -> {
+            Membro membro = bloquearAgregadoEValidarParticipacao(agregadoId);
+            List<Movimento> ocultos = movimentoDao.listarRecorrentesOcultosAte(
+                    agregadoId, YearMonth.from(hoje).atEndOfMonth());
+            List<Movimento> alterados = tornarVisiveisNoArranque(membro.getAgregado(), hoje, ocultos);
+            guardarMovimentos(alterados);
+            return alterados.size();
+        });
+    }
+
     private Membro bloquearAgregadoEValidarGestor(Long agregadoId) {
+        Membro membro = bloquearAgregadoEValidarParticipacao(agregadoId);
+        if (!PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
+            throw new SecurityException("Apenas o Gestor ativo pode gerir os fechos.");
+        }
+        return membro;
+    }
+
+    private Membro bloquearAgregadoEValidarParticipacao(Long agregadoId) {
         if (autenticacao == null) {
             throw new IllegalStateException("Usa o serviço de fechos ligado ao MySQL.");
         }
         Sessao sessao = autenticacao.obterSessaoAtiva()
-                .orElseThrow(() -> new SecurityException("Inicia sessão para gerir os fechos."));
+                .orElseThrow(() -> new SecurityException("Inicia sessão para consultar o agregado."));
         if (agregadoId == null || sessao.getUtilizador().getId() == null) {
             throw new IllegalArgumentException("Indica o agregado e utiliza uma conta guardada.");
         }
@@ -182,9 +201,8 @@ public class FechoService {
                 .orElseThrow(() -> new IllegalArgumentException("O agregado não existe."));
         Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(sessao.getUtilizador().getId(), agregadoId)
                 .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
-        if (!agregado.isAtivo() || !membro.getUtilizador().podeManterSessao()
-                || !PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
-            throw new SecurityException("Apenas o Gestor ativo pode gerir os fechos.");
+        if (!agregado.isAtivo() || !membro.getUtilizador().podeManterSessao()) {
+            throw new SecurityException("É necessária uma participação ativa no agregado.");
         }
         return membro;
     }
@@ -316,6 +334,11 @@ public class FechoService {
         return resultado;
     }
 
+    /** O fecho anual exige todos os meses, incluindo os que ainda não começaram. */
+    public List<YearMonth> mesesPorFecharNoAno(Agregado agregado, int ano, List<FechoMensal> fechos) {
+        return mesesPorFechar(agregado, YearMonth.of(ano, 1), LocalDate.of(ano + 1, 1, 1), fechos);
+    }
+
     /**
      * Ao abrir a aplicação com o fecho em atraso (AUTO-04, RF-REC-03): mostra as despesas
      * recorrentes até ao mês atual. Não fecha meses: isso é sempre o Gestor que faz.
@@ -363,14 +386,7 @@ public class FechoService {
             throw new IllegalArgumentException("A data de fecho não pode ser anterior à de confirmação.");
         }
         Agregado agregado = orcamento.getAgregado();
-        List<YearMonth> faltam = new ArrayList<>();
-        for (int m = 1; m <= 12; m++) {
-            YearMonth mes = YearMonth.of(orcamento.getAno(), m);
-            FechoMensal f = procurarFecho(agregado, mes, fechos);
-            if (f == null || !f.isBloqueado()) {
-                faltam.add(mes);
-            }
-        }
+        var faltam = mesesPorFecharNoAno(agregado, orcamento.getAno(), fechos);
         if (!faltam.isEmpty()) {
             throw new IllegalStateException("Faltam fechar " + faltam.size() + " mês(es), a começar em "
                     + texto(faltam.get(0)) + ".");

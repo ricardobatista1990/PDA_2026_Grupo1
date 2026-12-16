@@ -1,5 +1,16 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
+import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
+import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
+import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
+import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.membro.TipoTrabalhadorDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.ValidacaoId;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
@@ -8,6 +19,7 @@ import com.gestaofinanceira.model.convite.EstadoConvite;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.membro.TipoTrabalhador;
+import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import java.math.BigDecimal;
@@ -25,7 +37,7 @@ import java.util.Set;
  * Serviço de criação, consulta e gestão de agregados familiares/individuais e dos seus membros
  * (PK6 · UC42, UC45–46 da D05 e UC47–51 da D07).
  * <p>
- * Opera em memória nesta fase, sem persistência JDBC/MySQL, mantendo uma ligação explícita e única
+ * Os percursos em memória e JDBC mantêm uma ligação explícita e única
  * ao {@link AuthService} (D01) como fonte das contas registadas e dos respetivos agregados individuais,
  * garantindo:
  * <ul>
@@ -154,6 +166,305 @@ public final class AgregadoService {
         this.indiceSincronizadoAuth = 0;
 
         sincronizarRegistosAuth();
+    }
+
+    /** Configura os catálogos JDBC sem depender de identificadores fixos. */
+    public static AgregadoService paraMySql(AuthService autenticacao) {
+        return DatabaseConnection.inTransaction(() -> carregarCatalogos(autenticacao));
+    }
+
+    private static AgregadoService carregarCatalogos(AuthService autenticacao) {
+        var papeis = new com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl();
+        return new AgregadoService(autenticacao,
+                papeis.procurarPorDesignacao(PapelAgregado.GESTOR).orElseThrow(
+                        () -> new IllegalStateException("O catálogo não contém o papel Gestor.")),
+                lerEstadoPersistido(EstadoParticipacao.DESIGNACAO_ATIVA),
+                lerEstadoPersistido(EstadoParticipacao.DESIGNACAO_SAIU),
+                lerEstadoPersistido(EstadoParticipacao.DESIGNACAO_REMOVIDO));
+    }
+
+    private static EstadoParticipacao lerEstadoPersistido(String designacao) {
+        return new EstadoParticipacaoDaoImpl().procurarPorDesignacao(designacao)
+                .orElseThrow(() -> new IllegalStateException("O catálogo não contém o estado " + designacao + "."));
+    }
+
+    /** Guarda o agregado partilhado e a primeira participação na mesma transação. */
+    public ResultadoCriacaoAgregado criarAgregadoPersistido(String nome) {
+        validarCatalogo(true);
+        var agregadosDao = new AgregadoDaoImpl();
+        var membrosDao = new MembroDaoImpl();
+        var contas = new ContasMySql();
+        var utilizadorId = exigirContaPersistida().getId();
+        Long pessoalId = contas.consultarParticipacaoPessoal(utilizadorId).getAgregado().getId();
+        return DatabaseConnection.inTransaction(() -> {
+            var pessoal = agregadosDao.procurarParaAlterar(pessoalId).filter(Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalStateException("O agregado pessoal não está ativo."));
+            var contaBloqueada = contas.procurarParaEditar(utilizadorId);
+            if (contaBloqueada == null || contaBloqueada.bloqueioAdministrativo()) {
+                throw new SecurityException("A conta do gestor está indisponível.");
+            }
+            var gestor = contaBloqueada.utilizador();
+            validarGestorAdulto(gestor);
+            var participacaoPessoal = contas.consultarParticipacaoPessoal(utilizadorId);
+            var atuais = membrosDao.listarPorAgregado(pessoalId);
+            if (!pessoalId.equals(participacaoPessoal.getAgregado().getId())
+                    || !utilizadorId.equals(validarEObterGestorAtivo(pessoal, atuais).getUtilizador().getId())) {
+                throw new IllegalStateException("A conta não gere o seu agregado pessoal.");
+            }
+
+            var agora = LocalDateTime.now(relogio);
+            var agregado = agregadosDao.inserir(new Agregado(null, nome, agora, true));
+            if (agregado.getId() == null) {
+                throw new DaoException("O MySQL não devolveu o ID do agregado.");
+            }
+            var membro = membrosDao.inserir(new Membro(null, gestor, agregado, papelGestor, estadoAtivo,
+                    null, null, null, agora, null));
+            if (membro.getId() == null) {
+                throw new DaoException("O MySQL não devolveu o ID da participação.");
+            }
+            return new ResultadoCriacaoAgregado(agregado, membro, false);
+        });
+    }
+
+    /** Devolve os agregados da conta autenticada com participação ativa. */
+    public List<Agregado> listarAgregadosPersistidos() {
+        return DatabaseConnection.inTransaction(() -> {
+            var conta = exigirContaPersistida();
+            var membrosDao = new MembroDaoImpl();
+            var agregados = new AgregadoDaoImpl().listarPorUtilizador(conta.getId());
+            for (Agregado agregado : agregados) {
+                validarEObterGestorAtivo(agregado, membrosDao.listarPorAgregado(agregado.getId()));
+            }
+            return List.copyOf(agregados);
+        });
+    }
+
+    public DetalheAgregado consultarAgregadoPersistido(Long agregadoId) {
+        return DatabaseConnection.inTransaction(() -> {
+            var conta = exigirContaPersistida();
+            var dao = new AgregadoDaoImpl();
+            var agregado = dao.procurarPorId(agregadoId).filter(Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+            var todos = new MembroDaoImpl().listarPorAgregado(agregadoId);
+            var membrosAtivos = todos.stream().filter(Membro::isAtivo).toList();
+            if (membrosAtivos.stream().noneMatch(m -> conta.getId().equals(m.getUtilizador().getId()))) {
+                throw new SecurityException("Apenas membros ativos podem consultar este agregado.");
+            }
+            var gestor = validarEObterGestorAtivo(agregado, todos);
+            boolean eGestor = conta.getId().equals(gestor.getUtilizador().getId());
+            List<Membro> copias = new ArrayList<>();
+            for (Membro membro : membrosAtivos) {
+                copias.add(copiarMembroPersistido(membro, eGestor || conta.getId().equals(membro.getUtilizador().getId())));
+            }
+            return new DetalheAgregado(agregado, copiarMembroPersistido(gestor, eGestor), copias,
+                    dao.isPessoal(agregadoId));
+        });
+    }
+
+    /** Termina a própria participação sem eliminar o histórico. */
+    public Membro sairDoAgregadoPersistido(Long agregadoId) {
+        return encerrarParticipacaoPersistida(agregadoId, null);
+    }
+
+    /** Permite ao gestor encerrar uma participação do seu agregado. */
+    public Membro removerMembroPersistido(Long agregadoId, Long membroId) {
+        return encerrarParticipacaoPersistida(agregadoId, Objects.requireNonNull(membroId, "Indica o membro."));
+    }
+
+    private Membro encerrarParticipacaoPersistida(Long agregadoId, Long membroId) {
+        var agregadosDao = new AgregadoDaoImpl();
+        var membrosDao = new MembroDaoImpl();
+        return DatabaseConnection.inTransaction(() -> {
+            var agregado = agregadosDao.procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+            var conta = exigirContaPersistida();
+            if (agregadosDao.isPessoal(agregadoId)) {
+                throw new IllegalStateException("Não é possível encerrar participações no agregado pessoal.");
+            }
+
+            var participacoes = membrosDao.listarPorAgregado(agregadoId);
+            var gestor = validarEObterGestorAtivo(agregado, participacoes);
+            boolean remocao = membroId != null;
+            boolean eGestor = conta.getId().equals(gestor.getUtilizador().getId());
+            if (remocao && !eGestor) {
+                throw new SecurityException("Apenas o gestor ativo pode remover membros.");
+            }
+            if (!remocao && !TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(
+                    conta.getTipoUtilizador().getDesignacao())) {
+                throw new SecurityException("Apenas um membro adulto pode sair autonomamente do agregado.");
+            }
+            var alvos = participacoes.stream().filter(AgregadoService::isParticipacaoAberta)
+                    .filter(m -> remocao ? membroId.equals(m.getId()) : conta.getId().equals(m.getUtilizador().getId()))
+                    .toList();
+            if (alvos.size() != 1) {
+                throw new IllegalStateException("É necessária exatamente uma participação aberta para esta operação.");
+            }
+            var alvo = alvos.get(0);
+            if (isPapelGestor(alvo.getPapelAgregado())
+                    || (!remocao && PapelAgregado.CRIANCA.equalsIgnoreCase(alvo.getPapelAgregado().getDesignacao()))) {
+                throw new IllegalStateException("O papel desta participação não permite a operação.");
+            }
+
+            var estado = remocao ? exigirEstadoRemovidoConfigurado() : exigirEstadoSaiuConfigurado();
+            alvo.registarSaida(estado, LocalDateTime.now(relogio));
+            if (!membrosDao.guardarEstadoParticipacao(alvo)) {
+                throw new DaoException("A participação deixou de estar aberta.");
+            }
+            var utilizador = alvo.getUtilizador();
+            if (remocao && utilizador.isAtivo() && TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(
+                    utilizador.getTipoUtilizador().getDesignacao())) {
+                if (!new UtilizadorDaoImpl().eliminar(utilizador.getId())) {
+                    throw new DaoException("Não foi possível desativar a conta da criança.");
+                }
+                utilizador.desativar();
+            }
+            return copiarMembroDestacado(alvo);
+        });
+    }
+
+    /** Encerra o agregado partilhado e os seus convites sem apagar o histórico. */
+    public Agregado eliminarAgregadoPersistido(Long agregadoId) {
+        var agregadosDao = new AgregadoDaoImpl();
+        return DatabaseConnection.inTransaction(() -> {
+            var agregado = agregadosDao.procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+            var conta = exigirContaPersistida();
+            if (agregadosDao.isPessoal(agregadoId)) {
+                throw new IllegalStateException("Não é possível eliminar o agregado pessoal.");
+            }
+            var gestor = validarEObterGestorAtivo(agregado, new MembroDaoImpl().listarPorAgregado(agregadoId));
+            if (!conta.getId().equals(gestor.getUtilizador().getId())) {
+                throw new SecurityException("Apenas o gestor ativo pode encerrar o agregado.");
+            }
+            var convitesDao = new ConviteDaoImpl();
+            var pendentes = convitesDao.listarPorAgregado(agregadoId).stream()
+                    .filter(c -> EstadoConvite.PENDENTE.equals(c.getEstado().getDesignacao())).toList();
+            if (!pendentes.isEmpty()) {
+                var estados = new EstadoConviteDaoImpl();
+                var expirado = estados.procurarPorDesignacao(EstadoConvite.EXPIRADO).orElseThrow();
+                var cancelado = estados.procurarPorDesignacao(EstadoConvite.CANCELADO).orElseThrow();
+                var servico = new ConviteService(expirado, relogio);
+                for (Convite convite : pendentes) {
+                    if (LocalDateTime.now(relogio).isBefore(convite.getDataEnvio())) {
+                        throw new IllegalStateException("A data do convite é posterior à data de encerramento.");
+                    }
+                    if (EstadoConvite.PENDENTE.equals(servico.consultarEstado(convite).getDesignacao())) {
+                        servico.cancelar(convite, cancelado);
+                    }
+                    if (!convitesDao.atualizarPendente(convite)) {
+                        throw new IllegalStateException("O estado de um convite mudou. Volta a tentar.");
+                    }
+                }
+            }
+            if (!agregadosDao.eliminar(agregadoId)) {
+                throw new DaoException("Não foi possível encerrar o agregado.");
+            }
+            agregado.desativar();
+            return agregado;
+        });
+    }
+
+    /** Executado na transação de eliminação da conta, com os agregados afetados bloqueados. */
+    void encerrarParticipacoesPersistidas(Long utilizadorId, LocalDateTime agora, List<Long> agregadosBloqueados) {
+        var dao = new MembroDaoImpl();
+        var agregadosDao = new AgregadoDaoImpl();
+        var estado = exigirEstadoRemovidoConfigurado();
+        List<Membro> aEncerrar = new ArrayList<>();
+        for (Membro membro : dao.listarPorUtilizador(utilizadorId)) {
+            var designacao = membro.getEstadoParticipacao().getDesignacao();
+            if (!EstadoParticipacao.DESIGNACAO_ATIVA.equalsIgnoreCase(designacao)
+                    && !EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(designacao)) {
+                if (!EstadoParticipacao.DESIGNACAO_SAIU.equalsIgnoreCase(designacao)
+                        && !EstadoParticipacao.DESIGNACAO_REMOVIDO.equalsIgnoreCase(designacao)
+                        && !EstadoProposta.REJEITADA.getEstadoParticipacao().equalsIgnoreCase(designacao)) {
+                    throw new IllegalStateException("Uma participação tem um estado que não pode ser encerrado.");
+                }
+                continue;
+            }
+
+            var agregado = membro.getAgregado();
+            if (!agregadosBloqueados.contains(agregado.getId())) {
+                throw new IllegalStateException("As participações foram alteradas. Volta a tentar.");
+            }
+            AuthService.validarParticipacaoParaRemocao(membro, agora);
+            if (agregado.isAtivo() && membro.isAtivo() && isPapelGestor(membro.getPapelAgregado())
+                    && !agregadosDao.isPessoal(agregado.getId())) {
+                long gestores = dao.listarPorAgregado(agregado.getId()).stream()
+                        .filter(Membro::isAtivo).filter(m -> isPapelGestor(m.getPapelAgregado())).count();
+                if (gestores == 1) {
+                    throw new IllegalStateException(
+                            "Não é possível eliminar esta conta enquanto for o único gestor ativo de um agregado partilhado.");
+                }
+            }
+            aEncerrar.add(membro);
+        }
+        for (Membro membro : aEncerrar) {
+            membro.registarSaida(estado, agora);
+            if (!dao.guardarEstadoParticipacao(membro)) {
+                throw new DaoException("A participação deixou de estar aberta.");
+            }
+        }
+    }
+
+    public record Preferencias(ConfiguracaoAlertas alertas, List<TipoTrabalhador> tipos) {}
+
+    /** Lê as preferências atuais da participação selecionada, incluindo os campos opcionais. */
+    public Preferencias consultarPreferenciasPersistidas(Long agregadoId, Long membroId) {
+        return DatabaseConnection.inTransaction(() -> {
+            var membro = participacaoDaConta(new MembroDaoImpl(), agregadoId, membroId);
+            var alertas = new ConfiguracaoAlertasDaoImpl().procurarPorMembro(membroId)
+                    .orElseGet(() -> new ConfiguracaoAlertas(membro));
+            return new Preferencias(alertas, new TipoTrabalhadorDaoImpl().listarTodos());
+        });
+    }
+
+    private Membro participacaoDaConta(MembroDaoImpl membros, Long agregadoId, Long membroId) {
+        var conta = exigirContaPersistida();
+        return membros.procurarAtivoPorUtilizadorEAgregado(conta.getId(), agregadoId)
+                .filter(atual -> atual.getId().equals(membroId) && atual.getAgregado().isAtivo())
+                .orElseThrow(() -> new SecurityException("A participação deixou de estar disponível."));
+    }
+
+    /** Relê a participação dentro da transação para não repor o estado antigo do formulário. */
+    public void guardarPreferenciasPersistidas(Long agregadoId, Long membroId, TipoTrabalhador tipo,
+                                              BigDecimal rendimento, int aviso, int excesso, boolean ativo) {
+        DatabaseConnection.inTransaction(() -> {
+            new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalStateException("O agregado está indisponível."));
+            var membros = new MembroDaoImpl();
+            var membro = participacaoDaConta(membros, agregadoId, membroId);
+            var alertas = new ConfiguracaoAlertasDaoImpl();
+            var configuracao = alertas.procurarPorMembro(membroId).orElseGet(() -> new ConfiguracaoAlertas(membro));
+            configuracao.definirLimiares(aviso, excesso);
+            configuracao.setAtivo(ativo);
+            membro.setRendimentoMensal(rendimento);
+            membro.setTipoTrabalhador(tipo);
+            if (!membros.atualizar(membro)) {
+                throw new IllegalStateException("A participação deixou de existir.");
+            }
+            if (configuracao.getId() == null) {
+                alertas.inserir(configuracao);
+            } else if (!alertas.atualizar(configuracao)) {
+                throw new IllegalStateException("A configuração de alertas deixou de existir.");
+            }
+            return null;
+        });
+    }
+
+    private Utilizador exigirContaPersistida() {
+        var sessao = authService.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão para gerir os agregados."));
+        var id = sessao.getUtilizador().getId();
+        if (id == null) {
+            throw new SecurityException("É necessária uma conta guardada.");
+        }
+        return new UtilizadorDaoImpl().procurarPorId(id).filter(Utilizador::podeManterSessao)
+                .orElseThrow(() -> new SecurityException("A conta está indisponível."));
+    }
+
+    private static Membro copiarMembroPersistido(Membro membro, boolean incluirDadosPrivados) {
+        return construirCopiaMembro(membro, copiarUtilizadorDestacado(membro.getUtilizador()),
+                copiarAgregadoDestacado(membro.getAgregado()), incluirDadosPrivados);
     }
 
     // =========================================================================
@@ -1909,8 +2220,12 @@ public final class AgregadoService {
     }
 
     private Membro validarEObterGestorAtivo(Agregado agregado) {
+        return validarEObterGestorAtivo(agregado, membros);
+    }
+
+    private Membro validarEObterGestorAtivo(Agregado agregado, List<? extends Membro> participacoes) {
         Membro gestorEncontrado = null;
-        for (Membro membro : membros) {
+        for (Membro membro : participacoes) {
             if (membro.getAgregado() != null
                     && mesmoAgregado(membro.getAgregado(), agregado)
                     && membro.isAtivo()

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<VBox xmlns:fx="http://javafx.com/fxml/1" spacing="18" styleClass="auth-header">
+    <HBox alignment="CENTER_LEFT"><Label text="margem." styleClass="logo"/><Region HBox.hgrow="ALWAYS"/></HBox>
+    <VBox spacing="8">
+        <Label id="page-title" text="Iniciar sessão" styleClass="page-title" wrapText="true"/>
+        <Label id="page-subtitle" text="Acede às tuas finanças pessoais e partilhadas" wrapText="true" styleClass="small, muted"/>
+    </VBox>
+</VBox>

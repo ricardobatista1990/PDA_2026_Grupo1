@@ -10,8 +10,8 @@ import java.nio.file.Path;
  *   <li><b>PDF digital</b> (fatura eletrónica): o texto já lá está; lê-se diretamente (Apache PDFBox);</li>
  *   <li><b>PDF digitalizado</b> (fotografia/scan): é uma imagem; é preciso OCR (Tesseract/Tess4J).</li>
  * </ul>
- * O {@link OcrService} recebe uma peça de cada tipo. Enquanto as bibliotecas não estiverem no
- * {@code pom.xml}, os testes usam peças falsas que devolvem um texto fixo.
+ * O {@link OcrService} recebe uma peça de cada tipo. O leitor digital da View usa PDFBox.
+ * A leitura de imagens depende de um leitor OCR configurado.
  */
 public interface LeitorTextoPdf {
 

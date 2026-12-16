@@ -1,6 +1,7 @@
 package com.gestaofinanceira.dao.utilizador;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.utilizador.CodigoRecuperacao;
 import com.gestaofinanceira.model.utilizador.Utilizador;
@@ -16,7 +17,7 @@ public class CodigoRecuperacaoDaoImpl implements CodigoRecuperacaoDao {
 
     @Override
     public CodigoRecuperacao inserir(CodigoRecuperacao c) {
-        String sql = "INSERT INTO codigo_recuperacao (utilizador_id, codigo, data_expiracao, usado, ativo) VALUES (?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO codigo_recuperacao (utilizador_id, codigo, data_expiracao, usado, ativo, tentativas_falhadas) VALUES (?, ?, ?, ?, ?, ?)";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setLong(1, c.getUtilizador().getId());
@@ -24,10 +25,9 @@ public class CodigoRecuperacaoDaoImpl implements CodigoRecuperacaoDao {
             ps.setTimestamp(3, Timestamp.valueOf(c.getDataExpiracao()));
             ps.setBoolean(4, c.isUsado());
             ps.setBoolean(5, c.isAtivo());
+            ps.setInt(6, c.getTentativasFalhadas());
             ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) c.setId(rs.getLong(1));
-            }
+            c.setId(JdbcHelper.extrairIdGerado(ps));
             return c;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir CodigoRecuperacao", e);
@@ -48,9 +48,38 @@ public class CodigoRecuperacaoDaoImpl implements CodigoRecuperacaoDao {
         }
     }
 
+    /** Soma uma falha e desativa o código ao atingir o limite. */
+    public boolean registarTentativaFalhada(Long id, int limite) {
+        String sql = "UPDATE codigo_recuperacao SET "
+                + "ativo = CASE WHEN tentativas_falhadas + 1 >= ? THEN FALSE ELSE ativo END, "
+                + "tentativas_falhadas = tentativas_falhadas + 1 WHERE id = ? AND ativo = TRUE AND usado = FALSE";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, limite);
+            ps.setLong(2, id);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao gravar a tentativa de recuperação.", e);
+        }
+    }
+
+    /** Invalida os restantes pedidos confirmados da mesma conta. */
+    public void desativarOutrosPedidos(Long utilizadorId, Long manterId) {
+        String sql = "UPDATE codigo_recuperacao SET ativo = FALSE "
+                + "WHERE utilizador_id = ? AND id <> ? AND ativo = TRUE AND usado = FALSE";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, utilizadorId);
+            ps.setLong(2, manterId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao invalidar os pedidos anteriores.", e);
+        }
+    }
+
     @Override
     public Optional<CodigoRecuperacao> procurarPorId(Long id) {
-        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo FROM codigo_recuperacao WHERE id = ?";
+        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo, tentativas_falhadas FROM codigo_recuperacao WHERE id = ?";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
@@ -64,12 +93,13 @@ public class CodigoRecuperacaoDaoImpl implements CodigoRecuperacaoDao {
 
     @Override
     public Optional<CodigoRecuperacao> procurarUltimoValidoPorUtilizador(Long utilizadorId) {
-        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo FROM codigo_recuperacao " +
-                     "WHERE utilizador_id = ? AND ativo = TRUE AND usado = FALSE AND data_expiracao > NOW() " +
+        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo, tentativas_falhadas FROM codigo_recuperacao " +
+                     "WHERE utilizador_id = ? AND ativo = TRUE AND usado = FALSE AND data_expiracao > ? " +
                      "ORDER BY id DESC LIMIT 1";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, utilizadorId);
+            ps.setTimestamp(2, Timestamp.valueOf(java.time.LocalDateTime.now()));
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
             }
@@ -80,7 +110,7 @@ public class CodigoRecuperacaoDaoImpl implements CodigoRecuperacaoDao {
 
     @Override
     public List<CodigoRecuperacao> listarPorUtilizador(Long utilizadorId) {
-        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo FROM codigo_recuperacao WHERE utilizador_id = ? ORDER BY id DESC";
+        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo, tentativas_falhadas FROM codigo_recuperacao WHERE utilizador_id = ? ORDER BY id DESC";
         List<CodigoRecuperacao> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -96,7 +126,7 @@ public class CodigoRecuperacaoDaoImpl implements CodigoRecuperacaoDao {
 
     @Override
     public List<CodigoRecuperacao> listarTodos() {
-        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo FROM codigo_recuperacao ORDER BY id DESC";
+        String sql = "SELECT id, utilizador_id, codigo, data_expiracao, usado, ativo, tentativas_falhadas FROM codigo_recuperacao ORDER BY id DESC";
         List<CodigoRecuperacao> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -130,7 +160,8 @@ public class CodigoRecuperacaoDaoImpl implements CodigoRecuperacaoDao {
                 rs.getString("codigo"),
                 rs.getTimestamp("data_expiracao").toLocalDateTime(),
                 rs.getBoolean("usado"),
-                rs.getBoolean("ativo")
+                rs.getBoolean("ativo"),
+                rs.getInt("tentativas_falhadas")
         );
     }
 }
