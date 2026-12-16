@@ -1,6 +1,7 @@
 package com.gestaofinanceira.service.notificarOrcamento;
 
 import com.gestaofinanceira.service.NotificacaoService;
+import com.gestaofinanceira.service.CatalogoNotificacoes;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
@@ -51,6 +52,21 @@ public class NotificacaoOrcamentoService {
         this.templateDefinicao = templateDefinicao;
         this.templateEdicao = templateEdicao;
         this.templateEliminacao = templateEliminacao;
+    }
+
+    /** Liga os três eventos aos templates que a equipa identificou no catálogo. */
+    public static NotificacaoOrcamentoService comTemplatesGuardados(NotificacaoService notificacoes,
+            String assuntoDefinicao, String assuntoEdicao, String assuntoEliminacao) {
+        var catalogo = new CatalogoNotificacoes();
+        String tipo = CatalogoNotificacoes.TIPO_ORCAMENTO;
+        var definicao = catalogo.exigirTemplate(tipo, assuntoDefinicao);
+        var edicao = catalogo.exigirTemplate(tipo, assuntoEdicao);
+        var eliminacao = catalogo.exigirTemplate(tipo, assuntoEliminacao);
+        if (definicao.getId().equals(edicao.getId()) || definicao.getId().equals(eliminacao.getId())
+                || edicao.getId().equals(eliminacao.getId())) {
+            throw new IllegalArgumentException("É necessário um template distinto para cada evento do orçamento.");
+        }
+        return new NotificacaoOrcamentoService(notificacoes, definicao, edicao, eliminacao);
     }
 
     /** UC07 → UC08: o orçamento foi definido/confirmado; os membros ficam a conhecê-lo e podem aceitá-lo. */

@@ -201,3 +201,11 @@ Corre `./TESTAR_PDA.command --verificar-bd` na raiz do repositório. O diagnóst
 - O modelo atual guarda metadados e caminho em `documento_pdf`. O fluxo não abre, copia nem distribui o ficheiro indicado pelo caminho. A definição do armazenamento e acesso aos ficheiros fica como decisão da equipa.
 - Os 122 testes Maven passaram. Em H2, confirmei a referência e a sugestão de classificação, a rejeição do acesso por um não membro, a rejeição de um segundo anexo e a reversão da fatura e do fornecedor quando a escrita do PDF falha.
 - Falta ligar ao ecrã o uso da referência e da sugestão. A validação num MySQL de testes e a conservação do ficheiro entre computadores continuam por fechar.
+
+
+## Templates de notificações guardados
+
+- `CatalogoNotificacoes` usa os DAOs existentes para resolver o tipo pela designação, omitir tipos e templates inativos e devolver apenas uma correspondência. O serviço de recuperação exige o marcador `{codigo}` no corpo. O serviço de orçamento aceita os assuntos indicados pela equipa para os três eventos distintos e exige um template próprio para cada um.
+- Na base MySQL configurada, a leitura encontrou um template ativo para cada tipo Convite, RecuperacaoPassword, Orcamento e Movimento. O de recuperação não contém `{codigo}`; o único template de orçamento não satisfaz os três eventos. São lacunas de configuração de conteúdo, sem necessidade de alterar o esquema.
+- Os 122 testes Maven passaram. Em H2, verifiquei a seleção por tipo e assunto, a exclusão de registos inativos, o preenchimento dos marcadores do orçamento na caixa de saída de teste e a rejeição de um template de recuperação sem o marcador obrigatório.
+- A entrega real continua dependente de canal e templates aprovados. A leitura da base partilhada não alterou templates nem enviou mensagens.

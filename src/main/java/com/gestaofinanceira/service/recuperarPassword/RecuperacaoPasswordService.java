@@ -8,6 +8,7 @@ import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.CatalogoNotificacoes;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
@@ -109,13 +110,7 @@ public class RecuperacaoPasswordService {
         if (notificacaoService == null) {
             throw new IllegalArgumentException("O serviço de notificações é obrigatório.");
         }
-        if (templateRecuperacao == null) {
-            throw new IllegalArgumentException("O template do e-mail de recuperação é obrigatório.");
-        }
-        if (templateRecuperacao.getConteudo() == null
-                || !templateRecuperacao.getConteudo().contains("{" + MARCADOR_CODIGO + "}")) {
-            throw new IllegalArgumentException("O template de recuperação tem de conter o marcador {codigo}.");
-        }
+        validarTemplateRecuperacao(templateRecuperacao);
         if (armazenamento == null) {
             throw new IllegalArgumentException("O armazenamento dos códigos é obrigatório.");
         }
@@ -131,6 +126,20 @@ public class RecuperacaoPasswordService {
         this.armazenamento = armazenamento;
         this.validadeMinutos = validadeMinutos;
         this.relogio = relogio;
+    }
+
+    /** Resolve o template ativo de recuperação e confirma que ele inclui o código. */
+    public static TemplateNotificacao carregarTemplateGuardado() {
+        var template = new CatalogoNotificacoes().exigirTemplateUnico(CatalogoNotificacoes.TIPO_RECUPERACAO);
+        validarTemplateRecuperacao(template);
+        return template;
+    }
+
+    private static void validarTemplateRecuperacao(TemplateNotificacao template) {
+        if (template == null || !template.isAtivo() || template.getConteudo() == null
+                || !template.getConteudo().contains("{" + MARCADOR_CODIGO + "}")) {
+            throw new IllegalArgumentException("O template de recuperação tem de estar ativo e conter o marcador {codigo}.");
+        }
     }
 
     /** Guarda o pedido e confirma-o depois de o serviço de notificações aceitar o envio. */
