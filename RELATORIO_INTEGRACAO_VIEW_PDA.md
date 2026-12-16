@@ -28,7 +28,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 | Área | Dependência |
 | --- | --- |
-| Recuperação de acesso e conta administrativa | A recuperação mantém o armazenamento em memória por decisão da equipa. A gestão administrativa de contas não foi ligada porque os papéis, bloqueios administrativos e fluxo de autorização continuam pendentes de validação funcional. |
+| Recuperação de acesso e conta administrativa | A recuperação mantém o armazenamento em memória por decisão da equipa. Criação administrativa e bloqueio/desbloqueio já usam JDBC no serviço. A edição administrativa, alteração de tipo, reativação e ligação à View continuam pendentes. |
 | Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar e encerrar agregados, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
 | Propostas e respostas ao orçamento | Orçamentos pessoais estão persistidos. As propostas partilhadas ainda dependem do fluxo de participação e respostas pendente. No fecho anual, o Service calcula valores do ano seguinte quando aplicável; a View não aplica uma proposta automaticamente. |
 | Administração e edição de rubricas | A escrita no catálogo e a administração de utilizadores requerem uma sessão persistida de Administrador e os respetivos percursos de autorização. A View mantém a leitura do catálogo e não apresenta ações de escrita indisponíveis. |
@@ -131,3 +131,12 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 - `UtilizadorDaoImpl` disponibiliza o bloqueio da conta para a resposta a convites e permite coordenar a criação da participação com a desativação da conta.
 - Os 122 testes Maven passaram. No percurso JDBC em H2, verifiquei a confirmação obrigatória, a recusa de desativação do único gestor, a recusa de encerramento por uma conta sem autorização, a releitura dos estados finais, a preservação do histórico e o fim da sessão.
 - A ligação dos botões da View e as gravações num MySQL de testes ainda estão por validar. O computador tem Homebrew, mas não encontrei um servidor MySQL local ou um motor de contentores instalado.
+
+
+## Criação e bloqueio administrativo em JDBC
+
+- `GestaoContasService` carrega os tipos de conta da base. A preparação explícita do primeiro Administrador bloqueia a linha do catálogo e verifica se já existe uma conta desse tipo, incluindo contas inativas ou bloqueadas.
+- A criação por Administrador confirma a conta atual pela sessão e pelo registo guardado. Para um Adulto, `AuthService` reutiliza o registo atómico da conta, agregado pessoal e participação.
+- O bloqueio administrativo grava a flag própria e substitui um eventual bloqueio temporário. O desbloqueio repõe as tentativas e limpa os campos dos bloqueios. A transação bloqueia as duas contas por ID e confirma que o Administrador continua ativo.
+- Foram revistos `ContasMySql`, `UtilizadorDaoImpl` e `TipoUtilizadorDaoImpl`. Os 122 testes Maven passaram e o percurso JDBC em H2 confirmou a preparação do primeiro Administrador, a recusa da duplicação, a criação de Adulto com participação, as permissões e o login após desbloqueio.
+- A inicialização é uma operação explícita do serviço. Ainda faltam a ligação ao ecrã administrativo, os restantes casos de gestão e a verificação num MySQL de testes. Não foram criadas contas na base partilhada.

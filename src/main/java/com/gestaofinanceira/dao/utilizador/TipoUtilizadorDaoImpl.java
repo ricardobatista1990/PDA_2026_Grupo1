@@ -11,6 +11,20 @@ import java.util.Optional;
 
 public class TipoUtilizadorDaoImpl implements TipoUtilizadorDao {
 
+    /** Serializa a criação da primeira conta do tipo indicado na transação do chamador. */
+    public boolean bloquearTipo(Long id) {
+        String sql = "SELECT id FROM tipo_utilizador WHERE id = ? AND ativo = TRUE FOR UPDATE";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao bloquear o tipo de utilizador.", e);
+        }
+    }
+
     @Override
     public TipoUtilizador inserir(TipoUtilizador entity) {
         String sql = "INSERT INTO tipo_utilizador (designacao, descricao, ativo) VALUES (?, ?, ?)";

@@ -126,6 +126,19 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
         }
     }
 
+    public boolean existeContaDoTipo(Long tipoId) {
+        String sql = "SELECT 1 FROM utilizador WHERE tipo_utilizador_id = ? LIMIT 1";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, tipoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao verificar contas do tipo indicado.", e);
+        }
+    }
+
     @Override
     public List<Utilizador> listarTodos() {
         return executarLista(BASE_SELECT + "ORDER BY u.nome");

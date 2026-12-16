@@ -964,6 +964,25 @@ public final class AuthService {
         return utilizador;
     }
 
+    Utilizador registarContaAdministrativaPersistida(TipoUtilizador tipo, String nome, String email,
+                                                     String nif, String palavraPasse) {
+        if (TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao())) {
+            return registarConta(nome, email, nif, palavraPasse, null, true).getUtilizador();
+        }
+        if (!tipo.isAtivo() || !TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao())) {
+            throw new IllegalArgumentException("Indica um tipo de conta ativo: Adulto ou Administrador.");
+        }
+        var conta = validarDadosPerfil(nome, email, nif);
+        conta.setTipoUtilizador(tipo);
+        conta.setPalavraPasse(criarHashPalavraPasse(palavraPasse));
+        conta.setDataRegisto(LocalDateTime.now(relogio));
+        new UtilizadorDaoImpl().inserir(conta);
+        if (conta.getId() == null) {
+            throw new DaoException("O MySQL não devolveu o ID da conta.");
+        }
+        return conta;
+    }
+
     /**
      * Localiza a instância canónica registada em memória pelo seu identificador.
      */

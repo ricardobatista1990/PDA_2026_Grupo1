@@ -78,6 +78,23 @@ final class ContasMySql {
         }
     }
 
+    void guardarBloqueioAdministrativo(Utilizador conta, boolean bloquear) {
+        String sql = "UPDATE utilizador SET bloqueio_administrativo = ?, bloqueado = ?, "
+                + "data_bloqueio = ?, bloqueio_temporario_ate = NULL, tentativas_falhadas = ? WHERE id = ?";
+        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
+            stmt.setBoolean(1, bloquear);
+            stmt.setBoolean(2, conta.isBloqueado());
+            stmt.setTimestamp(3, timestamp(conta.getDataBloqueio()));
+            stmt.setInt(4, conta.getTentativasFalhadas());
+            stmt.setLong(5, conta.getId());
+            if (stmt.executeUpdate() != 1) {
+                throw new DaoException("A conta deixou de existir.");
+            }
+        } catch (SQLException erro) {
+            throw new DaoException("Erro ao gravar o bloqueio administrativo.", erro);
+        }
+    }
+
     private Timestamp timestamp(LocalDateTime valor) {
         return valor == null ? null : Timestamp.valueOf(valor);
     }
