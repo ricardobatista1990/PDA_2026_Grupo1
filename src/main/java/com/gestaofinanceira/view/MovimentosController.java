@@ -173,7 +173,7 @@ final class MovimentosController {
         ComboBox<Rubrica> categoria = escolha(vista, "movement-category-filter");
         VBox linhas = (VBox) vista.lookup("#movement-rows");
         Label estado = (Label) vista.lookup("#movement-history-status");
-        periodo.getItems().setAll(TODOS, MES, TRIMESTRE, ANO);
+        periodo.getItems().setAll(TODOS, MES, TRIMESTRE, ANO, FiltrosHistorico.INTERVALO);
         periodo.setValue(TODOS);
         prepararRubricas(categoria, "Todas as rubricas");
         var participacao = membro();
@@ -181,11 +181,17 @@ final class MovimentosController {
         var disponiveis = consultar(participacao, participacoes, new FiltroMovimentos());
         categoria.getItems().add(null);
         categoria.getItems().addAll(disponiveis.stream().map(Movimento::getRubrica).distinct().toList());
+        var extras = new FiltrosHistorico((VBox) vista.lookup(".filter-panel"), periodo, disponiveis);
         Runnable filtrar = () -> {
-            FiltroMovimentos filtro = filtro(periodo.getValue(), categoria.getValue(), pesquisa.getText());
-            preencherLinhas(linhas, consultar(participacao, participacoes, filtro), navegar, "history-row");
-            estado.setText("");
+            try {
+                var filtro = filtro(periodo.getValue(), categoria.getValue(), pesquisa.getText(), extras);
+                preencherLinhas(linhas, consultar(participacao, participacoes, filtro), navegar, "history-row");
+                estado.setText("");
+            } catch (IllegalArgumentException erro) {
+                estado.setText(erro.getMessage());
+            }
         };
+        extras.ligar(filtrar);
         ControlosView.acao(botao(vista, "movement-filter"), filtrar);
         pesquisa.setOnAction(e -> filtrar.run());
         categoria.setOnAction(e -> filtrar.run());
@@ -193,11 +199,19 @@ final class MovimentosController {
         Button exportar = botao(vista, "movement-export");
         exportar.setText("Exportar CSV");
         ControlosView.acao(exportar, () -> {
-            FiltroMovimentos filtro = filtro(periodo.getValue(), categoria.getValue(), pesquisa.getText());
+            FiltroMovimentos filtro;
+            try {
+                filtro = filtro(periodo.getValue(), categoria.getValue(), pesquisa.getText(), extras);
+            } catch (IllegalArgumentException erro) {
+                estado.setText(erro.getMessage());
+                return;
+            }
             var resultado = conta.usaPersistencia()
                     ? new ExportarMovimentosService(new ConsultaMovimentoService(conta.autenticacao()))
                         .exportar(participacao.getAgregado().getId(), filtro)
                     : exportacao.exportar(participacao, participacoes, movimentos, filtro);
+            preencherLinhas(linhas, ordenarHistorico(resultado.getMovimentos()), navegar, "history-row");
+            estado.setText("");
             if (resultado.isVazio()) {
                 estado.setText("O filtro atual não tem movimentos para exportar.");
                 return;
@@ -213,12 +227,12 @@ final class MovimentosController {
                         ficheiro -> estado.setText("Exportação guardada em " + ficheiro.getFileName() + "."));
             }
         });
-        filtrar.run();
+        preencherLinhas(linhas, disponiveis, navegar, "history-row");
     }
 
-    private FiltroMovimentos filtro(String periodo, Rubrica categoria, String pesquisa) {
+    private FiltroMovimentos filtro(String periodo, Rubrica categoria, String pesquisa, FiltrosHistorico extras) {
         YearMonth mes = YearMonth.now();
-        var filtro = new FiltroMovimentos().rubrica(categoria).pesquisa(pesquisa);
+        var filtro = extras.ler(FiltrosHistorico.INTERVALO.equals(periodo)).rubrica(categoria).pesquisa(pesquisa);
         return switch (periodo) {
             case MES -> filtro.periodo(mes.atDay(1), mes.atEndOfMonth());
             case TRIMESTRE -> filtro.periodo(mes.minusMonths(2).atDay(1), mes.atEndOfMonth());
@@ -230,9 +244,15 @@ final class MovimentosController {
     private List<Movimento> consultar(Membro participacao, List<Membro> participacoes, FiltroMovimentos filtro) {
         var resultado = conta.usaPersistencia()
                 ? new ConsultaMovimentoService(conta.autenticacao()).consultar(participacao.getAgregado().getId(),
-                    filtro.getInicio(), filtro.getFim(), filtro.getRubrica(), null, null, null, null, filtro.getPesquisa())
+                    filtro.getInicio(), filtro.getFim(), filtro.getRubrica(), filtro.getFornecedor(), filtro.getAutor(),
+                    filtro.getTipo(), filtro.getNecessario(), filtro.getPesquisa())
                 : consulta.consultar(participacao, participacoes, movimentos, filtro.getInicio(), filtro.getFim(),
-                    filtro.getRubrica(), null, null, null, null, filtro.getPesquisa());
+                    filtro.getRubrica(), filtro.getFornecedor(), filtro.getAutor(),
+                    filtro.getTipo(), filtro.getNecessario(), filtro.getPesquisa());
+        return ordenarHistorico(resultado);
+    }
+
+    private List<Movimento> ordenarHistorico(List<Movimento> resultado) {
         return resultado.stream().sorted(Comparator.comparing(Movimento::getDataDocumento)
                         .thenComparing(Movimento::getDataRegisto).reversed()).toList();
     }

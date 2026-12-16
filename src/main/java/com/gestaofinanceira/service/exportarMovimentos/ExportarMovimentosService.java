@@ -89,7 +89,7 @@ public class ExportarMovimentosService {
                 rendimentos = rendimentos.add(movimento.getValor());
             }
         }
-        return new ResultadoExportacao(csv.toString(), filtrados.size(), gastos, rendimentos);
+        return new ResultadoExportacao(csv.toString(), filtrados, gastos, rendimentos);
     }
 
     /**

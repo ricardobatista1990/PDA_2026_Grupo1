@@ -47,6 +47,14 @@ import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.DespesaDivididaService;
 import com.gestaofinanceira.service.GestaoContasService;
 import com.gestaofinanceira.service.MovimentoService;
+import com.gestaofinanceira.service.ConsultaMovimentoService;
+import com.gestaofinanceira.service.exportarMovimentos.ExportarMovimentosService;
+import com.gestaofinanceira.service.exportarMovimentos.FiltroMovimentos;
+import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
+import com.gestaofinanceira.model.fornecedor.Fornecedor;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.service.recuperarPassword.ArmazenamentoCodigosEmMemoria;
 import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
@@ -476,6 +484,42 @@ class PersistenciaJdbcIT {
         assertEquals(150, dao.procurarPorMembro(membro.getId()).orElseThrow().getLimiarExcesso());
         servico.guardarPreferenciasPersistidas(agregado.getId(), membro.getId(), null, valor, 70, 95, false);
         assertFalse(dao.procurarPorMembro(membro.getId()).orElseThrow().isAtivo());
+    }
+
+    @Test
+    void historicoEExportacaoPartilhamOsMovimentosFiltrados(@TempDir Path pasta) throws Exception {
+        var auth = autenticacao();
+        var agregado = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var autor = auth.consultarParticipacaoPessoalPersistida().getUtilizador();
+        var rubrica = inserirRubricaDespesa();
+        var loja = new FornecedorDaoImpl().inserir(new Fornecedor("123456789", "Loja de teste", "47111"));
+        var data = LocalDate.of(2026, 3, 5);
+        var movimentos = new MovimentoService(auth);
+        var compra = movimentos.registarMovimento(agregado, rubrica, new BigDecimal("7.00"),
+                data, "Compra principal", null, true, loja);
+        movimentos.registarMovimento(agregado, rubrica, new BigDecimal("3.00"),
+                data, "Compra opcional", null, false, loja);
+        movimentos.registarMovimento(agregado, rubrica, new BigDecimal("2.00"),
+                data, "Compra sem fornecedor", null, true);
+        movimentos.registarMovimento(agregado, rubrica, new BigDecimal("4.00"),
+                data.minusDays(1), "Compra anterior", null, true, loja);
+
+        var filtro = new FiltroMovimentos().periodo(data, data).autor(autor).tipo(TipoRubrica.GASTO)
+                .fornecedor(loja).necessario(true).rubrica(rubrica).pesquisa("Compra");
+        var servico = new ExportarMovimentosService(new ConsultaMovimentoService(auth));
+        var resultado = servico.exportar(agregado.getId(), filtro);
+        assertEquals(1, resultado.getQuantidade());
+        assertEquals(compra.getId(), resultado.getMovimentos().get(0).getId());
+        var ficheiro = servico.guardar(resultado, pasta.resolve("movimentos.csv"));
+        var texto = Files.readString(ficheiro);
+        assertEquals(resultado.getConteudo(), texto);
+        assertTrue(texto.contains("Compra principal"));
+        assertFalse(texto.contains("Compra opcional"));
+        assertFalse(texto.contains("Compra sem fornecedor"));
+        assertFalse(texto.contains("Compra anterior"));
+        filtro.tipo(TipoRubrica.RENDIMENTO);
+        assertTrue(servico.exportar(agregado.getId(), filtro).isVazio());
     }
 
     @Test

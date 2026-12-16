@@ -88,10 +88,17 @@ CREATE TABLE despesa_recorrente (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, periodicidade_id BIGINT NOT NULL REFERENCES periodicidade(id),
     data_inicio DATE NOT NULL, data_fim DATE NOT NULL, ativa BOOLEAN NOT NULL
 );
+CREATE TABLE fornecedor (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, nif VARCHAR(20) NOT NULL UNIQUE,
+    denominacao VARCHAR(255) NOT NULL, cae VARCHAR(10) NOT NULL,
+    validado BOOLEAN NOT NULL DEFAULT FALSE, validado_por_id BIGINT REFERENCES utilizador(id),
+    ativo BOOLEAN NOT NULL DEFAULT TRUE
+);
+
 CREATE TABLE movimento (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, utilizador_id BIGINT NOT NULL REFERENCES utilizador(id),
     agregado_id BIGINT NOT NULL REFERENCES agregado(id), rubrica_id BIGINT NOT NULL REFERENCES rubrica(id),
-    fornecedor_id BIGINT, despesa_recorrente_id BIGINT REFERENCES despesa_recorrente(id),
+    fornecedor_id BIGINT REFERENCES fornecedor(id), despesa_recorrente_id BIGINT REFERENCES despesa_recorrente(id),
     fecho_mensal_id BIGINT REFERENCES fecho_mensal(id), valor DECIMAL(12,2) NOT NULL,
     data_documento DATE NOT NULL, data_registo TIMESTAMP NOT NULL, descricao VARCHAR(120) NOT NULL,
     nome_comercial VARCHAR(120), necessario BOOLEAN NOT NULL, visivel BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL
