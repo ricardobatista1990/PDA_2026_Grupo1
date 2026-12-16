@@ -22,7 +22,10 @@ public class AgregadoDaoImpl implements AgregadoDao {
             ps.setBoolean(3, a.isAtivo());
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) a.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID do agregado.");
+                }
+                a.setId(rs.getLong(1));
             }
             return a;
         } catch (SQLException e) {

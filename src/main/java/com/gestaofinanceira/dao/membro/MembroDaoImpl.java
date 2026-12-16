@@ -54,7 +54,10 @@ public class MembroDaoImpl implements MembroDao {
 
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) m.setId(rs.getLong(1));
+                if (!rs.next()) {
+                    throw new DaoException("O MySQL não devolveu o ID da participação.");
+                }
+                m.setId(rs.getLong(1));
             }
             return m;
         } catch (SQLException e) {

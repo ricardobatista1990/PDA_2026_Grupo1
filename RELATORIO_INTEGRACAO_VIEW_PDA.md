@@ -12,11 +12,27 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 29 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 32 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
+### Integridade das gravações e reversão
+
+- `AgregadoDaoImpl` e `MembroDaoImpl` agora interrompem a inserção se o driver não devolver a chave gerada. Isto evita devolver à aplicação um objeto sem ID. O MySQL local devolveu as três chaves do registo. Forcei a interrupção antes do commit e confirmei, em consultas posteriores por ID, a ausência do utilizador, do agregado e da participação. A ausência de chave no próprio driver não foi reproduzida.
+- Repeti o registo pela interface, a entrada num segundo processo, o arranque em memória e o aviso de servidor indisponível. O JAR contém os 28 FXML e exclui `db.properties`, `integracoes.properties` e a estrutura da base isolada.
+- O primeiro teste de fecho com movimentos falhou por falta de `justificacao` no H2. Completei apenas `src/test/resources/persistencia-isolada.sql` com as duas tabelas de justificação presentes no dump, sem alterar o dump, a estrutura do MySQL ou a base partilhada.
+
+| Operação composta do anexo | Evidência em `PersistenciaJdbcIT` |
+| --- | --- |
+| Registo pessoal e ligação partilhada | Uma falha interna tratada pelo chamador impede o commit exterior. Os três registos desaparecem e o mesmo endereço pode ser registado. Fechar a ligação entregue ao DAO preserva a transação. Uma ligação independente fecha normalmente. |
+| Criação de agregado partilhado | Interrupção após gravar o gestor e o agregado. Só permanece a participação pessoal inicial. |
+| Aceitação de convite | A falha ao atualizar o convite reverte a participação. O convite pode ser aceite numa nova tentativa. |
+| Orçamento e linhas | A divergência entre revisão e cópia do ano anterior reverte o novo rascunho e as linhas. |
+| Despesa dividida | A interrupção após reler a parcela na transação deixa as tabelas de movimentos e parcelas vazias. |
+| Recuperação de conta | A reversão mantém o código por usar e a palavra-passe anterior. A repetição consome o código uma única vez. O teste usa entrega isolada e não valida SMTP. |
+| Fecho e reabertura | A reversão do fecho retira a associação ao movimento. A reversão da reabertura mantém o mês fechado. O motivo e a nota da justificação persistem. |
 
 ### Expiração de convites
 
@@ -229,10 +245,10 @@ O inventário completo, com os caminhos e alterações por ficheiro, está no Gi
 
 | DAOs alterados | Razão |
 | --- | --- |
-| `AgregadoDaoImpl` | Consulta parametrizada da associação pessoal. |
+| `AgregadoDaoImpl` | Consulta parametrizada da associação pessoal e verificação do ID gerado. |
 | `ConviteDaoImpl` | Atualização condicional de um convite ainda pendente. |
 | `FechoMensalDaoImpl` | Precisão temporal do fecho e da reabertura alinhada com DATETIME do dump. |
-| `MembroDaoImpl` | Proteção contra gravações sobre participações encerradas e gravação do estado sem alterar preferências. |
+| `MembroDaoImpl` | Proteção contra gravações sobre participações encerradas e gravação do estado sem alterar preferências e verificação do ID gerado. |
 | `DespesaDivididaDaoImpl` | Consulta de parcelas pendentes por membro e agregado, com filtro de visibilidade do movimento. |
 | `MovimentoDaoImpl` | Consulta de recorrências ocultas elegíveis no arranque, filtros do histórico e reutilização das referências dentro de cada lista. |
 | `PerguntaFrequenteDaoImpl` | Leitura sob bloqueio antes de editar ou alterar a visibilidade e utilização do catálogo de categorias da mesma consulta. |

@@ -3,6 +3,10 @@ package com.gestaofinanceira.integracao;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService;
 import com.gestaofinanceira.controller.alertas.Alerta;
 import com.gestaofinanceira.controller.alertas.AlertaService;
+import com.gestaofinanceira.controller.alertas.JustificacaoService;
+import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.Justificacao_e_Motivo.MotivoJustificacaoDaoImpl;
+import com.gestaofinanceira.model.justificacaoemotivo.MotivoJustificacao;
 import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaService;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
@@ -111,6 +115,99 @@ class PersistenciaJdbcIT {
         if (base != null) {
             base.close();
         }
+    }
+
+    // A falha tem de ocorrer depois das escritas. Uma exceção anterior não prova a reversão.
+    private void reverterDepoisDe(Runnable operacao) {
+        var falha = new IllegalStateException("Interromper antes do commit");
+        var erro = assertThrows(IllegalStateException.class, () -> DatabaseConnection.inTransaction(() -> {
+            operacao.run();
+            throw falha;
+        }));
+        assertSame(falha, erro);
+    }
+
+    @Test
+    void ligacaoPartilhadaSobreviveAoFechoPelosDaosEReverteFalhaInterna() throws Exception {
+        var independente = DatabaseConnection.getConnection();
+        independente.close();
+        assertTrue(independente.isClosed());
+        var auth = autenticacao();
+        var erro = assertThrows(DaoException.class, () -> DatabaseConnection.inTransaction(() -> {
+            try (var partilhada = DatabaseConnection.getConnection()) {
+                assertFalse(partilhada.getAutoCommit());
+            }
+            var conta = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA);
+            assertNotNull(conta.getAgregado().getId());
+            assertNotNull(new MembroDaoImpl().listarTodos().get(0).getId());
+            try (var outra = DatabaseConnection.getConnection()) {
+                assertFalse(outra.isClosed());
+                assertFalse(outra.getAutoCommit());
+            }
+            // Mesmo tratada pelo chamador, uma falha aninhada impede o commit exterior.
+            assertThrows(IllegalArgumentException.class, () -> DatabaseConnection.inTransaction(() -> {
+                throw new IllegalArgumentException("Falha interna");
+            }));
+            return null;
+        }));
+        assertTrue(erro.getMessage().contains("marcada para rollback"));
+        assertTrue(new MembroDaoImpl().listarTodos().isEmpty());
+        assertTrue(new UtilizadorDaoImpl().listarTodos().isEmpty());
+        assertTrue(new AgregadoDaoImpl().listarTodos().isEmpty());
+        assertNotNull(auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getUtilizador().getId());
+    }
+
+    @Test
+    void reverterCriacaoDoAgregadoPartilhadoPreservaApenasOPessoal() {
+        var auth = autenticacao();
+        var pessoal = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var servico = AgregadoService.paraMySql(auth);
+        reverterDepoisDe(() -> {
+            var casa = servico.criarAgregadoPersistido("Casa");
+            assertEquals(1, new MembroDaoImpl().listarPorAgregado(casa.getAgregado().getId()).size());
+        });
+        assertEquals(1, new AgregadoDaoImpl().listarTodos().size());
+        assertEquals(1, new MembroDaoImpl().listarTodos().size());
+        assertEquals(pessoal.getId(), auth.consultarParticipacaoPessoalPersistida().getAgregado().getId());
+    }
+
+    @Test
+    void reverterFechoEReaberturaPreservaAsAssociacoesDosMovimentos() {
+        var auth = autenticacao();
+        var casa = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var data = LocalDate.now().minusMonths(1);
+        var mes = YearMonth.from(data);
+        var agora = LocalDateTime.now().withNano(0);
+        var movimento = new MovimentoService(auth).registarMovimento(casa, inserirRubricaDespesa(),
+                BigDecimal.TEN, data, "Compra", null, true, null);
+        var motivo = new MotivoJustificacaoDaoImpl().inserir(new MotivoJustificacao("Imprevisto", "Despesa inesperada"));
+        var nota = new JustificacaoService(new AlertaService(), auth)
+                .justificar(casa.getId(), movimento.getId(), motivo.getId(), "Reparação urgente");
+        var servico = new FechoService(new DespesaRecorrenteService(true), auth);
+        var fechos = new FechoMensalDaoImpl();
+        var movimentos = new MovimentoDaoImpl();
+        reverterDepoisDe(() -> {
+            var resultado = servico.fecharMes(casa.getId(), mes, agora);
+            assertEquals(resultado.fecho().getId(),
+                    movimentos.procurarPorId(movimento.getId()).orElseThrow().getFechoMensal().getId());
+        });
+        assertTrue(fechos.listarPorAgregado(casa.getId()).isEmpty());
+        assertNull(movimentos.procurarPorId(movimento.getId()).orElseThrow().getFechoMensal());
+
+        var id = servico.fecharMes(casa.getId(), mes, agora).fecho().getId();
+        reverterDepoisDe(() -> {
+            servico.reabrirMes(casa.getId(), mes, agora.plusMinutes(1));
+            assertFalse(fechos.procurarPorId(id).orElseThrow().isBloqueado());
+        });
+        assertTrue(fechos.procurarPorId(id).orElseThrow().isBloqueado());
+        assertEquals(id, movimentos.procurarPorId(movimento.getId()).orElseThrow().getFechoMensal().getId());
+        var justificacoes = new JustificacaoDaoImpl().listarPorMovimento(movimento.getId());
+        assertEquals(1, justificacoes.size());
+        assertEquals(nota.getId(), justificacoes.get(0).getId());
+        assertEquals(motivo.getId(), justificacoes.get(0).getMotivoJustificacao().getId());
+        assertEquals("Reparação urgente", justificacoes.get(0).getNota());
     }
 
     @Test
@@ -903,6 +1000,14 @@ class PersistenciaJdbcIT {
         var rubrica = inserirRubricaDespesa();
         var movimentos = new MovimentoService(autor);
         var total = new BigDecimal("100.01");
+        reverterDepoisDe(() -> {
+            var compra = movimentos.registarDespesaDivididaPorIgual(agregado, rubrica, total, data,
+                    "Compra partilhada", null, true, null, List.of(membro));
+            assertEquals(1, new DespesaDivididaDaoImpl().listarPorMovimento(compra.movimento().getId()).size());
+        });
+        assertTrue(new DespesaDivididaDaoImpl().listarTodos().isEmpty());
+        assertTrue(new MovimentoDaoImpl().listarPorAgregado(agregado.getId()).isEmpty());
+
         var resultado = movimentos.registarDespesaDivididaPorIgual(agregado, rubrica, total, data,
                 "Compra partilhada", null, true, null, List.of(membro));
         var servico = new DespesaDivididaService(membroAuth);
@@ -1108,6 +1213,16 @@ class PersistenciaJdbcIT {
         var pedido = servico.pedirRecuperacaoPersistida(EMAIL);
         String codigo = notificacao.getUltimoEmail().getConteudo();
         assertNotEquals(codigo, pedido.getCodigo());
+        var contas = new UtilizadorDaoImpl();
+        var codigos = new CodigoRecuperacaoDaoImpl();
+        String anterior = contas.procurarPorId(conta.getId()).orElseThrow().getPalavraPasse();
+        reverterDepoisDe(() -> {
+            servico.redefinirPalavraPassePersistida(EMAIL, codigo, SENHA_NOVA, SENHA_NOVA);
+            assertTrue(codigos.procurarPorId(pedido.getId()).orElseThrow().isUsado());
+            assertFalse(anterior.equals(contas.procurarPorId(conta.getId()).orElseThrow().getPalavraPasse()));
+        });
+        assertFalse(codigos.procurarPorId(pedido.getId()).orElseThrow().isUsado());
+        assertTrue(anterior.equals(contas.procurarPorId(conta.getId()).orElseThrow().getPalavraPasse()));
         servico.redefinirPalavraPassePersistida(EMAIL, codigo, SENHA_NOVA, SENHA_NOVA);
         assertTrue(new CodigoRecuperacaoDaoImpl().procurarPorId(pedido.getId()).orElseThrow().isUsado());
         assertNull(servico.validarCodigoPersistido(EMAIL, codigo));
