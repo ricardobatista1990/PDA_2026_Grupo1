@@ -44,18 +44,10 @@ final class ControlosView {
         vista.setBottom(estado);
         conteudo.setVisible(false);
         Callable<T> leitura = mysql ? () -> DatabaseConnection.inTransaction(consulta::call) : consulta;
-        var tarefa = executar(vista, null, estado, leitura, resultado -> {
+        carregar(vista, estado, leitura, resultado -> {
             conteudo.setVisible(true);
             vista.setBottom(null);
             mostrar.accept(resultado);
-        }, false);
-        // Abandonar a página cancela apenas a sua leitura, nunca gravações.
-        javafx.beans.value.ChangeListener<javafx.scene.Scene> cancelar = (obs, anterior, atual) -> {
-            if (atual == null && !tarefa.isDone()) tarefa.cancel(false);
-        };
-        vista.sceneProperty().addListener(cancelar);
-        tarefa.stateProperty().addListener((obs, anterior, atual) -> {
-            if (tarefa.isDone()) vista.sceneProperty().removeListener(cancelar);
         });
     }
 
@@ -74,7 +66,7 @@ final class ControlosView {
         executar(vista, botao, estado, operacao, sucesso, true);
     }
 
-    private static <T> Task<T> executar(BorderPane vista, Button botao, Label estado,
+    private static <T> void executar(BorderPane vista, Button botao, Label estado,
                                      Callable<T> operacao, Consumer<T> sucesso, boolean bloquearVista) {
         var tarefa = new Task<T>() {
             @Override
@@ -112,7 +104,6 @@ final class ControlosView {
             }
         });
         executarEmSegundoPlano(tarefa);
-        return tarefa;
     }
 
     static void erro(Label estado, String texto) {

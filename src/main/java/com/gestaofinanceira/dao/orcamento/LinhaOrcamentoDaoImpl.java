@@ -92,21 +92,12 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
     @Override
     public List<LinhaOrcamento> listarPorOrcamento(Long orcamentoAnualId) {
         String sql = "SELECT id, orcamento_anual_id, rubrica_id, valor_previsto, percentagem_rendimento FROM linha_orcamento WHERE orcamento_anual_id = ?";
-        List<LinhaOrcamento> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, orcamentoAnualId);
             try (ResultSet rs = ps.executeQuery()) {
-                var referencias = new Referencias();
-                while (rs.next()) {
-                    // O catálogo inclui rubricas desativadas que ainda fazem parte do histórico.
-                    if (lista.isEmpty()) {
-                        for (var rubrica : rubricaDao.listarTodos()) referencias.rubricaPorId.put(rubrica.getId(), rubrica);
-                    }
-                    lista.add(mapear(rs, referencias));
-                }
+                return lerLista(rs);
             }
-            return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar LinhaOrcamento por orçamento", e);
         }
@@ -115,22 +106,24 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
     @Override
     public List<LinhaOrcamento> listarTodos() {
         String sql = "SELECT id, orcamento_anual_id, rubrica_id, valor_previsto, percentagem_rendimento FROM linha_orcamento";
-        List<LinhaOrcamento> lista = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
-            var referencias = new Referencias();
-            while (rs.next()) {
-                // O catálogo inclui rubricas desativadas que ainda fazem parte do histórico.
-                if (lista.isEmpty()) {
-                    for (var rubrica : rubricaDao.listarTodos()) referencias.rubricaPorId.put(rubrica.getId(), rubrica);
-                }
-                lista.add(mapear(rs, referencias));
-            }
-            return lista;
+            return lerLista(rs);
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar todas as LinhaOrcamento", e);
         }
+    }
+
+    private List<LinhaOrcamento> lerLista(ResultSet rs) throws SQLException {
+        var lista = new ArrayList<LinhaOrcamento>();
+        var referencias = new Referencias();
+        // Inclui rubricas desativadas que ainda fazem parte do histórico.
+        for (var rubrica : rubricaDao.listarTodos()) {
+            referencias.rubricaPorId.put(rubrica.getId(), rubrica);
+        }
+        while (rs.next()) lista.add(mapear(rs, referencias));
+        return lista;
     }
 
     @Override

@@ -494,8 +494,7 @@ final class MovimentosController {
         ControlosView.acao(carregar, () -> {
             guardar.setDisable(true);
             boolean carregarPeriodos = conta.usaPersistencia() && original == null;
-            boolean atualizarCatalogo = !categorias.isEmpty();
-            ControlosView.executar(vista, carregar, estado, () -> new Catalogos(rubricasAtivas(atualizarCatalogo),
+            ControlosView.executar(vista, carregar, estado, () -> new Catalogos(catalogo().listar(false),
                     carregarPeriodos ? servicos().periodicidadeDao.listarTodos() : List.of()), catalogos -> {
                 var lista = catalogos.rubricas();
                 periodos.clear();
@@ -1260,16 +1259,11 @@ final class MovimentosController {
             ControlosView.executarConta(vista, guardar, estado, () -> original == null
                     ? servico.criar(sessao, texto, escolhido.get())
                     : servico.editarNomeEEstado(sessao, original, texto, ativo), nova -> {
-                if (conta.usaPersistencia()) servicos().invalidarRubricas();
                 selecionarRubrica(formulario, null);
                 estado.setText("Rubrica guardada · " + nova.getNome());
                 carregar.fire();
             });
         });
-    }
-
-    List<Rubrica> rubricasAtivas(boolean atualizar) {
-        return conta.usaPersistencia() ? servicos().rubricasAtivas(atualizar) : catalogo().listar(false);
     }
 
     CatalogoRubricasService catalogo() {

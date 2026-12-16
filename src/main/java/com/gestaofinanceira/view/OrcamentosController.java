@@ -501,10 +501,8 @@ final class OrcamentosController {
         };
         tipo.valueProperty().addListener((obs, anterior, atual) -> filtrar.run());
         var carregar = botao("Carregar catálogo", "outline-button", () -> { });
-        ControlosView.acao(carregar, () -> {
-            boolean atualizarCatalogo = !catalogo.isEmpty();
-            ControlosView.executar(vista, carregar, estado,
-                () -> movimentos.rubricasAtivas(atualizarCatalogo), lista -> {
+        ControlosView.acao(carregar, () -> ControlosView.executar(vista, carregar, estado,
+                () -> movimentos.catalogo().listar(false), lista -> {
                     catalogo.clear();
                     for (var linha : doAno) catalogo.add(linha.getRubrica());
                     for (var rubrica : lista) {
@@ -512,8 +510,7 @@ final class OrcamentosController {
                     }
                     filtrar.run();
                     if (lista.isEmpty()) estado.setText("O catálogo não tem rubricas ativas.");
-                });
-        });
+                }));
         var acoes = new FlowPane(8, 8, carregar, adicionar, alterar, retirar, confirmar,
                 acaoRascunho(vista, plano, estado, navegar));
         acoes.getStyleClass().add("responsive-actions");
