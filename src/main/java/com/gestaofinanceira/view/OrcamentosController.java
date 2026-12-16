@@ -59,6 +59,10 @@ final class OrcamentosController {
         return new OrcamentoService(movimentos.autenticacao());
     }
 
+    private FechoService fechoPersistido() {
+        return new FechoService(new DespesaRecorrenteService(true), movimentos.autenticacao());
+    }
+
     private List<OrcamentoAnual> planosPessoais() {
         if (movimentos.usaPersistencia()) {
             return orcamentosPersistidos().consultarOrcamentos(movimentos.membro().getAgregado().getId());
@@ -287,7 +291,9 @@ final class OrcamentosController {
     }
 
     void ligarFechos(BorderPane vista) {
-        texto(vista, "page-subtitle", "Fechos desta execução · o período selecionado aplica-se às três ações");
+        texto(vista, "page-subtitle", movimentos.usaPersistencia()
+                ? "Fechos guardados no MySQL · o período selecionado aplica-se às três ações"
+                : "Fechos desta execução · o período selecionado aplica-se às três ações");
         var fecharMes = (VBox) vista.lookup("#close-month-card");
         var reabrirMes = (VBox) vista.lookup("#reopen-month-card");
         var fecharAno = (VBox) vista.lookup("#close-year-card");
@@ -339,6 +345,13 @@ final class OrcamentosController {
         };
         ControlosView.acao(fechar, () -> guardar(estado, () -> {
             if (confirmar(vista, "Fechar o mês " + periodo + "?")) {
+                if (movimentos.usaPersistencia()) {
+                    var resultado = fechoPersistido().fecharMes(agregado.getId(), periodo, LocalDateTime.now());
+                    estado.setText("Mês fechado e guardado no MySQL · "
+                            + resultado.movimentosAssociados().size() + " movimentos associados.");
+                    atualizar.run();
+                    return;
+                }
                 var configuracao = alertas.configuracaoDoMembro(membro, List.of());
                 var resultado = fecho.fecharMes(agregado, periodo, LocalDateTime.now(), movimentos.fechosPessoais(),
                         planosPessoais(), movimentos.movimentosPessoais(), linhasPessoais(), configuracao, List.of());
@@ -352,6 +365,12 @@ final class OrcamentosController {
         }));
         ControlosView.acao(reabrir, () -> guardar(estado, () -> {
             if (confirmar(vista, "Reabrir o mês " + periodo + "?")) {
+                if (movimentos.usaPersistencia()) {
+                    fechoPersistido().reabrirMes(agregado.getId(), periodo, LocalDateTime.now());
+                    estado.setText("Mês reaberto no MySQL. Podes voltar a alterar os movimentos.");
+                    atualizar.run();
+                    return;
+                }
                 fecho.reabrirMes(agregado, periodo, LocalDateTime.now(), movimentos.fechosPessoais(), planosPessoais());
                 estado.setText("Mês reaberto. Podes voltar a alterar os movimentos deste período.");
                 atualizar.run();
@@ -359,6 +378,14 @@ final class OrcamentosController {
         }));
         ControlosView.acao(anualBotao, () -> guardar(estado, () -> {
             if (confirmar(vista, "Fechar o ano " + periodo.getYear() + "?")) {
+                if (movimentos.usaPersistencia()) {
+                    var resultado = fechoPersistido().fecharAno(agregado.getId(), periodo.getYear(), LocalDateTime.now());
+                    estado.setText("Ano fechado no MySQL · saldo " + moeda(resultado.visaoAnual().saldo())
+                            + (resultado.temProposta() ? " · valores para o próximo ano calculados: "
+                            + resultado.linhasPropostas().size() + " rubricas. A proposta não foi aplicada." : ""));
+                    atualizar.run();
+                    return;
+                }
                 var plano = planoSelecionado();
                 var resultado = fecho.fecharAno(plano, LocalDateTime.now(), consultarLinhas(plano), linhasPessoais(),
                         planosPessoais(), movimentos.fechosPessoais(), movimentos.movimentosPessoais());

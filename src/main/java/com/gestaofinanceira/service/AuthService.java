@@ -1,6 +1,7 @@
 package com.gestaofinanceira.service;
 
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
@@ -539,6 +540,7 @@ public final class AuthService {
             if (recusada != null) {
                 throw recusada;
             }
+            guardarUtilizadorPersistido((UtilizadorRegistado) sessaoAtual.getUtilizador());
             return sessaoAtual;
         } catch (RuntimeException erro) {
             sessaoAtual = null;
@@ -552,6 +554,32 @@ public final class AuthService {
             throw new IllegalStateException("A conta não está guardada na base de dados.");
         }
         return new ContasMySql().consultarParticipacaoPessoal(utilizador.getId());
+    }
+
+    /** Valida o perfil pelas regras existentes e grava os campos na conta MySQL. */
+    public Utilizador editarPerfilPersistido(Utilizador utilizador, String palavraPasseAtual,
+                                             String nome, String email, String nif, String novaPalavraPasse) {
+        Utilizador atualizado = editarPerfil(utilizador, palavraPasseAtual, nome, email, nif, novaPalavraPasse);
+        try {
+            DatabaseConnection.inTransaction(() -> {
+                if (!new UtilizadorDaoImpl().atualizar(atualizado)) {
+                    throw new IllegalStateException("A conta deixou de existir na base de dados.");
+                }
+                return null;
+            });
+            return atualizado;
+        } catch (RuntimeException erro) {
+            // A sessão editada não fica ativa com dados diferentes dos que estão guardados.
+            terminarSessao();
+            throw erro;
+        }
+    }
+
+    private void guardarUtilizadorPersistido(UtilizadorRegistado utilizador) {
+        utilizadores.removeIf(existente -> utilizador.getId().equals(existente.getId()));
+        utilizadoresPorEmail.entrySet().removeIf(entrada -> utilizador.getId().equals(entrada.getValue().getId()));
+        utilizadores.add(utilizador);
+        utilizadoresPorEmail.put(normalizarEmail(utilizador.getEmail()), utilizador);
     }
 
     /**

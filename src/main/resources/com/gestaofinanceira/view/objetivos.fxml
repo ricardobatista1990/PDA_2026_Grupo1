@@ -51,10 +51,10 @@
                 <VBox id="create-goal" GridPane.rowIndex="2" GridPane.columnSpan="3" spacing="12" styleClass="card, create-goal-panel">
                     <Label text="Criar uma meta" styleClass="section-title"/>
                     <GridPane hgap="12" vgap="8" styleClass="goal-form-grid">
-                        <VBox spacing="6" GridPane.columnIndex="0"><Label text="Nome" styleClass="caption, muted"/><TextField text="Novo objetivo" styleClass="soft-field"/></VBox>
+                        <VBox spacing="6" GridPane.columnIndex="0"><Label text="Nome" styleClass="caption, muted"/><TextField id="goal-description" promptText="Nome da meta" styleClass="soft-field"/></VBox>
                         <VBox spacing="6" GridPane.columnIndex="1"><Label text="Valor alvo (€)" styleClass="caption, muted"/><TextField id="goal-target" promptText="0,00" styleClass="soft-field"/></VBox>
                         <VBox spacing="6" GridPane.columnIndex="2"><Label text="Prazo" styleClass="caption, muted"/><DatePicker id="goal-deadline" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                        <Button text="Criar meta" GridPane.columnIndex="3" styleClass="action-button"/>
+                        <Button id="goal-save" text="Criar meta" GridPane.columnIndex="3" styleClass="action-button"/>
                     </GridPane>
                 </VBox>
             </GridPane>

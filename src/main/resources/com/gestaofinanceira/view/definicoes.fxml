@@ -29,10 +29,10 @@
                         <Label text="Avisos de orçamento" styleClass="caption, muted"/>
                         <GridPane id="settings-alert-grid" hgap="10" vgap="8" styleClass="form-grid">
                             <VBox spacing="5"><Label text="Estado" styleClass="caption, muted"/><ComboBox id="budget-alert-mode" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                            <VBox spacing="5" GridPane.columnIndex="1"><Label text="Limite (%) · 0–100" styleClass="caption, muted"/><TextField id="budget-warning-percent" text="80" promptText="80" styleClass="soft-field"/></VBox>
-                            <VBox spacing="5" GridPane.columnIndex="2"><Label text="Avisar a partir de (€)" styleClass="caption, muted"/><TextField id="budget-warning-euros" text="537,60" promptText="0,00" styleClass="soft-field"/></VBox>
+                            <VBox spacing="5" GridPane.columnIndex="1"><Label text="Limite de aviso (%)" styleClass="caption, muted"/><TextField id="budget-warning-percent" text="80" promptText="80" styleClass="soft-field"/></VBox>
+                            <VBox spacing="5" GridPane.columnIndex="2"><Label text="Limite de excesso (%)" styleClass="caption, muted"/><TextField id="budget-warning-euros" text="100" promptText="100" styleClass="soft-field"/></VBox>
                         </GridPane>
-                        <Label text="Exemplo: 672,00 € × 80% = 537,60 € · valores demonstrativos" wrapText="true" styleClass="caption, muted"/>
+                        <Label text="Os limiares são percentagens do orçamento mensal por rubrica." wrapText="true" styleClass="caption, muted"/>
                     </VBox>
                     <VBox spacing="5"><Label text="Moeda" styleClass="caption, muted"/><ComboBox id="settings-currency" maxWidth="Infinity" styleClass="soft-field"/></VBox>
                     <Label text="Sessão iniciada · Conta protegida por palavra-passe." wrapText="true" styleClass="settings-status, small"/>
@@ -47,7 +47,7 @@
                         </FlowPane>
                     </VBox>
                     <HBox alignment="CENTER_RIGHT" styleClass="settings-save-row">
-                        <Button text="Guardar preferências" styleClass="action-button"/>
+                        <Button id="settings-save" text="Guardar preferências" styleClass="action-button"/>
                     </HBox>
                 </VBox>
 

@@ -3,11 +3,16 @@ package com.gestaofinanceira.view;
 import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.analise.Indicadores;
 import com.gestaofinanceira.controller.alertas.AlertaService;
+import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaService;
+import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
+import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
 import com.gestaofinanceira.model.movimentos.Movimento;
+import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.service.ConsultaMovimentoService;
@@ -66,6 +71,7 @@ final class MovimentosController {
     private boolean editar;
     private Rascunho rascunho;
     private LeituraFatura leitura;
+    private ObjetivoPoupanca objetivoSelecionado;
 
     private record Rascunho(Movimento original, String tipo, Rubrica rubrica, String descricao, String valor,
                             String nomeComercial, String data, boolean necessaria) {
@@ -106,11 +112,17 @@ final class MovimentosController {
 
     List<Movimento> movimentosPessoais() {
         var agregado = membro().getAgregado();
+        if (conta.usaPersistencia()) {
+            return new MovimentoDaoImpl().listarPorAgregado(agregado.getId());
+        }
         return movimentos.stream().filter(movimento -> movimento.getAgregado() == agregado).toList();
     }
 
     List<FechoMensal> fechosPessoais() {
         var agregado = membro().getAgregado();
+        if (conta.usaPersistencia()) {
+            return new FechoMensalDaoImpl().listarPorAgregado(agregado.getId());
+        }
         return fechos.stream().filter(fecho -> fecho.getAgregado() == agregado).toList();
     }
 
@@ -487,7 +499,11 @@ final class MovimentosController {
     }
 
     private String estadoAlerta(Membro membro, BigDecimal despesa, BigDecimal previsto) {
-        var configuracao = alertas.configuracaoDoMembro(membro, List.of());
+        var configuracoes = conta.usaPersistencia()
+                ? new com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl()
+                    .procurarPorMembro(membro.getId()).stream().toList()
+                : List.<com.gestaofinanceira.model.alertas.ConfiguracaoAlertas>of();
+        var configuracao = alertas.configuracaoDoMembro(membro, configuracoes);
         return switch (alertas.corDoGasto(despesa, previsto, configuracao)) {
             case VERDE -> "Dentro do limite";
             case LARANJA -> "Atenção";
@@ -497,18 +513,95 @@ final class MovimentosController {
 
     void ligarPoupanca(BorderPane vista, List<LinhaOrcamento> linhas) {
         var numeros = indicadores(YearMonth.now(), linhas);
-        texto(vista, "page-subtitle", "Indicadores do mês desta execução");
+        texto(vista, "page-subtitle", conta.usaPersistencia()
+                ? "Indicadores e metas guardados no MySQL" : "Indicadores do mês desta execução");
         texto(vista, "savings-rate", numeros.taxaPoupanca() == null ? "—"
                 : NumberFormat.getNumberInstance(PORTUGAL).format(numeros.taxaPoupanca()) + "%");
         texto(vista, "savings-balance-title", "Saldo do mês");
         texto(vista, "savings-balance", moeda(numeros.saldo()));
-        texto(vista, "savings-goals", "—");
+        var servico = conta.usaPersistencia() ? new ObjetivosPoupancaService(conta.autenticacao()) : null;
+        var sessao = conta.sessao().orElseThrow();
+        var agregadoId = membro().getAgregado().getId();
+        var objetivos = conta.usaPersistencia()
+                ? servico.listarObjetivos(sessao, agregadoId, true) : List.<ObjetivoPoupanca>of();
+        texto(vista, "savings-goals", Long.toString(objetivos.stream().filter(ObjetivoPoupanca::isAtivo).count()));
         var cartoes = (HBox) vista.lookup("#goal-cards");
-        cartoes.getChildren().setAll(ControlosView.mensagem("Para consultar ou gerir metas é necessária uma conta "
-                + "com participação persistida no agregado do orçamento."));
+        cartoes.getChildren().clear();
+        if (objetivos.isEmpty()) {
+            cartoes.getChildren().add(ControlosView.mensagem("Ainda não há metas de poupança guardadas."));
+        }
+        for (ObjetivoPoupanca objetivo : objetivos) {
+            var titulo = new Label(objetivo.getDescricao());
+            titulo.getStyleClass().add("section-title");
+            var valor = ControlosView.mensagem("Objetivo · " + moeda(objetivo.getValorAlvo()));
+            var prazo = ControlosView.mensagem("Prazo · " + objetivo.getPrazo());
+            var estado = ControlosView.mensagem(objetivo.isAtivo() ? "Ativa" : "Inativa");
+            var editar = new Button("Editar");
+            editar.getStyleClass().add("outline-button");
+            editar.setOnAction(evento -> {
+                objetivoSelecionado = objetivo;
+                ((TextField) vista.lookup("#goal-description")).setText(objetivo.getDescricao());
+                ((TextField) vista.lookup("#goal-target")).setText(objetivo.getValorAlvo().toPlainString());
+                ((DatePicker) vista.lookup("#goal-deadline")).setValue(objetivo.getPrazo());
+                botao(vista, "goal-save").setText("Guardar alterações");
+            });
+            var alternar = new Button(objetivo.isAtivo() ? "Desativar" : "Ativar");
+            alternar.getStyleClass().add("outline-button");
+            alternar.setOnAction(evento -> {
+                try {
+                    servico.alternarAtivo(sessao, objetivo);
+                    ligarPoupanca(vista, linhas);
+                } catch (RuntimeException erro) {
+                    estado.setText(erro.getMessage());
+                }
+            });
+            var cartao = new VBox(10, titulo, valor, prazo, estado, editar, alternar);
+            cartao.getStyleClass().addAll("card", "goal-card");
+            HBox.setHgrow(cartao, Priority.ALWAYS);
+            cartoes.getChildren().add(cartao);
+        }
         var formulario = (VBox) vista.lookup("#create-goal");
-        formulario.getChildren().setAll(ControlosView.mensagem("A criação de metas fica disponível após a ligação "
-                + "da sessão ao orçamento persistido."));
+        texto(vista, "page-subtitle", conta.usaPersistencia()
+                ? "Indicadores e metas guardados no MySQL" : "Indicadores do mês desta execução");
+        var descricao = (TextField) vista.lookup("#goal-description");
+        var alvo = (TextField) vista.lookup("#goal-target");
+        var prazo = (DatePicker) vista.lookup("#goal-deadline");
+        var guardar = botao(vista, "goal-save");
+        if (!conta.usaPersistencia()) {
+            guardar.setDisable(true);
+            formulario.getChildren().add(ControlosView.mensagem("A gravação de metas requer o modo MySQL."));
+            return;
+        }
+        var orcamentoDoAno = servico.listarOrcamentosAcessiveis(sessao).stream()
+                .filter(o -> o.getAno() == YearMonth.now().getYear()).findFirst().orElse(null);
+        Label estado = ControlosView.mensagem(orcamentoDoAno == null
+                ? "Cria um orçamento anual em preparação para associar a meta."
+                : "A meta fica associada ao orçamento de " + orcamentoDoAno.getAno() + ".");
+        guardar.setDisable(orcamentoDoAno == null);
+        ControlosView.acao(guardar, () -> {
+            try {
+                BigDecimal valor = new BigDecimal(alvo.getText().replace(',', '.'));
+                if (objetivoSelecionado == null) {
+                    servico.criar(sessao, orcamentoDoAno, descricao.getText(), valor, prazo.getValue());
+                } else {
+                    servico.editar(sessao, objetivoSelecionado, objetivoSelecionado.getOrcamentoAnual(),
+                            descricao.getText(), valor, prazo.getValue());
+                }
+                objetivoSelecionado = null;
+                descricao.clear();
+                alvo.clear();
+                prazo.setValue(null);
+                guardar.setText("Criar meta");
+                ligarPoupanca(vista, linhas);
+            } catch (NumberFormatException erro) {
+                estado.setText("Indica um valor alvo válido.");
+            } catch (RuntimeException erro) {
+                estado.setText(erro.getMessage());
+            }
+        });
+        formulario.getChildren().removeIf(no -> "goal-status".equals(no.getId()));
+        estado.setId("goal-status");
+        formulario.getChildren().add(estado);
     }
 
     void ligarCatalogo(BorderPane vista) {

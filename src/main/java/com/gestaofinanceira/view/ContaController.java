@@ -130,7 +130,8 @@ final class ContaController {
         email.setText(conta.getEmail());
         nif.setText(conta.getNif());
         vista.lookup("#profile-language").setDisable(true);
-        estado.setText("As alterações ficam em memória até fechares a aplicação.");
+        estado.setText(persistencia ? "As alterações de perfil serão guardadas no MySQL."
+                : "As alterações ficam em memória até fechares a aplicação.");
         ControlosView.acao(guardar, () -> {
             String nomeConta = nome.getText();
             String endereco = email.getText();
@@ -141,7 +142,9 @@ final class ContaController {
             novaSenha.clear();
             ControlosView.executarConta(vista, guardar, estado, () -> {
                 try {
-                    return autenticacao.editarPerfil(conta, palavraPasse, nomeConta, endereco, nifConta, nova);
+                    return persistencia
+                            ? autenticacao().editarPerfilPersistido(conta, palavraPasse, nomeConta, endereco, nifConta, nova)
+                            : autenticacao().editarPerfil(conta, palavraPasse, nomeConta, endereco, nifConta, nova);
                 } finally {
                     if (!autenticacao.temSessaoAtiva()) {
                         javafx.application.Platform.runLater(() -> navegar.accept("entrar"));
@@ -151,7 +154,7 @@ final class ContaController {
                 nome.setText(atualizado.getNome());
                 email.setText(atualizado.getEmail());
                 nif.setText(atualizado.getNif());
-                estado.setText("Perfil atualizado nesta execução.");
+                estado.setText(persistencia ? "Perfil atualizado no MySQL." : "Perfil atualizado nesta execução.");
             });
         });
     }

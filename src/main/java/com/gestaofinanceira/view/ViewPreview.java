@@ -250,10 +250,6 @@ public final class ViewPreview extends Application {
             mostrarIndisponivel(vista, ecra);
             return;
         }
-        if (conta.usaPersistencia() && List.of("perfil", "fecho").contains(ecra)) {
-            mostrarIndisponivel(vista, ecra);
-            return;
-        }
         switch (ecra) {
             case "entrar" -> {
                 if (autenticado) {
@@ -269,7 +265,8 @@ public final class ViewPreview extends Application {
             }
             case "criar-conta" -> conta.ligarRegisto(vista, navegar);
             case "perfil" -> {
-                setLabelText(vista, "#page-subtitle", "Dados da conta nesta execução");
+                setLabelText(vista, "#page-subtitle", conta.usaPersistencia()
+                        ? "Dados da conta guardados no MySQL" : "Dados da conta nesta execução");
                 conta.ligarPerfil(vista, navegar);
             }
             case "help" -> {
@@ -297,22 +294,7 @@ public final class ViewPreview extends Application {
             case "fecho" -> orcamentos.ligarFechos(vista);
             case "settings" -> {
                 setLabelText(vista, "#page-subtitle", "Conta e opções de gestão");
-                Node preferencias = vista.lookup("#settings-preferences");
-                for (String id : List.of("settings-worker-type", "settings-income", "budget-alert-mode",
-                        "budget-warning-percent", "budget-warning-euros", "settings-currency")) {
-                    Node campo = vista.lookup("#" + id);
-                    campo.setDisable(true);
-                    if (campo instanceof TextField texto) {
-                        texto.clear();
-                    } else if (campo instanceof ComboBox<?> escolha) {
-                        escolha.getItems().clear();
-                    }
-                }
-                for (Node node : preferencias.lookupAll(".label")) {
-                    if (node instanceof Label label && label.getText().startsWith("Exemplo:")) {
-                        label.setText("As preferências de orçamento requerem uma conta persistida.");
-                    }
-                }
+                ligarPreferencias(vista);
                 ControlosView.acao((Button) vista.lookup("#logout"), () -> {
                     conta.autenticacao().terminarSessao();
                     aggregateContext = false;
@@ -350,6 +332,82 @@ public final class ViewPreview extends Application {
                 ? "Configuração local válida. O estado dos serviços remotos não foi verificado."
                 : "A configuração local de SMTP ou NIF está incompleta ou inválida.")));
         verificar.fire();
+    }
+
+    private void ligarPreferencias(BorderPane vista) {
+        if (!conta.usaPersistencia()) {
+            for (String id : List.of("settings-worker-type", "settings-income", "budget-alert-mode",
+                    "budget-warning-percent", "budget-warning-euros", "settings-currency", "settings-save")) {
+                vista.lookup("#" + id).setDisable(true);
+            }
+            return;
+        }
+        var membro = conta.membroPersistido();
+        var tipos = new com.gestaofinanceira.dao.membro.TipoTrabalhadorDaoImpl().listarTodos();
+        @SuppressWarnings("unchecked")
+        ComboBox<String> trabalhador = (ComboBox<String>) vista.lookup("#settings-worker-type");
+        trabalhador.getItems().setAll(tipos.stream().map(com.gestaofinanceira.model.membro.TipoTrabalhador::getDesignacao).toList());
+        if (membro.getTipoTrabalhador() != null) {
+            trabalhador.setValue(membro.getTipoTrabalhador().getDesignacao());
+        }
+        trabalhador.setDisable(tipos.isEmpty());
+        TextField rendimento = (TextField) vista.lookup("#settings-income");
+        rendimento.setText(membro.getRendimentoMensal() == null ? ""
+                : membro.getRendimentoMensal().toPlainString().replace('.', ','));
+
+        var dao = new com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl();
+        var configuracao = dao.procurarPorMembro(membro.getId())
+                .orElseGet(() -> new com.gestaofinanceira.model.alertas.ConfiguracaoAlertas(membro));
+        @SuppressWarnings("unchecked")
+        ComboBox<String> modo = (ComboBox<String>) vista.lookup("#budget-alert-mode");
+        modo.getItems().setAll("Ativo", "Inativo");
+        modo.setValue(configuracao.isAtivo() ? "Ativo" : "Inativo");
+        ((TextField) vista.lookup("#budget-warning-percent")).setText(Integer.toString(configuracao.getLimiarAviso()));
+        ((TextField) vista.lookup("#budget-warning-euros")).setText(Integer.toString(configuracao.getLimiarExcesso()));
+        vista.lookup("#settings-currency").setDisable(true);
+        var status = (Label) vista.lookup(".settings-status");
+        status.setText("Tipo de trabalhador, rendimento e limiares guardados por participação.");
+        Button guardar = (Button) vista.lookup("#settings-save");
+        ControlosView.acao(guardar, () -> {
+            try {
+                String textoRendimento = rendimento.getText().trim().replace(',', '.');
+                BigDecimal valor = textoRendimento.isEmpty() ? null : new BigDecimal(textoRendimento);
+                int aviso = Integer.parseInt(((TextField) vista.lookup("#budget-warning-percent")).getText().trim());
+                int excesso = Integer.parseInt(((TextField) vista.lookup("#budget-warning-euros")).getText().trim());
+                var tipoEscolhido = tipos.stream().filter(tipo -> tipo.getDesignacao().equals(trabalhador.getValue()))
+                        .findFirst().orElse(null);
+                ControlosView.executar(vista, guardar, status, () -> {
+                    configuracao.definirLimiares(aviso, excesso);
+                    configuracao.setAtivo("Ativo".equals(modo.getValue()));
+                    var tipoAnterior = membro.getTipoTrabalhador();
+                    var rendimentoAnterior = membro.getRendimentoMensal();
+                    membro.setTipoTrabalhador(tipoEscolhido);
+                    membro.setRendimentoMensal(valor);
+                    try {
+                        com.gestaofinanceira.dao.DatabaseConnection.inTransaction(() -> {
+                            if (!new com.gestaofinanceira.dao.membro.MembroDaoImpl().atualizar(membro)) {
+                                throw new IllegalStateException("A participação deixou de existir.");
+                            }
+                            if (configuracao.getId() == null) {
+                                dao.inserir(configuracao);
+                            } else if (!dao.atualizar(configuracao)) {
+                                throw new IllegalStateException("A configuração de alertas deixou de existir.");
+                            }
+                            return null;
+                        });
+                        return "Preferências guardadas no MySQL.";
+                    } catch (RuntimeException erro) {
+                        membro.setTipoTrabalhador(tipoAnterior);
+                        membro.setRendimentoMensal(rendimentoAnterior);
+                        throw erro;
+                    }
+                }, status::setText);
+            } catch (NumberFormatException erro) {
+                status.setText("Indica rendimento e limiares em formato válido.");
+            } catch (RuntimeException erro) {
+                status.setText(erro.getMessage());
+            }
+        });
     }
 
     private void mostrarIndisponivel(BorderPane vista, String ecra) {
