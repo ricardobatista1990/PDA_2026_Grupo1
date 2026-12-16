@@ -53,11 +53,21 @@ CREATE TABLE rubrica (
 );
 CREATE TABLE orcamento_anual (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, agregado_id BIGINT NOT NULL REFERENCES agregado(id),
-    ano INT NOT NULL, data_confirmacao TIMESTAMP, data_fecho TIMESTAMP, ativo BOOLEAN NOT NULL
+    ano INT NOT NULL, data_confirmacao TIMESTAMP, data_fecho TIMESTAMP, ativo BOOLEAN NOT NULL,
+    UNIQUE (agregado_id, ano)
+);
+CREATE TABLE linha_orcamento (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, orcamento_anual_id BIGINT NOT NULL REFERENCES orcamento_anual(id),
+    rubrica_id BIGINT NOT NULL REFERENCES rubrica(id), valor_previsto DECIMAL(12,2) NOT NULL,
+    percentagem_rendimento DECIMAL(8,2), UNIQUE (orcamento_anual_id, rubrica_id)
 );
 CREATE TABLE fecho_mensal (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, agregado_id BIGINT NOT NULL REFERENCES agregado(id),
     ano INT NOT NULL, mes INT NOT NULL, data_fecho TIMESTAMP, data_reabertura TIMESTAMP
+);
+CREATE TABLE configuracao_alertas (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, membro_id BIGINT NOT NULL UNIQUE REFERENCES membro(id),
+    limiar_aviso INT NOT NULL, limiar_excesso INT NOT NULL, ativo BOOLEAN NOT NULL
 );
 CREATE TABLE periodicidade (
     id BIGINT PRIMARY KEY, designacao VARCHAR(50) NOT NULL, descricao VARCHAR(255) NOT NULL, numero_dias INT NOT NULL

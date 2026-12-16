@@ -219,7 +219,7 @@ O perfil Maven de teste `jdbc-isolado` executa `PersistenciaJdbcIT` com H2 em mo
 mvn -Pjdbc-isolado test
 ```
 
-- Os seis casos passaram: registo atómico e novo login, bloqueio persistido após falhas no perfil, rollback da participação quando falha a aceitação de um convite, recuperação com preservação do bloqueio administrativo, gestão de rubricas e disponibilização de ocorrências recorrentes.
+- Os oito casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento e fecho anual.
 - A suite normal continua a executar os 122 testes existentes sem o perfil. A escrita no MySQL real continua a exigir um ambiente de testes autorizado.
 
 
@@ -235,3 +235,10 @@ mvn -Pjdbc-isolado test
 - `FechoService.tornarVisiveisNoArranque` tem uma versão JDBC que confirma a participação ativa da sessão no agregado e reutiliza a regra de recorrência para disponibilizar os movimentos até ao fim do mês atual. A autorização de Gestor continua a ser exigida para fechar e reabrir meses.
 - `MovimentoDaoImpl` carrega apenas ocorrências ativas, ocultas e elegíveis do agregado. A transação guarda as alterações de visibilidade em conjunto, sem criar fechos nem mexer nas ocorrências eliminadas ou futuras.
 - O teste JDBC isolado confirmou a releitura das novas flags, o rollback quando a gravação da segunda ocorrência falha, a recusa de acesso sem participação e a repetição sem alterações adicionais. Falta chamar o serviço no arranque da View e validar a escrita num MySQL de testes.
+
+
+## Gravações concorrentes de orçamento e fecho anual
+
+- `OrcamentoService` bloqueia o agregado antes do orçamento e confirma a participação do Gestor dentro da transação. A criação, a edição de linhas, a confirmação, a eliminação e a geração de propostas seguem a mesma ordem que o fecho anual.
+- O teste de concorrência em H2 confirmou que uma edição aguarda o agregado bloqueado por outra ligação. Após o encerramento do agregado, uma nova tentativa é recusada e os dados ficam como estavam. O teste de fecho anual confirmou a exigência dos doze meses, a releitura da data de fecho e a recusa da reabertura. A proposta calculada continua a ser devolvida para confirmação posterior, conforme o comportamento existente.
+- O percurso JavaFX em JDBC isolado confirmou o cadastro, a autenticação, o orçamento e a releitura após nova entrada. Os três modos de proposta e o rollback das respetivas linhas voltaram a passar no percurso isolado. A validação de gravações num MySQL de testes permanece pendente.

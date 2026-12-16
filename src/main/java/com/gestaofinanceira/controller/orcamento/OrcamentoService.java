@@ -2,6 +2,7 @@ package com.gestaofinanceira.controller.orcamento;
 
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDao;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDao;
@@ -24,6 +25,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * Gerir o orçamento anual (PK2, cartão D08): UC07 Definir, UC15 Editar e UC16 Eliminar.
@@ -37,9 +39,8 @@ import java.util.Objects;
  *   <li>totais, saldo previsto e aviso de orçamento deficitário (RF-ORC-06 e RF-ORC-07).</li>
  * </ul>
  *
- * <p><b>Não grava nada</b> (sem JDBC/MySQL nesta fase): recebe as listas já carregadas,
- * verifica as regras e devolve o resultado. Quem grava é o repository, mais tarde.
- * A notificação dos membros (UC08) é do D11. As propostas automáticas e a cópia do ano
+ * <p>As operações JDBC carregam os dados pelos DAOs e aplicam as mesmas regras dos métodos
+ * que recebem os dados em memória. A notificação dos membros (UC08) é do D11. As propostas automáticas e a cópia do ano
  * anterior estão no D09 ({@code PropostaOrcamento}).
  *
  * @author Ricardo Batista
@@ -70,7 +71,9 @@ public final class OrcamentoService {
     }
 
     public OrcamentoAnual criarOrcamento(Long agregadoId, int ano) {
+        exigirAutenticacao();
         return DatabaseConnection.inTransaction(() -> {
+            bloquearAgregado(agregadoId);
             Membro gestor = exigirParticipacao(agregadoId, true);
             return orcamentoDao.inserir(criarOrcamento(gestor.getAgregado(), ano,
                     orcamentoDao.listarPorAgregado(agregadoId)));
@@ -78,8 +81,7 @@ public final class OrcamentoService {
     }
 
     public LinhaOrcamento adicionarLinha(Long orcamentoId, Long rubricaId, BigDecimal valorAnual) {
-        return DatabaseConnection.inTransaction(() -> {
-            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+        return alterarOrcamento(orcamentoId, orcamento -> {
             Rubrica rubrica = rubricaDao.procurarPorId(Objects.requireNonNull(rubricaId, "Indica a rubrica."))
                     .orElseThrow(() -> new IllegalArgumentException("A rubrica não existe."));
             return linhaDao.inserir(adicionarLinha(orcamento, linhaDao.listarPorOrcamento(orcamentoId),
@@ -88,8 +90,7 @@ public final class OrcamentoService {
     }
 
     public ResumoOrcamento confirmarOrcamento(Long orcamentoId) {
-        return DatabaseConnection.inTransaction(() -> {
-            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+        return alterarOrcamento(orcamentoId, orcamento -> {
             ResumoOrcamento resumo = confirmarOrcamento(orcamento, linhaDao.listarPorOrcamento(orcamentoId));
             if (!orcamentoDao.atualizar(orcamento)) {
                 throw new DaoException("O orçamento deixou de existir.");
@@ -110,8 +111,7 @@ public final class OrcamentoService {
     }
 
     public ResumoOrcamento alterarValor(Long orcamentoId, Long linhaId, BigDecimal novoValorAnual) {
-        return DatabaseConnection.inTransaction(() -> {
-            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+        return alterarOrcamento(orcamentoId, orcamento -> {
             List<LinhaOrcamento> linhas = linhaDao.listarPorOrcamento(orcamentoId);
             LinhaOrcamento linha = exigirLinhaGuardada(linhas, linhaId);
             ResumoOrcamento resumo = alterarValor(orcamento, linhas, linha, novoValorAnual);
@@ -123,8 +123,7 @@ public final class OrcamentoService {
     }
 
     public List<LinhaOrcamento> removerLinha(Long orcamentoId, Long linhaId) {
-        return DatabaseConnection.inTransaction(() -> {
-            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+        return alterarOrcamento(orcamentoId, orcamento -> {
             List<LinhaOrcamento> linhas = linhaDao.listarPorOrcamento(orcamentoId);
             List<LinhaOrcamento> restantes = removerLinha(orcamento, linhas, exigirLinhaGuardada(linhas, linhaId));
             if (!linhaDao.eliminar(linhaId)) {
@@ -135,8 +134,7 @@ public final class OrcamentoService {
     }
 
     public void eliminarOrcamentoGuardado(Long orcamentoId) {
-        DatabaseConnection.inTransaction(() -> {
-            OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, true);
+        alterarOrcamento(orcamentoId, orcamento -> {
             eliminarOrcamento(orcamento);
             if (!orcamentoDao.eliminar(orcamentoId)) {
                 throw new DaoException("O orçamento deixou de existir.");
@@ -145,9 +143,19 @@ public final class OrcamentoService {
         });
     }
 
-    /** Autoriza o gestor e bloqueia o orçamento para preparar as linhas da proposta. */
-    OrcamentoAnual carregarParaPrepararProposta(Long id) {
-        return carregarOrcamento(id, true);
+    /** Todas as alterações bloqueiam o agregado antes do orçamento, tal como o fecho anual. */
+    <T> T alterarOrcamento(Long id, Function<OrcamentoAnual, T> gravar) {
+        Long agregadoId = carregarOrcamento(id, false).getAgregado().getId();
+        return DatabaseConnection.inTransaction(() -> {
+            bloquearAgregado(agregadoId);
+            return gravar.apply(carregarOrcamento(id, true));
+        });
+    }
+
+    private void bloquearAgregado(Long agregadoId) {
+        Objects.requireNonNull(agregadoId, "Indica o agregado.");
+        new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
+                .orElseThrow(() -> new SecurityException("O agregado está indisponível."));
     }
 
     private OrcamentoAnual carregarOrcamento(Long id, boolean paraEscrever) {

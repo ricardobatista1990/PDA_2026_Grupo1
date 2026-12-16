@@ -3,6 +3,7 @@ package com.gestaofinanceira.integracao;
 import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
+import com.gestaofinanceira.controller.orcamento.OrcamentoService;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
@@ -13,7 +14,10 @@ import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
+import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
+import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
@@ -21,6 +25,7 @@ import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.integracao.ConfiguracaoServicoEmail;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
 import com.gestaofinanceira.model.notificacao.TipoNotificacao;
+import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.service.AgregadoService;
@@ -39,9 +44,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.Base64;
 import java.util.Objects;
 import java.util.UUID;
@@ -222,6 +229,76 @@ class PersistenciaJdbcIT {
         }
         assertFalse(dao.procurarPorId(ocorrencias.get(2).getId()).orElseThrow().isVisivel());
         assertFalse(dao.procurarPorId(ocorrencias.get(4).getId()).orElseThrow().isVisivel());
+    }
+
+    @Test
+    void alteracaoDoOrcamentoRespeitaOBloqueioEEncerramentoDoAgregado() throws Exception {
+        var auth = autenticacao();
+        var conta = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA);
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var agregadoId = conta.getAgregado().getId();
+        var orcamentos = new OrcamentoService(auth);
+        var orcamento = orcamentos.criarOrcamento(agregadoId, 2026);
+        var rubrica = inserirRubricaDespesa();
+        var linha = orcamentos.adicionarLinha(orcamento.getId(), rubrica.getId(), new BigDecimal("120.00"));
+
+        try (var configurar = base.createStatement()) {
+            configurar.execute("SET DEFAULT_LOCK_TIMEOUT 250");
+        }
+        base.setAutoCommit(false);
+        try (var encerrar = base.prepareStatement("UPDATE agregado SET ativo = FALSE WHERE id = ?")) {
+            encerrar.setLong(1, agregadoId);
+            assertEquals(1, encerrar.executeUpdate());
+            var falha = assertThrows(DaoException.class, () ->
+                    orcamentos.alterarValor(orcamento.getId(), linha.getId(), new BigDecimal("240.00")));
+            assertEquals(50200, assertInstanceOf(SQLException.class, falha.getCause()).getErrorCode());
+            base.commit();
+        } finally {
+            base.rollback();
+            base.setAutoCommit(true);
+        }
+
+        assertThrows(SecurityException.class, () -> orcamentos.confirmarOrcamento(orcamento.getId()));
+        var guardada = new LinhaOrcamentoDaoImpl().procurarPorId(linha.getId()).orElseThrow();
+        assertEquals(new BigDecimal("120.00"), guardada.getValorPrevisto());
+        assertFalse(guardada.getOrcamentoAnual().isConfirmado());
+    }
+
+    @Test
+    void fechoAnualExigeOsDozeMesesERecarregaOEstadoGuardado() {
+        var auth = autenticacao();
+        var agregadoId = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado().getId();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var orcamentos = new OrcamentoService(auth);
+        int ano = LocalDate.now().minusYears(1).getYear();
+        var orcamento = orcamentos.criarOrcamento(agregadoId, ano);
+        var valor = new BigDecimal("120.00");
+        orcamentos.adicionarLinha(orcamento.getId(), inserirRubricaDespesa().getId(), valor);
+        orcamentos.confirmarOrcamento(orcamento.getId());
+
+        var agora = LocalDateTime.now().withNano(0).plusMinutes(1);
+        var fechos = new FechoService(new DespesaRecorrenteService(true), auth);
+        for (int mes = 1; mes < 12; mes++) {
+            fechos.fecharMes(agregadoId, YearMonth.of(ano, mes), agora);
+        }
+        var dao = new OrcamentoAnualDaoImpl();
+        assertThrows(IllegalStateException.class, () -> fechos.fecharAno(agregadoId, ano, agora));
+        assertNull(dao.procurarPorId(orcamento.getId()).orElseThrow().getDataFecho());
+
+        var dezembro = YearMonth.of(ano, 12);
+        fechos.fecharMes(agregadoId, dezembro, agora);
+        var concluido = fechos.fecharAno(agregadoId, ano, agora);
+        assertEquals(agora, dao.procurarPorId(orcamento.getId()).orElseThrow().getDataFecho());
+        assertTrue(concluido.temProposta());
+        assertEquals(valor, concluido.linhasPropostas().get(0).getValorPrevisto());
+        assertTrue(dao.procurarPorAgregadoEAno(agregadoId, ano + 1).isEmpty());
+        assertThrows(IllegalStateException.class, () -> fechos.reabrirMes(agregadoId, dezembro, agora.plusMinutes(1)));
+    }
+
+    private Rubrica inserirRubricaDespesa() {
+        var tipo = new TipoRubricaDaoImpl().listarTodos().stream()
+                .filter(t -> TipoRubrica.GASTO.equals(t.getDesignacao())).findFirst().orElseThrow();
+        return new RubricaDaoImpl().inserir(new Rubrica("Alimentação", tipo));
     }
 
     @Test

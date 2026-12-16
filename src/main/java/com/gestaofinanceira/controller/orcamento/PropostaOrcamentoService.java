@@ -111,11 +111,8 @@ public class PropostaOrcamentoService {
     private List<LinhaOrcamento> guardarProposta(Long orcamentoId,
             BiFunction<OrcamentoAnual, List<LinhaOrcamento>, List<LinhaOrcamento>> gerar) {
         exigirSessao();
-        Long agregadoId = procurarOrcamento(orcamentoId).getAgregado().getId();
         var linhasDao = new LinhaOrcamentoDaoImpl();
-        return DatabaseConnection.inTransaction(() -> {
-            bloquearAgregado(agregadoId);
-            var destino = new OrcamentoService(autenticacao).carregarParaPrepararProposta(orcamentoId);
+        return new OrcamentoService(autenticacao).alterarOrcamento(orcamentoId, destino -> {
             var novas = gerar.apply(destino, linhasDao.listarPorOrcamento(orcamentoId));
             for (LinhaOrcamento linha : novas) {
                 linhasDao.inserir(linha);
