@@ -253,6 +253,44 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void consultaGravaExpiracaoApenasNosConvitesAutorizados() {
+        var gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
+        gestor.iniciarSessaoPersistida("gestor@example.net", SENHA);
+        var casa = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado();
+        var convidado = autenticacao();
+        convidado.registarContaPersistida("Convidado", EMAIL, SENHA);
+        convidado.iniciarSessaoPersistida(EMAIL, SENHA);
+        var tipo = new TipoUtilizadorDaoImpl().procurarPorDesignacao(TipoUtilizador.DESIGNACAO_ADULTO).orElseThrow();
+        var pendente = new EstadoConviteDaoImpl().procurarPorDesignacao("Pendente").orElseThrow();
+        var dao = new ConviteDaoImpl();
+        var antigo = LocalDateTime.now().minusDays(22);
+        var recebido = dao.inserir(new Convite(casa.getId(), tipo, pendente, EMAIL, antigo));
+        var outro = dao.inserir(new Convite(casa.getId(), tipo, pendente, "outro@example.net", antigo));
+        var recente = dao.inserir(new Convite(casa.getId(), tipo, pendente, "novo@example.net",
+                LocalDateTime.now().minusDays(1)));
+
+        var destinatario = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(convidado);
+        assertTrue(destinatario.consultarConvitesRecebidos().isEmpty());
+        var expirado = dao.procurarPorId(recebido.getId()).orElseThrow();
+        assertEquals("Expirado", expirado.getEstado().getDesignacao());
+        assertNull(expirado.getDataResposta());
+        assertThrows(IllegalStateException.class, () -> destinatario.responderConvitePersistido(recebido.getId(), true));
+        assertEquals(1, new MembroDaoImpl().listarPorAgregado(casa.getId()).size());
+        assertThrows(SecurityException.class, () -> destinatario.listarConvitesEnviadosPendentesPersistidos(casa.getId()));
+        assertEquals("Pendente", dao.procurarPorId(outro.getId()).orElseThrow().getEstado().getDesignacao());
+
+        var enviados = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor);
+        var lista = enviados.listarConvitesEnviadosPendentesPersistidos(casa.getId());
+        assertEquals(1, lista.size());
+        assertEquals(recente.getId(), lista.get(0).getId());
+        assertEquals("Expirado", dao.procurarPorId(outro.getId()).orElseThrow().getEstado().getDesignacao());
+        enviados.cancelarConvitePersistido(recente.getId());
+        assertTrue(enviados.listarConvitesEnviadosPendentesPersistidos(casa.getId()).isEmpty());
+        assertEquals("Cancelado", dao.procurarPorId(recente.getId()).orElseThrow().getEstado().getDesignacao());
+    }
+
+    @Test
     void falhaAoAceitarConviteReverteAParticipacao() throws Exception {
         var gestor = autenticacao();
         gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);

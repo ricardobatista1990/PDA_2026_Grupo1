@@ -109,6 +109,10 @@ public class AgregadoService {
 
     /** Configura consulta e respostas JDBC com os catálogos existentes. */
     public static AgregadoService paraMySql(AuthService autenticacao) {
+        return DatabaseConnection.inTransaction(() -> carregarCatalogos(autenticacao));
+    }
+
+    private static AgregadoService carregarCatalogos(AuthService autenticacao) {
         var tipos = new TipoUtilizadorDaoImpl();
         var papeis = new PapelAgregadoDaoImpl();
         var participacoes = new EstadoParticipacaoDaoImpl();
@@ -132,40 +136,57 @@ public class AgregadoService {
     }
 
     public List<Convite> listarConvitesPendentesPersistidos() {
-        var conta = exigirContaPersistida(false);
-        return new ConviteDaoImpl().listarPendentesPorEmail(conta.getEmail()).stream()
-                .filter(convite -> conta.getTipoUtilizador().getId().equals(convite.getTipoUtilizadorId()))
-                .filter(this::pendenteNoPrazo).toList();
+        return DatabaseConnection.inTransaction(() -> {
+            var conta = exigirContaPersistida(false);
+            var dao = new ConviteDaoImpl();
+            var recebidos = dao.listarPendentesPorEmail(conta.getEmail()).stream()
+                    .filter(convite -> conta.getTipoUtilizador().getId().equals(convite.getTipoUtilizadorId()))
+                    .toList();
+            return pendentesNoPrazo(dao, recebidos);
+        });
     }
 
     public record ConviteRecebido(Long id, String agregado, LocalDate dataEnvio) {}
 
     /** Só resolve o nome do agregado após filtrar os convites da conta atual. */
     public List<ConviteRecebido> consultarConvitesRecebidos() {
-        var dao = new AgregadoDaoImpl();
-        var resultado = new ArrayList<ConviteRecebido>();
-        for (var convite : listarConvitesPendentesPersistidos()) {
-            dao.procurarPorId(convite.getAgregadoId()).filter(Agregado::isAtivo).ifPresent(grupo ->
-                    resultado.add(new ConviteRecebido(convite.getId(), grupo.getNome(),
-                            convite.getDataEnvio().toLocalDate())));
-        }
-        return List.copyOf(resultado);
+        return DatabaseConnection.inTransaction(() -> {
+            var dao = new AgregadoDaoImpl();
+            var resultado = new ArrayList<ConviteRecebido>();
+            for (var convite : listarConvitesPendentesPersistidos()) {
+                dao.procurarPorId(convite.getAgregadoId()).filter(Agregado::isAtivo).ifPresent(grupo ->
+                        resultado.add(new ConviteRecebido(convite.getId(), grupo.getNome(),
+                                convite.getDataEnvio().toLocalDate())));
+            }
+            return List.copyOf(resultado);
+        });
     }
 
     public List<Convite> listarConvitesEnviadosPendentesPersistidos(Long agregadoId) {
-        var conta = exigirContaPersistida(false);
-        var gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
-        if (!conta.getId().equals(gestor.getUtilizador().getId())) {
-            throw new SecurityException("Apenas o gestor ativo pode consultar os convites enviados.");
-        }
-        return new ConviteDaoImpl().listarPorAgregado(agregadoId).stream()
-                .filter(this::pendenteNoPrazo).toList();
+        return DatabaseConnection.inTransaction(() -> {
+            var conta = exigirContaPersistida(false);
+            var gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
+            if (!conta.getId().equals(gestor.getUtilizador().getId())) {
+                throw new SecurityException("Apenas o gestor ativo pode consultar os convites enviados.");
+            }
+            var dao = new ConviteDaoImpl();
+            return pendentesNoPrazo(dao, dao.listarPorAgregado(agregadoId));
+        });
     }
 
-    private boolean pendenteNoPrazo(Convite convite) {
-        if (!PermissoesConvite.isPendente(convite)) return false;
-        conviteService.consultarEstado(convite);
-        return PermissoesConvite.isPendente(convite);
+    private List<Convite> pendentesNoPrazo(ConviteDaoImpl dao, List<Convite> convites) {
+        var pendentes = new ArrayList<Convite>();
+        for (var convite : convites) {
+            if (!PermissoesConvite.isPendente(convite)) continue;
+            conviteService.consultarEstado(convite);
+            if (PermissoesConvite.isPendente(convite)) {
+                pendentes.add(convite);
+            } else {
+                // Se entretanto houve resposta, o UPDATE condicional mantém essa decisão.
+                dao.atualizarPendente(convite);
+            }
+        }
+        return List.copyOf(pendentes);
     }
 
     public void responderConvitePersistido(Long conviteId, boolean aceita) {
