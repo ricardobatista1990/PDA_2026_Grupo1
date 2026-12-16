@@ -36,6 +36,8 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.Objects;
 
 // Serviço responsável pelo registo, alteração e eliminação de movimentos financeiros
@@ -165,6 +167,40 @@ public class MovimentoService {
             }
             return movimentoDao.inserir(movimento);
         });
+    }
+
+    /** Regista o movimento e as parcelas escolhidas no mesmo pedido. */
+    public MovimentoDividido registarDespesaDividida(Agregado agregado, Rubrica rubrica, BigDecimal valor,
+            LocalDate data, String descricao, String nomeComercial, boolean necessario, Fornecedor fornecedor,
+            Map<Utilizador, BigDecimal> percentagens) {
+        var divisoes = new DespesaDivididaService(authService);
+        return registarEDividir(agregado, rubrica, valor, data, descricao, nomeComercial, necessario, fornecedor,
+                movimento -> divisoes.dividirDespesa(movimento, percentagens));
+    }
+
+    /** Regista o movimento e divide o valor em partes iguais pelas pessoas escolhidas. */
+    public MovimentoDividido registarDespesaDivididaPorIgual(Agregado agregado, Rubrica rubrica, BigDecimal valor,
+            LocalDate data, String descricao, String nomeComercial, boolean necessario, Fornecedor fornecedor,
+            List<Utilizador> participantes) {
+        var divisoes = new DespesaDivididaService(authService);
+        return registarEDividir(agregado, rubrica, valor, data, descricao, nomeComercial, necessario, fornecedor,
+                movimento -> divisoes.dividirPorIgual(movimento, participantes));
+    }
+
+    private MovimentoDividido registarEDividir(Agregado agregado, Rubrica rubrica, BigDecimal valor,
+            LocalDate data, String descricao, String nomeComercial, boolean necessario, Fornecedor fornecedor,
+            Function<Movimento, List<DespesaDividida>> dividir) {
+        exigirPersistencia();
+        return DatabaseConnection.inTransaction(() -> {
+            var movimento = registarMovimento(agregado, rubrica, valor, data, descricao, nomeComercial, necessario, fornecedor);
+            return new MovimentoDividido(movimento, dividir.apply(movimento));
+        });
+    }
+
+    public record MovimentoDividido(Movimento movimento, List<DespesaDividida> parcelas) {
+        public MovimentoDividido {
+            parcelas = List.copyOf(parcelas);
+        }
     }
 
     /** Guarda uma nova série e todas as ocorrências calculadas pelo serviço de recorrência. */
