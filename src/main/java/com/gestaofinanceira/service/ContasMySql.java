@@ -37,15 +37,24 @@ final class ContasMySql {
     }
 
     Conta procurarParaAutenticar(String email) {
-        String sql = "SELECT bloqueio_administrativo, bloqueio_temporario_ate FROM utilizador WHERE email = ? FOR UPDATE";
+        return bloquearConta("email", email);
+    }
+
+    Conta procurarParaEditar(Long id) {
+        return bloquearConta("id", id);
+    }
+
+    private Conta bloquearConta(String coluna, Object valor) {
+        String sql = "SELECT id, bloqueio_administrativo, bloqueio_temporario_ate FROM utilizador "
+                + ("id".equals(coluna) ? "WHERE id = ?" : "WHERE email = ?") + " FOR UPDATE";
         try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, email);
+            stmt.setObject(1, valor);
             try (var rs = stmt.executeQuery()) {
                 if (!rs.next()) {
                     return null;
                 }
                 var ate = rs.getTimestamp("bloqueio_temporario_ate");
-                return new Conta(new UtilizadorDaoImpl().procurarPorEmail(email).orElseThrow(),
+                return new Conta(new UtilizadorDaoImpl().procurarPorId(rs.getLong("id")).orElseThrow(),
                         rs.getBoolean("bloqueio_administrativo"), ate == null ? null : ate.toLocalDateTime());
             }
         } catch (SQLException erro) {

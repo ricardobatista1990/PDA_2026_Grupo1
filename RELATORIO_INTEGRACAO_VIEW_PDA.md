@@ -97,3 +97,11 @@ O arranque normal adquire um bloqueio local do sistema operativo antes de abrir 
 O arranque `./TESTAR_PDA.command` usa cadastro, login, perfil, movimentos, orçamento, metas, preferências e fechos persistidos. Usa-o com a configuração de uma **base MySQL de testes** com o esquema atualizado e rubricas ativas. `./TESTAR_PDA.command --memoria` ativa o fluxo temporário.
 
 Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repetido, tentativas falhadas, perfil e palavra-passe, movimento, orçamento, meta e fecho mensal; o percurso JavaFX confirmou a recarga após sair e voltar a entrar. As gravações destes testes foram feitas apenas na base isolada. Falta repetir a validação de escrita num MySQL de testes real.
+
+
+## Revisão da consistência do perfil
+
+- `AuthService` volta a ler a conta da sessão por ID antes de validar a palavra-passe atual. A leitura com bloqueio e as escritas usam a mesma transação. As novas informações só chegam à sessão depois do commit.
+- `ContasMySql` reutiliza a consulta protegida para entrada por e-mail e edição por ID. Uma tentativa incorreta é gravada antes de devolver a mensagem de erro. Ao atingir o limite existente, a sessão termina e a próxima entrada encontra o bloqueio temporário guardado.
+- A suite Maven passou os 122 testes. O percurso JDBC em H2 confirmou a alteração de credenciais, a contagem persistida de tentativas, o fim da sessão e a rejeição de nova entrada durante o bloqueio.
+- A escrita na instância MySQL de testes e os restantes critérios do relatório JDBC continuam por validar.

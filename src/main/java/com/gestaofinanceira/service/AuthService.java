@@ -343,11 +343,8 @@ public final class AuthService {
         }
         limparTentativasFalhadas(registado);
 
-        Utilizador validacao = new Utilizador();
-        validacao.setNome(nome);
-        validacao.setEmail(email);
-        validacao.setNif(nif);
-        String emailNormalizado = normalizarEmail(validacao.getEmail());
+        Utilizador validacao = validarDadosPerfil(nome, email, nif);
+        String emailNormalizado = validacao.getEmail();
         UtilizadorRegistado existente = utilizadoresPorEmail.get(emailNormalizado);
         if (existente != null && existente != registado) {
             throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
@@ -499,29 +496,10 @@ public final class AuthService {
                 if (conta == null) {
                     return new IllegalStateException(MENSAGEM_CREDENCIAIS_INVALIDAS);
                 }
-                if (conta.bloqueioAdministrativo()) {
+                if (contaBloqueadaAdministrativamente(conta)) {
                     return new IllegalStateException("A conta encontra-se bloqueada.");
                 }
-                var origem = conta.utilizador();
-                var utilizador = new UtilizadorRegistado();
-                utilizador.setId(origem.getId());
-                utilizador.setNome(origem.getNome());
-                utilizador.setEmail(origem.getEmail());
-                utilizador.setNif(origem.getNif());
-                utilizador.setTipoUtilizador(origem.getTipoUtilizador());
-                utilizador.setPalavraPasse(origem.getPalavraPasse());
-                utilizador.setDataRegisto(origem.getDataRegisto());
-                utilizador.setUltimoLogin(origem.getUltimoLogin());
-                utilizador.setTentativasFalhadas(origem.getTentativasFalhadas());
-                LocalDateTime ate = conta.bloqueioTemporarioAte();
-                if (ate != null) {
-                    utilizador.bloquearPorTentativas(ate.minus(duracaoBloqueio));
-                } else if (origem.isBloqueado()) {
-                    // Um bloqueio legado sem classificação não é levantado por este percurso.
-                    return new IllegalStateException("A conta encontra-se bloqueada.");
-                }
-                utilizador.setAtivo(origem.isAtivo());
-                utilizador.marcarComoRegistado();
+                var utilizador = carregarContaPersistida(conta);
 
                 utilizadoresPorEmail.put(endereco, utilizador);
                 IllegalStateException falha = null;
@@ -556,23 +534,102 @@ public final class AuthService {
         return new ContasMySql().consultarParticipacaoPessoal(utilizador.getId());
     }
 
-    /** Valida o perfil pelas regras existentes e grava os campos na conta MySQL. */
+    /** Confirma a palavra-passe e grava o perfil com a conta bloqueada durante a transação. */
     public Utilizador editarPerfilPersistido(Utilizador utilizador, String palavraPasseAtual,
                                              String nome, String email, String nif, String novaPalavraPasse) {
-        Utilizador atualizado = editarPerfil(utilizador, palavraPasseAtual, nome, email, nif, novaPalavraPasse);
-        try {
-            DatabaseConnection.inTransaction(() -> {
-                if (!new UtilizadorDaoImpl().atualizar(atualizado)) {
-                    throw new IllegalStateException("A conta deixou de existir na base de dados.");
-                }
-                return null;
-            });
-            return atualizado;
-        } catch (RuntimeException erro) {
-            // A sessão editada não fica ativa com dados diferentes dos que estão guardados.
-            terminarSessao();
-            throw erro;
+        var sessao = obterSessaoAtiva().orElseThrow(() -> new SecurityException("Inicia sessão para editar o perfil."));
+        if (sessao.getUtilizador() != utilizador || utilizador.getId() == null) {
+            throw new SecurityException("Conta indisponível para edição.");
         }
+        var dados = new ContasMySql();
+        var atual = (UtilizadorRegistado) sessao.getUtilizador();
+        var agora = LocalDateTime.now(relogio);
+        ResultadoPerfil resultado = DatabaseConnection.inTransaction(() -> {
+            var conta = dados.procurarParaEditar(atual.getId());
+            if (conta == null || contaBloqueadaAdministrativamente(conta)) {
+                return new ResultadoPerfil(null, "Conta indisponível para edição.", true);
+            }
+            var guardado = carregarContaPersistida(conta);
+            if (!guardado.isAtivo() || !guardado.getTipoUtilizador().isAtivo()
+                    || avaliarBloqueio(guardado, agora) != EstadoBloqueio.NAO_BLOQUEADO) {
+                return new ResultadoPerfil(null, "Conta indisponível para edição.", true);
+            }
+            if (!verificarPalavraPasse(palavraPasseAtual, guardado.getPalavraPasse())) {
+                boolean bloqueada = registarTentativaFalhadaEVerificarBloqueio(guardado, agora);
+                dados.guardarAutenticacao(guardado, bloqueada ? agora.plus(duracaoBloqueio) : null);
+                return new ResultadoPerfil(null, "Palavra-passe atual incorreta.", bloqueada);
+            }
+
+            var perfil = validarDadosPerfil(nome, email, nif);
+            var dao = new UtilizadorDaoImpl();
+            if (dao.procurarPorEmail(perfil.getEmail())
+                    .filter(outra -> !outra.getId().equals(guardado.getId())).isPresent()) {
+                throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+            }
+            if (novaPalavraPasse != null) {
+                guardado.definirPalavraPasseInterna(criarHashPalavraPasse(novaPalavraPasse));
+            }
+            guardado.definirNomeInterno(perfil.getNome());
+            guardado.definirEmailInterno(perfil.getEmail());
+            guardado.definirNifInterno(perfil.getNif());
+            limparTentativasFalhadas(guardado);
+            if (!dao.atualizar(guardado)) {
+                throw new IllegalStateException("A conta deixou de existir na base de dados.");
+            }
+            dados.guardarAutenticacao(guardado, null);
+            return new ResultadoPerfil(guardado, null, false);
+        });
+        if (resultado.erro() != null) {
+            if (resultado.terminarSessao()) {
+                terminarSessao();
+            }
+            throw new SecurityException(resultado.erro());
+        }
+        var guardado = resultado.perfil();
+        atual.definirNomeInterno(guardado.getNome());
+        atual.definirEmailInterno(guardado.getEmail());
+        atual.definirNifInterno(guardado.getNif());
+        atual.definirPalavraPasseInterna(guardado.getPalavraPasse());
+        limparTentativasFalhadas(atual);
+        guardarUtilizadorPersistido(atual);
+        return atual;
+    }
+
+    private record ResultadoPerfil(UtilizadorRegistado perfil, String erro, boolean terminarSessao) {
+    }
+
+    private Utilizador validarDadosPerfil(String nome, String email, String nif) {
+        var perfil = new Utilizador();
+        perfil.setNome(nome);
+        perfil.setEmail(normalizarEmail(email));
+        perfil.setNif(nif);
+        return perfil;
+    }
+
+    private boolean contaBloqueadaAdministrativamente(ContasMySql.Conta conta) {
+        return conta.bloqueioAdministrativo()
+                || (conta.utilizador().isBloqueado() && conta.bloqueioTemporarioAte() == null);
+    }
+
+    private UtilizadorRegistado carregarContaPersistida(ContasMySql.Conta conta) {
+        var origem = conta.utilizador();
+        var utilizador = new UtilizadorRegistado();
+        utilizador.setId(origem.getId());
+        utilizador.setNome(origem.getNome());
+        utilizador.setEmail(origem.getEmail());
+        utilizador.setNif(origem.getNif());
+        utilizador.setTipoUtilizador(origem.getTipoUtilizador());
+        utilizador.setPalavraPasse(origem.getPalavraPasse());
+        utilizador.setDataRegisto(origem.getDataRegisto());
+        utilizador.setUltimoLogin(origem.getUltimoLogin());
+        utilizador.setTentativasFalhadas(origem.getTentativasFalhadas());
+        LocalDateTime ate = conta.bloqueioTemporarioAte();
+        if (ate != null) {
+            utilizador.bloquearPorTentativas(ate.minus(duracaoBloqueio));
+        }
+        utilizador.setAtivo(origem.isAtivo());
+        utilizador.marcarComoRegistado();
+        return utilizador;
     }
 
     private void guardarUtilizadorPersistido(UtilizadorRegistado utilizador) {
