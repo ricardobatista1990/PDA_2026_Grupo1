@@ -347,8 +347,8 @@ public final class ViewPreview extends Application {
             case "recuperar-senha" -> {
                 for (Node node : vista.lookupAll(".label")) {
                     if (node instanceof Label label && label.getText().startsWith("Indica o e-mail")) {
-                        label.setText("A recuperação está indisponível enquanto a persistência e o envio de códigos "
-                                + "aguardam integração.");
+                        label.setText("O envio de códigos por e-mail ainda não está disponível. "
+                                + "Para uma conta de criança, o gestor pode redefinir a palavra-passe em Membros e convites.");
                     }
                 }
                 vista.lookup(".text-field").setDisable(true);

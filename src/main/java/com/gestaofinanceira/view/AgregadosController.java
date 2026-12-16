@@ -1,11 +1,14 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.DespesaDivididaService;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.control.PasswordField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
@@ -109,13 +112,22 @@ final class AgregadosController {
             var proprio = movimentos.partilhado();
             boolean gestor = atual.getGestorAtivo().getId().equals(proprio.getId());
             var grupo = atual.getAgregado();
+            var recuperacao = new VBox(8);
+            dados.getChildren().add(recuperacao);
             for (Membro membro : atual.getMembrosAtivos()) {
                 var linha = new FlowPane(8, 6);
                 linha.getStyleClass().add("data-row");
                 String nome = membro.getUtilizador().getNome();
-                linha.getChildren().add(new Label(nome + " · " + membro.getPapelAgregado().getDesignacao()));
+                String papel = membro.getPapelAgregado().getDesignacao();
+                boolean crianca = PapelAgregado.CRIANCA.equalsIgnoreCase(papel);
+                linha.getChildren().add(new Label(nome + " · " + (crianca ? "Criança" : papel)));
                 if (gestor && !membro.getId().equals(proprio.getId())) {
-                    linha.getChildren().add(confirmar(vista, estado, "Remover", "Remover " + nome + " de " + grupo.getNome() + "?",
+                    if (crianca) {
+                        linha.getChildren().add(botao("Redefinir palavra-passe", () ->
+                                mostrarRecuperacao(vista, recuperacao, membro)));
+                    }
+                    String aviso = crianca ? " A conta da criança será desativada." : "";
+                    linha.getChildren().add(confirmar(vista, estado, "Remover", "Remover " + nome + " de " + grupo.getNome() + "?" + aviso,
                             () -> servico.removerMembroPersistido(grupo.getId(), membro.getId()), recarregar));
                 }
                 lista.getChildren().add(linha);
@@ -123,27 +135,28 @@ final class AgregadosController {
             if (gestor) {
                 dados.getChildren().add(confirmar(vista, estado, "Encerrar agregado", "Encerrar " + grupo.getNome() + "?",
                         () -> servico.eliminarAgregadoPersistido(grupo.getId()), recarregar));
-            } else {
+            } else if (conta.adulto()) {
                 dados.getChildren().add(confirmar(vista, estado, "Sair do agregado", "Sair de " + grupo.getNome() + "?",
                         () -> servico.sairDoAgregadoPersistido(grupo.getId()), recarregar));
             }
         } else {
-            lista.getChildren().add(mensagem("Seleciona ou cria um agregado para consultar os membros."));
+            lista.getChildren().add(mensagem(conta.adulto() ? "Seleciona ou cria um agregado para consultar os membros."
+                    : "Consulta os convites para entrar num agregado."));
         }
         convites.getChildren().remove(1, convites.getChildren().size());
         var respostas = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(conta.autenticacao());
-        var pendentes = respostas.listarConvitesPendentesPersistidos();
+        var pendentes = respostas.consultarConvitesRecebidos();
         if (pendentes.isEmpty()) convites.getChildren().add(mensagem("Sem convites recebidos por responder."));
         for (var convite : pendentes) {
-            String grupo = "Agregado " + convite.getAgregadoId();
-            convites.getChildren().add(mensagem(grupo + " · " + convite.getDataEnvio().toLocalDate()));
+            String grupo = convite.agregado();
+            convites.getChildren().add(mensagem(grupo + " · " + convite.dataEnvio()));
             var acoes = new FlowPane(8, 6);
             acoes.getChildren().addAll(
                     confirmar(vista, estado, "Aceitar", "Aceitar o convite para " + grupo + "?",
-                            () -> respostas.responderConvitePersistido(convite.getId(), true), recarregar),
+                            () -> respostas.responderConvitePersistido(convite.id(), true), recarregar),
                     confirmar(vista, estado, "Recusar", "Recusar o convite para " + grupo + "?"
                                     + (conta.adulto() ? "" : " A conta de criança será desativada."),
-                            () -> respostas.responderConvitePersistido(convite.getId(), false), recarregar));
+                            () -> respostas.responderConvitePersistido(convite.id(), false), recarregar));
             convites.getChildren().add(acoes);
         }
         if (atual != null && atual.getGestorAtivo().getId().equals(movimentos.partilhado().getId())) {
@@ -156,8 +169,48 @@ final class AgregadosController {
                         "Cancelar o convite enviado a " + email + "?" + aviso,
                         () -> respostas.cancelarConvitePersistido(convite.getId()), recarregar));
             }
+            convites.getChildren().add(mensagem("O envio de convites ainda não está configurado."));
         }
-        convites.getChildren().add(mensagem("O envio de convites ainda não está configurado."));
+    }
+
+    private void mostrarRecuperacao(BorderPane vista, VBox formulario, Membro membro) {
+        var crianca = membro.getUtilizador();
+        var nova = new PasswordField();
+        nova.setId("child-password");
+        nova.setPromptText("Nova palavra-passe");
+        nova.getStyleClass().add("soft-field");
+        var confirmar = new PasswordField();
+        confirmar.setId("child-password-confirm");
+        confirmar.setPromptText("Confirmar palavra-passe");
+        confirmar.getStyleClass().add("soft-field");
+        var estado = mensagem("");
+        estado.setId("child-password-status");
+        var guardar = new Button("Guardar nova palavra-passe");
+        guardar.setId("child-password-save");
+        guardar.getStyleClass().add("action-button");
+        acao(guardar, () -> {
+            String senha = nova.getText();
+            boolean coincide = senha.equals(confirmar.getText());
+            nova.clear();
+            confirmar.clear();
+            if (!coincide) {
+                estado.setText("As palavras-passe têm de coincidir.");
+                nova.requestFocus();
+                return;
+            }
+            executarConta(vista, guardar, estado, () -> {
+                RecuperacaoPasswordService.redefinirPeloGestorPersistido(conta.autenticacao(),
+                        membro.getAgregado().getId(), crianca.getId(), senha);
+                return true;
+            }, resultado -> {
+                estado.setText("Palavra-passe de " + crianca.getNome() + " atualizada.");
+                formulario.getChildren().setAll(estado);
+            });
+        });
+        var cancelar = botao("Cancelar", () -> formulario.getChildren().clear());
+        formulario.getChildren().setAll(mensagem("Redefinir a palavra-passe de " + crianca.getNome()),
+                nova, confirmar, new FlowPane(8, 6, guardar, cancelar), estado);
+        nova.requestFocus();
     }
 
     private void painel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar) {

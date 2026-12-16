@@ -23,7 +23,9 @@ import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -134,6 +136,20 @@ public class AgregadoService {
         return new ConviteDaoImpl().listarPendentesPorEmail(conta.getEmail()).stream()
                 .filter(convite -> conta.getTipoUtilizador().getId().equals(convite.getTipoUtilizadorId()))
                 .filter(this::pendenteNoPrazo).toList();
+    }
+
+    public record ConviteRecebido(Long id, String agregado, LocalDate dataEnvio) {}
+
+    /** Só resolve o nome do agregado após filtrar os convites da conta atual. */
+    public List<ConviteRecebido> consultarConvitesRecebidos() {
+        var dao = new AgregadoDaoImpl();
+        var resultado = new ArrayList<ConviteRecebido>();
+        for (var convite : listarConvitesPendentesPersistidos()) {
+            dao.procurarPorId(convite.getAgregadoId()).filter(Agregado::isAtivo).ifPresent(grupo ->
+                    resultado.add(new ConviteRecebido(convite.getId(), grupo.getNome(),
+                            convite.getDataEnvio().toLocalDate())));
+        }
+        return List.copyOf(resultado);
     }
 
     public List<Convite> listarConvitesEnviadosPendentesPersistidos(Long agregadoId) {

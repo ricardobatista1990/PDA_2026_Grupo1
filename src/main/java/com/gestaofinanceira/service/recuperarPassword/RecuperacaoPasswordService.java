@@ -391,7 +391,7 @@ public class RecuperacaoPasswordService {
     }
 
     /** Confirma a autorização atual do gestor e grava o novo hash da criança. */
-    public Utilizador redefinirPeloGestorPersistido(AuthService autenticacao, Long agregadoId, Long criancaId,
+    public static Utilizador redefinirPeloGestorPersistido(AuthService autenticacao, Long agregadoId, Long criancaId,
                                                      String novaPalavraPasse) {
         var gestorId = autenticacao.obterSessaoAtiva()
                 .orElseThrow(() -> new SecurityException("Inicia sessão como gestor do agregado."))

@@ -12,11 +12,19 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 19 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 20 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
+### Recuperação de crianças e convites recebidos
+
+- Em Membros e convites, o gestor pode redefinir a palavra-passe de uma criança ativa do próprio agregado. A operação JDBC existente passou a ser estática, pois recebe a sessão através do serviço de autenticação e não usa o serviço de e-mail, o template ou a chave dos códigos. A verificação de permissões e a gravação continuam na transação do serviço. Um teste JDBC confirmou que outro gestor não pode efetuar a alteração.
+- Preparei contas e convites de teste através dos DAOs no MySQL isolado. Uma criança aceitou o convite e entrou no agregado sem participação pessoal. Outra recusou e regressou ao login. A consulta SQL confirmou os estados Aceite e Ativa no primeiro caso, Recusado e Saiu com conta desativada no segundo.
+- Testei a rejeição de palavras-passe diferentes, a gravação pelo gestor, o login da criança numa nova execução e o cancelamento da edição. A criança não tem ações de redefinição ou saída autónoma. A confirmação de remoção pelo gestor avisa da desativação da conta.
+- Os convites recebidos mostram o nome do agregado em vez do identificador numérico. Verifiquei o nome na conta convidada e a navegação entre dois agregados do mesmo gestor. O teste JDBC exclui convites de outra conta e convites já respondidos.
+- A recuperação pública explica a indisponibilidade do e-mail e indica o percurso do gestor. Não foi enviado nenhum código nem criado um canal alternativo de entrega.
 
 ### Divisão de despesas e respostas
 
@@ -76,8 +84,8 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 | Área | Dependência |
 | --- | --- |
-| Recuperação e notificações | Faltam o canal de entrega e os modelos aprovados para recuperação, convites e avisos. Não foram enviados e-mails. |
-| Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. O gestor pode consultar e cancelar convites pendentes. Falta o envio pelo ecrã. Validar também os percursos com criança e múltiplos agregados. |
+| Recuperação e notificações | A recuperação de crianças pelo gestor foi validada. A recuperação por e-mail depende do canal de entrega e do marcador `{codigo}` no modelo aprovado. Os convites e avisos também dependem da entrega real. Não foram enviados e-mails. |
+| Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. O gestor pode consultar e cancelar convites pendentes. Falta o envio pelo ecrã. Validei a resposta de crianças e a seleção entre dois agregados. |
 | Propostas | Consulta, aceitação e recusa ligadas. Distribuições iguais, individuais e cópia do ano anterior validadas na interface. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
 | Administração | A ativação e edição de rubricas ficam por ligar. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. O UPDATE existente pode substituir categorias históricas mesmo numa alteração de estado. Confirmar a regra M06 com a equipa antes de expor a operação. |
 | Movimentos | Divisões iguais e por percentagem validadas. A equipa definiu estes dois métodos. A introdução por valor e a alteração de totais já divididos requerem decisão. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
@@ -224,7 +232,7 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 - `RecuperacaoPasswordService` identifica o gestor pela sessão, bloqueia o agregado e as contas e consulta as duas participações ativas na base. O gestor tem de ser Adulto e exercer o papel Gestor. O alvo tem de ser uma criança do mesmo agregado. A operação grava apenas o novo hash e o estado de autenticação permitido pelo fluxo.
 - O serviço de convites termina a sessão da criança após confirmar a recusa que desativou a sua conta.
 - Os 122 testes Maven passaram. Em H2, verifiquei aceitação com ativação da participação existente, recusa com encerramento da participação, desativação da conta e término da sessão. Verifiquei também a recusa da recuperação por uma conta alheia ao agregado, a recusa de pedir OTP para a criança e o login com a palavra-passe redefinida pelo gestor.
-- A ligação de ambas as operações aos ecrãs e a verificação em MySQL de testes continuam pendentes.
+- A recuperação pelo gestor e a resposta da criança foram depois verificadas no JavaFX com MySQL local.
 
 
 ## Diagnóstico reproduzível da configuração MySQL

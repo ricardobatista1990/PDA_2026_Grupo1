@@ -41,6 +41,7 @@ import com.gestaofinanceira.model.notificacao.TipoNotificacao;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
+import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.DespesaDivididaService;
@@ -186,6 +187,10 @@ class PersistenciaJdbcIT {
         var convite = dao.inserir(new Convite(agregado.getId(), tipo, pendente, EMAIL, LocalDateTime.now().minusMinutes(1)));
         var servico = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(convidado);
 
+        assertEquals("Casa", servico.consultarConvitesRecebidos().get(0).agregado());
+        assertTrue(com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor)
+                .consultarConvitesRecebidos().isEmpty());
+
         // Obriga a escrita da resposta a falhar depois de a participação ser inserida.
         try (var sql = base.createStatement()) {
             var aceite = estados.procurarPorDesignacao("Aceite").orElseThrow();
@@ -197,6 +202,7 @@ class PersistenciaJdbcIT {
         assertEquals(1, new MembroDaoImpl().listarPorAgregado(agregado.getId()).size());
 
         servico.responderConvitePersistido(convite.getId(), true);
+        assertTrue(servico.consultarConvitesRecebidos().isEmpty());
         assertEquals("Aceite", dao.procurarPorId(convite.getId()).orElseThrow().getEstado().getDesignacao());
         assertEquals(2, new MembroDaoImpl().listarPorAgregado(agregado.getId()).size());
 
@@ -720,6 +726,30 @@ class PersistenciaJdbcIT {
         assertEquals("Fundo partilhado", relido.getDescricao());
         assertEquals(new BigDecimal("300.00"), relido.getValorAlvo());
         assertFalse(relido.isAtivo());
+    }
+
+    @Test
+    void apenasGestorDoAgregadoPodeRedefinirPalavraPasseDaCrianca() {
+        var gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
+        gestor.iniciarSessaoPersistida("gestor@example.net", SENHA);
+        var casa = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado();
+        var tipo = new TipoUtilizadorDaoImpl().procurarPorDesignacao(TipoUtilizador.DESIGNACAO_CRIANCA).orElseThrow();
+        var crianca = new UtilizadorDaoImpl().inserir(new Utilizador(tipo, "Criança", EMAIL,
+                AuthService.criarHashPalavraPasse(SENHA)));
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Crianca").orElseThrow();
+        var ativa = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        new MembroDaoImpl().inserir(new Membro(crianca, casa, papel, ativa));
+        var outro = autenticacao();
+        outro.registarContaPersistida("Outro", "outro@example.net", SENHA);
+        outro.iniciarSessaoPersistida("outro@example.net", SENHA);
+        assertThrows(SecurityException.class, () -> RecuperacaoPasswordService.redefinirPeloGestorPersistido(
+                outro, casa.getId(), crianca.getId(), SENHA_NOVA));
+        var entrada = autenticacao();
+        assertEquals(crianca.getId(), entrada.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador().getId());
+        entrada.terminarSessao();
+        RecuperacaoPasswordService.redefinirPeloGestorPersistido(gestor, casa.getId(), crianca.getId(), SENHA_NOVA);
+        assertEquals(crianca.getId(), autenticacao().iniciarSessaoPersistida(EMAIL, SENHA_NOVA).getUtilizador().getId());
     }
 
     @Test
