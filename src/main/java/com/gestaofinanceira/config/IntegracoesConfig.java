@@ -46,6 +46,35 @@ public final class IntegracoesConfig {
     public static IntegracoesConfig carregar(Path ficheiro,
                                              Map<String, String> ambiente,
                                              Properties propriedadesSistema) {
+        var leitor = ler(ficheiro, ambiente, propriedadesSistema);
+        return new IntegracoesConfig(criarConfiguracaoApi(leitor), criarConfiguracaoEmail(leitor));
+    }
+
+    /** Apenas o resultado das validações locais, sem credenciais nem chamadas externas. */
+    public record EstadoLocal(boolean nifValido, boolean smtpValido) {}
+
+    public static EstadoLocal verificar() {
+        return verificar(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties());
+    }
+
+    static EstadoLocal verificar(Path ficheiro, Map<String, String> ambiente, Properties sistema) {
+        var leitor = ler(ficheiro, ambiente, sistema);
+        boolean nifValido = true;
+        boolean smtpValido = true;
+        try {
+            criarConfiguracaoApi(leitor);
+        } catch (IllegalArgumentException | IllegalStateException erro) {
+            nifValido = false;
+        }
+        try {
+            criarConfiguracaoEmail(leitor);
+        } catch (IllegalArgumentException | IllegalStateException erro) {
+            smtpValido = false;
+        }
+        return new EstadoLocal(nifValido, smtpValido);
+    }
+
+    private static LeitorConfiguracao ler(Path ficheiro, Map<String, String> ambiente, Properties propriedadesSistema) {
         Objects.requireNonNull(ficheiro, "Indica o ficheiro de configuração.");
         Objects.requireNonNull(ambiente, "Indica as variáveis de ambiente.");
         Objects.requireNonNull(propriedadesSistema, "Indica as propriedades do sistema.");
@@ -54,15 +83,12 @@ public final class IntegracoesConfig {
         if (Files.exists(ficheiro)) {
             try (Reader reader = Files.newBufferedReader(ficheiro, StandardCharsets.UTF_8)) {
                 locais.load(reader);
-            } catch (IOException erro) {
+            } catch (IOException | IllegalArgumentException erro) {
                 throw new IllegalStateException("Não foi possível ler o ficheiro local de integrações.", erro);
             }
         }
 
-        LeitorConfiguracao leitor = new LeitorConfiguracao(locais, ambiente, propriedadesSistema);
-        ConfiguracaoApi api = criarConfiguracaoApi(leitor);
-        ConfiguracaoServicoEmail email = criarConfiguracaoEmail(leitor);
-        return new IntegracoesConfig(api, email);
+        return new LeitorConfiguracao(locais, ambiente, propriedadesSistema);
     }
 
     private static ConfiguracaoApi criarConfiguracaoApi(LeitorConfiguracao leitor) {

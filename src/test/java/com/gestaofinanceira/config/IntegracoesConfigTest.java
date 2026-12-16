@@ -1,0 +1,39 @@
+package com.gestaofinanceira.config;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Properties;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class IntegracoesConfigTest {
+    @TempDir Path pasta;
+
+    @Test
+    void validaEmailMesmoQuandoFaltaNif() {
+        var ambiente = Map.of("SMTP_HOST", "smtp.example.net", "SMTP_PORT", "587",
+                "SMTP_AUTH", "LOGIN", "SMTP_ENCRYPTION", "STARTTLS",
+                "SMTP_USERNAME", "teste", "SMTP_PASSWORD", "exemplo");
+        var estado = IntegracoesConfig.verificar(pasta.resolve("local"), ambiente, new Properties());
+        assertTrue(estado.smtpValido());
+        assertFalse(estado.nifValido());
+    }
+
+    @Test
+    void configuracaoNifIndependenteDoEmailEComPrioridadeDoAmbiente() throws Exception {
+        var ficheiro = pasta.resolve("local");
+        Files.writeString(ficheiro, "nif.url=https://example.net\nnif.chave=exemplo\nnif.limitePedidos=25\n");
+        var sistema = new Properties();
+        sistema.setProperty("nif.limitePedidos", "0");
+        assertFalse(IntegracoesConfig.verificar(ficheiro, Map.of(), sistema).nifValido());
+        var ambiente = Map.of("NIF_API_LIMITE_PEDIDOS", "10");
+        var estado = IntegracoesConfig.verificar(ficheiro, ambiente, sistema);
+        assertTrue(estado.nifValido());
+        assertFalse(estado.smtpValido());
+        assertThrows(IllegalStateException.class, () -> IntegracoesConfig.carregar(ficheiro, ambiente, sistema));
+    }
+}

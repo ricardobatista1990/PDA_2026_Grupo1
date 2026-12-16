@@ -2,6 +2,8 @@ package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.service.AgregadoService;
+import com.gestaofinanceira.config.IntegracoesConfig;
+import com.gestaofinanceira.diagnostico.VerificarBaseDados;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -363,20 +365,65 @@ public final class ViewPreview extends Application {
     }
 
     private void ligarIntegracoes(BorderPane vista) {
-        setLabelText(vista, "#page-subtitle", "Estado da configuração local de SMTP e NIF");
+        setLabelText(vista, "#page-subtitle", "Configuração local de SMTP e NIF");
         var estado = (Label) vista.lookup("#integration-status");
         var verificar = (Button) vista.lookup("#integration-check");
-        ControlosView.acao(verificar, () -> ControlosView.executar(vista, verificar, estado, () -> {
-            try {
-                com.gestaofinanceira.config.IntegracoesConfig.carregar();
-                return true;
-            } catch (IllegalArgumentException | IllegalStateException erro) {
-                return false;
-            }
-        }, valida -> estado.setText(valida
-                ? "Configuração local válida. O estado dos serviços remotos não foi verificado."
-                : "A configuração local de SMTP ou NIF está incompleta ou inválida.")));
+        var ajuda = ControlosView.mensagem("");
+        ajuda.setId("integration-help");
+        ajuda.managedProperty().bind(ajuda.textProperty().isNotEmpty());
+        ((VBox) estado.getParent()).getChildren().add(ajuda);
+        var smtp = ligarServicoLocal(vista, "SMTP", ajuda,
+                "Indica servidor, porta, autenticação, encriptação, utilizador e palavra-passe do serviço de e-mail.");
+        var nif = ligarServicoLocal(vista, "NIF", ajuda,
+                "Indica o endereço da API nif.pt, a chave e o limite de pedidos. O segredo é opcional.");
+        boolean verificarModelo = conta.usaPersistencia() && conta.administrador();
+        ControlosView.acao(verificar, () -> {
+            smtp.setText("A verificar…");
+            nif.setText("A verificar…");
+            ControlosView.executar(vista, verificar, estado, () -> {
+                IntegracoesConfig.EstadoLocal local;
+                try {
+                    local = IntegracoesConfig.verificar();
+                } catch (IllegalStateException erro) {
+                    return new EstadoIntegracoes(null, "Não foi possível ler o ficheiro local de integrações.");
+                }
+                String modelo = verificarModelo ? VerificarBaseDados.verificarModeloRecuperacao() : "";
+                return new EstadoIntegracoes(local, modelo);
+            }, resultado -> {
+                if (resultado.local() == null) {
+                    smtp.setText("Por verificar");
+                    nif.setText("Por verificar");
+                    estado.setText(resultado.modelo());
+                    return;
+                }
+                smtp.setText(resultado.local().smtpValido() ? "Configuração válida" : "Configuração incompleta ou inválida");
+                nif.setText(resultado.local().nifValido() ? "Configuração válida" : "Configuração incompleta ou inválida");
+                estado.setText(("Verificação local sem contactar os serviços externos. " + resultado.modelo()).strip());
+            });
+        });
         verificar.fire();
+    }
+
+    private record EstadoIntegracoes(IntegracoesConfig.EstadoLocal local, String modelo) {}
+
+    private Label ligarServicoLocal(BorderPane vista, String nome, Label ajuda, String campos) {
+        for (Node no : vista.lookupAll(".data-row")) {
+            if (!(no instanceof HBox linha) || linha.getChildren().stream().noneMatch(
+                    filho -> filho instanceof Label etiqueta && nome.equals(etiqueta.getText()))) continue;
+            var cartao = (VBox) linha.getParent();
+            ((Label) cartao.getChildren().get(0)).setText("Configuração dos serviços");
+            var descricao = (VBox) linha.getChildren().get(0);
+            var situacao = (Label) descricao.getChildren().get(1);
+            situacao.setWrapText(true);
+            situacao.setId("integration-" + nome.toLowerCase(Locale.ROOT));
+            var instrucoes = (Button) linha.lookup(".button");
+            instrucoes.setText("Como configurar");
+            ControlosView.acao(instrucoes, () -> ajuda.setText(nome + " · " + campos
+                    + " Usa as variáveis de ambiente ou o ficheiro integracoes.properties na raiz do projeto. "
+                    + "Consulta integracoes.properties.example e volta a verificar."));
+            return situacao;
+        }
+        throw new IllegalStateException("Falta a linha de configuração de " + nome + ".");
     }
 
     private void ligarPreferencias(BorderPane vista) {

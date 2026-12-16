@@ -1,6 +1,8 @@
 package com.gestaofinanceira.diagnostico;
 
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
 
 import java.net.UnknownHostException;
 import java.sql.Connection;
@@ -14,6 +16,20 @@ public final class VerificarBaseDados {
     private static final int TEMPO_LIMITE_SEGUNDOS = 8;
 
     private VerificarBaseDados() {
+    }
+
+    /** Verifica apenas o modelo guardado, sem produzir códigos ou contactar o servidor de e-mail. */
+    public static String verificarModeloRecuperacao() {
+        try {
+            DatabaseConnection.inTransaction(RecuperacaoPasswordService::carregarTemplateGuardado);
+            return "Modelo de recuperação válido. O envio por e-mail ainda não está integrado.";
+        } catch (IllegalArgumentException erro) {
+            return "O modelo de recuperação precisa do marcador {codigo}.";
+        } catch (IllegalStateException erro) {
+            return "É necessário um único modelo de recuperação ativo.";
+        } catch (DaoException erro) {
+            return "Não foi possível consultar o modelo de recuperação no MySQL.";
+        }
     }
 
     public static void main(String[] args) {
@@ -43,6 +59,7 @@ public final class VerificarBaseDados {
 
             long rubricas = consultarNumero(ligacao, "SELECT COUNT(*) FROM rubrica WHERE ativo = TRUE");
             System.out.println("Rubricas ativas: " + rubricas);
+            System.out.println(verificarModeloRecuperacao());
             if (rubricas == 0) {
                 System.out.println("A base precisa de rubricas ativas para testar movimentos e linhas de orçamento.");
             }
