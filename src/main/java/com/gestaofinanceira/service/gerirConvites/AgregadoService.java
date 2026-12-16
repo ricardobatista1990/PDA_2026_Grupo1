@@ -235,8 +235,8 @@ public class AgregadoService {
     }
 
     private static void guardarMembro(MembroDaoImpl dao, Membro membro) {
-        if (!dao.atualizar(membro)) {
-            throw new DaoException("A participação deixou de existir.");
+        if (!dao.guardarEstadoParticipacao(membro)) {
+            throw new DaoException("A participação deixou de estar aberta.");
         }
     }
 

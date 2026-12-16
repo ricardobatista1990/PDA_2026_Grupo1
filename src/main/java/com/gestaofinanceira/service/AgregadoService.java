@@ -296,8 +296,8 @@ public final class AgregadoService {
 
             var estado = remocao ? exigirEstadoRemovidoConfigurado() : exigirEstadoSaiuConfigurado();
             alvo.registarSaida(estado, LocalDateTime.now(relogio));
-            if (!membrosDao.atualizar(alvo)) {
-                throw new DaoException("A participação deixou de existir.");
+            if (!membrosDao.guardarEstadoParticipacao(alvo)) {
+                throw new DaoException("A participação deixou de estar aberta.");
             }
             var utilizador = alvo.getUtilizador();
             if (remocao && utilizador.isAtivo() && TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(
@@ -389,8 +389,8 @@ public final class AgregadoService {
         }
         for (Membro membro : aEncerrar) {
             membro.registarSaida(estado, agora);
-            if (!dao.atualizar(membro)) {
-                throw new DaoException("A participação deixou de existir.");
+            if (!dao.guardarEstadoParticipacao(membro)) {
+                throw new DaoException("A participação deixou de estar aberta.");
             }
         }
     }

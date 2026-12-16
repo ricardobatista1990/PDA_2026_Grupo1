@@ -344,6 +344,29 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void alteracaoAntigaDasPreferenciasNaoReabreParticipacaoEncerrada() {
+        var auth = autenticacao();
+        auth.registarContaPersistida("Conta de teste", EMAIL, SENHA);
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var dao = new MembroDaoImpl();
+        var preferencias = auth.consultarParticipacaoPessoalPersistida();
+        var encerramento = dao.procurarPorId(preferencias.getId()).orElseThrow();
+
+        preferencias.setRendimentoMensal(new BigDecimal("1250.00"));
+        assertTrue(dao.atualizar(preferencias));
+        var estado = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Removido").orElseThrow();
+        encerramento.registarSaida(estado, LocalDateTime.now().withNano(0).plusSeconds(1));
+        assertTrue(dao.guardarEstadoParticipacao(encerramento));
+        preferencias.setRendimentoMensal(new BigDecimal("1500.00"));
+        assertFalse(dao.atualizar(preferencias));
+
+        var guardada = dao.procurarPorId(preferencias.getId()).orElseThrow();
+        assertEquals(new BigDecimal("1250.00"), guardada.getRendimentoMensal());
+        assertEquals("Removido", guardada.getEstadoParticipacao().getDesignacao());
+        assertEquals(encerramento.getDataSaida(), guardada.getDataSaida());
+    }
+
+    @Test
     void recuperarContaPreservaBloqueioAdministrativoEConsomeCodigo() {
         var auth = autenticacao();
         var conta = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getUtilizador();

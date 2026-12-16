@@ -219,7 +219,7 @@ O perfil Maven de teste `jdbc-isolado` executa `PersistenciaJdbcIT` com H2 em mo
 mvn -Pjdbc-isolado test
 ```
 
-- Os nove casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento, fecho anual e alertas no registo de despesas.
+- Os dez casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento, fecho anual, alertas no registo de despesas e preferências após encerramento da participação.
 - A suite normal continua a executar os 122 testes existentes sem o perfil. A escrita no MySQL real continua a exigir um ambiente de testes autorizado.
 
 
@@ -257,12 +257,13 @@ Executei dois processos JavaFX sucessivos sobre a mesma base H2 em ficheiro, em 
 
 ## Inventário do PR
 
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 24. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 25. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
 
 | DAOs alterados | Razão |
 | --- | --- |
 | `AgregadoDaoImpl` | Consulta parametrizada da associação pessoal. |
 | `ConviteDaoImpl` | Atualização condicional de um convite ainda pendente. |
+| `MembroDaoImpl` | Proteção contra gravações sobre participações encerradas e gravação do estado sem alterar preferências. |
 | `MovimentoDaoImpl` | Consulta restrita a ocorrências recorrentes ocultas e elegíveis para reaparecer no arranque. |
 | `RubricaDaoImpl` | Leitura sob bloqueio antes de editar ou alterar o estado. |
 | `CodigoRecuperacaoDaoImpl` | Gravação de tentativas, invalidação e consumo do código. |
@@ -276,3 +277,9 @@ O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal,
 - `MovimentoService.registarMovimentoComAlerta` guarda a despesa e devolve o aviso calculado na mesma transação. A avaliação usa o histórico autorizado do mês e da rubrica, as linhas do orçamento anual e os limiares da participação guardados na base. O cálculo continua em `AlertaService`, segundo a regra existente do UC20.
 - O teste JDBC isolado confirmou o aviso no primeiro limiar, o excesso no segundo, a ausência de repetição depois de atingir o excesso, a exclusão de movimentos de outro mês e o caso de despesa sem orçamento.
 - A operação está disponível para ligação ao formulário. A consulta e o detalhe dos alertas atuais (UC31 e UC32), os avisos de receitas ou recorrências em falta e a distribuição de notificações continuam pendentes.
+
+
+## Preferências e encerramento de participações
+
+- Uma gravação das preferências a partir de uma instância antiga podia repor o estado anterior e apagar a data de saída. `MembroDaoImpl` só atualiza participações ainda abertas. A aceitação de convites de criança, as saídas e as remoções usam uma escrita limitada ao estado e à data de saída, preservando as preferências guardadas noutra operação.
+- O teste JDBC isolado reproduziu a sequência com duas cópias da mesma participação. O encerramento preservou o rendimento gravado entretanto e a gravação posterior pela cópia antiga foi recusada. Repeti os percursos de aceitação e recusa de convites, encerramento de conta e releitura das preferências depois de fechar e abrir o JavaFX.

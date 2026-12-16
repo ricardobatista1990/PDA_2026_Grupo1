@@ -25,6 +25,9 @@ import java.util.Optional;
 
 public class MembroDaoImpl implements MembroDao {
 
+    private static final String PARTICIPACAO_ABERTA = " AND data_saida IS NULL "
+            + "AND estado_participacao_id IN (SELECT id FROM estado_participacao WHERE designacao IN (?, ?))";
+
     private final UtilizadorDao utilizadorDao = new UtilizadorDaoImpl();
     private final AgregadoDao agregadoDao = new AgregadoDaoImpl();
     private final PapelAgregadoDao papelDao = new PapelAgregadoDaoImpl();
@@ -62,7 +65,7 @@ public class MembroDaoImpl implements MembroDao {
     @Override
     public boolean atualizar(Membro m) {
         String sql = "UPDATE membro SET papel_agregado_id = ?, estado_participacao_id = ?, tipo_trabalhador_id = ?, " +
-                     "rendimento_mensal = ?, data_saida = ? WHERE id = ?";
+                     "rendimento_mensal = ?, data_saida = ? WHERE id = ?" + PARTICIPACAO_ABERTA;
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, m.getPapelAgregado().getId());
@@ -71,10 +74,36 @@ public class MembroDaoImpl implements MembroDao {
             if (m.getRendimentoMensal() == null) ps.setNull(4, Types.DECIMAL); else ps.setBigDecimal(4, m.getRendimentoMensal());
             if (m.getDataSaida() == null) ps.setNull(5, Types.TIMESTAMP); else ps.setTimestamp(5, Timestamp.valueOf(m.getDataSaida()));
             ps.setLong(6, m.getId());
-            return ps.executeUpdate() > 0;
+            definirEstadosAbertos(ps, 7);
+            return ps.executeUpdate() == 1;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar Membro", e);
         }
+    }
+
+    /** Grava uma transição sem substituir as preferências da participação. */
+    public boolean guardarEstadoParticipacao(Membro membro) {
+        String sql = "UPDATE membro SET estado_participacao_id = ?, data_saida = ? WHERE id = ?"
+                + PARTICIPACAO_ABERTA;
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, membro.getEstadoParticipacao().getId());
+            if (membro.getDataSaida() == null) {
+                ps.setNull(2, Types.TIMESTAMP);
+            } else {
+                ps.setTimestamp(2, Timestamp.valueOf(membro.getDataSaida()));
+            }
+            ps.setLong(3, membro.getId());
+            definirEstadosAbertos(ps, 4);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao gravar o estado da participação.", e);
+        }
+    }
+
+    private static void definirEstadosAbertos(PreparedStatement ps, int indice) throws SQLException {
+        ps.setString(indice, EstadoParticipacao.DESIGNACAO_ATIVA);
+        ps.setString(indice + 1, EstadoParticipacao.DESIGNACAO_PENDENTE);
     }
 
     @Override
@@ -161,15 +190,13 @@ public class MembroDaoImpl implements MembroDao {
         String sql = "UPDATE membro SET estado_participacao_id = " +
                 "(SELECT id FROM estado_participacao WHERE designacao = ?), " +
                 "data_saida = CURRENT_TIMESTAMP " +
-                "WHERE id = ? AND data_saida IS NULL " +
-                "AND estado_participacao_id IN (SELECT id FROM estado_participacao WHERE designacao IN (?, ?)) " +
-                "AND EXISTS (SELECT 1 FROM estado_participacao WHERE designacao = ?)";
+                "WHERE id = ?" + PARTICIPACAO_ABERTA + " "
+                + "AND EXISTS (SELECT 1 FROM estado_participacao WHERE designacao = ?)";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, EstadoParticipacao.DESIGNACAO_REMOVIDO);
             ps.setLong(2, id);
-            ps.setString(3, EstadoParticipacao.DESIGNACAO_ATIVA);
-            ps.setString(4, EstadoParticipacao.DESIGNACAO_PENDENTE);
+            definirEstadosAbertos(ps, 3);
             ps.setString(5, EstadoParticipacao.DESIGNACAO_REMOVIDO);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
