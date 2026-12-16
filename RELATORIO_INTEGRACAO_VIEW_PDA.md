@@ -8,6 +8,17 @@ A aplicação arranca no ecrã de entrada e usa MySQL por padrão para cadastro,
 
 A View foi transportada de `codigo-view` para uma branch de integração baseada no merge do PR #61. Foram preservados os 28 FXML, o CSS, as fontes, os ícones, a estrutura de navegação e os padrões de layout. Os dados fictícios da apresentação continuam acessíveis no modo explícito `--preview` e nas capturas do modo `--check`. No arranque normal, os ecrãs apresentam dados reais da execução ou indicam a dependência em falta. A base partilhada manteve-se apenas em leitura; as alterações estão na branch do PR #62. [Merge do PR #61](https://github.com/ricardobatista1990/PDA_2026_Grupo1/commit/e14b3273a083d2c871aa3cd0badb3bd6bf90edea)
 
+## Como testar sem escrever na base da escola
+
+**No Mac preparado para a demonstração**, abre `ABRIR_PDA_LOCAL.command` na pasta do projeto. O atalho e o servidor local estão fora do Git. O atalho inicia o MySQL se necessário e seleciona `pda_manual`. A base `pda_local` está reservada aos ensaios automáticos.
+
+1. Confirma que a entrada indica `MySQL · pda_manual`. Se aparecer outro nome, fecha a janela antes de introduzir dados. Se outra instância estiver aberta, fecha-a e volta a abrir pelo atalho local.
+2. Escolhe «Criar conta», regista uma conta de teste e entra. Regista uma despesa com uma rubrica ativa e confirma o valor no histórico.
+3. Fecha a janela, volta a abrir pelo mesmo atalho e entra com a mesma conta. Confirma que a despesa reaparece. Um novo arranque pede login e conserva os registos.
+4. Para parar o servidor local, fecha primeiro a aplicação e usa `PARAR_MYSQL_LOCAL.command` na mesma pasta. Os dados permanecem em disco.
+
+**Noutros computadores**, a equipa precisa de uma instância MySQL de testes configurada separadamente. O comando `./TESTAR_PDA.command` do repositório usa a configuração JDBC do ambiente ou do ficheiro local, que pode apontar para a escola. Executa primeiro `./TESTAR_PDA.command --verificar-bd` e confirma o destino. O login pode atualizar a conta, mesmo numa tentativa falhada.
+
 ## Validação atual em MySQL 8.4.13
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
@@ -17,6 +28,12 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
+### Conferência da entrega
+
+- O diagnóstico pelo atalho confirmou `pda_manual`, MySQL 8.4.13 e 21 rubricas ativas. Em leitura, confirmei zero contas e zero movimentos antes dos testes manuais. A segunda execução do atalho terminou com o aviso de aplicação aberta. O primeiro processo manteve o bloqueio de instância.
+- Comparei os nomes das colunas dos `INSERT` nos DAOs com as 32 tabelas do dump de 16/12. Todas ficaram representadas e não encontrei colunas de inserção ausentes. Esta verificação estática não executa as 32 inserções. No JAR contei 28 FXML e confirmei a ausência de `db.properties` e `integracoes.properties`.
+- A aceitação integral do anexo continua pendente. A equipa adiou a criação persistida de convites até decidir o tratamento de falhas de entrega. A resposta, a expiração e o cancelamento já usam JDBC. O serviço de notificações mantém os e-mails em memória. O modelo de recuperação do dump não contém `{codigo}`. Sem estas condições, a recuperação pública e a entrega de convites não podem ser validadas de ponta a ponta.
 
 ### Revisão do NIF lido na fatura
 
@@ -263,12 +280,12 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 Os caminhos em `target/` referem-se aos resultados locais da execução e não integram a branch.
 
-- **Compilação e testes de domínio.** Maven com JDK 17. O comando `mvn -o -B -ntp test` correu os 122 testes existentes sem falhas nem erros. `target/verificacao-view/maven-test.log`
+- **Compilação e testes.** Com JDK 17, o empacotamento executou os 124 testes da aplicação. O perfil `jdbc-isolado` executou separadamente 35 testes H2. As duas execuções terminaram sem falhas, erros ou testes ignorados.
 - **Arranque e pré-visualização.** `mvn -o -B -ntp javafx:run -Djavafx.args=--check` carregou 25 ecrãs em 1360×765, 1000×700 e 650×400, incluindo os componentes FXML partilhados. O verificador cobre ainda a troca de contexto e as proteções dos campos de entrada. `target/check-preview.log`
 - **Integração de controlos.** O percurso JavaFX em H2 MySQL verificou cadastro, login, movimentos, orçamento, perfil, preferências, objetivos e fecho/reabertura. O H2 foi usado apenas localmente; a instância partilhada não recebeu gravações.
 - **Revisão visual.** Comparei o dashboard funcional com as capturas da View de referência. Conferi a hierarquia, a grelha, os valores reais e a navegação em janela normal e compacta. `target/verificacao-view/dashboard-funcional-normal.png` · `target/verificacao-view/dashboard-funcional-compacto.png`
 
-Para abrir a aplicação a partir da raiz da worktree no Mac:
+Depois de confirmar o destino JDBC de testes, a equipa também pode iniciar a aplicação pela raiz da worktree no Mac.
 
 ```sh
 export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
