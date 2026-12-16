@@ -598,6 +598,12 @@ public class MovimentoService {
         return null;
     }
 
+    /** A View usa a mesma regra para apresentar as ações disponíveis. */
+    public static boolean autorOuGestor(Membro membro, Movimento movimento) {
+        return membro.getUtilizador().equals(movimento.getUtilizador())
+                || PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao());
+    }
+
     // Valida que o movimento existe e que o utilizador da sessão o pode alterar ou eliminar
     private void validarAlteravel(Movimento movimento) {
         if (movimento == null || !movimento.isAtivo()) {
@@ -606,9 +612,7 @@ public class MovimentoService {
 
         // Só o autor do movimento ou o Gestor do agregado o pode alterar ou eliminar
         Membro membro = procurarMembroAutenticado(movimento.getAgregado());
-        boolean eAutor = membro.getUtilizador().equals(movimento.getUtilizador());
-        boolean eGestor = PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao());
-        if (!eAutor && !eGestor) {
+        if (!autorOuGestor(membro, movimento)) {
             throw new IllegalArgumentException("Só o autor do movimento ou o Gestor do agregado o pode alterar ou eliminar.");
         }
 

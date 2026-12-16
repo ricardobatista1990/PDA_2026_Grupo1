@@ -12,11 +12,18 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 18 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 19 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
+### Divisão de despesas e respostas
+
+- A divisão manual usa a validação de percentagens de `DespesaDivididaService` antes de fechar a janela e na gravação. Com duas pessoas a 25%, a janela indicou o erro e manteve os valores introduzidos. Corrigi a segunda para 75%. Na despesa de 20 €, confirmei 5 € e 15 € por SQL e a parcela da conta autenticada no detalhe.
+- O ecrã de grupo apresenta data, percentagem e valor. Oculta a recusa da parcela do autor e permite atualizar a lista. A recusa pelo outro membro deixou 15 € em Rejeitada e 20 € em Pendente para o autor. A parcela rejeitada é histórica e não se soma ao valor imputado. Verifiquei o detalhe em ambas as contas.
+- A confirmação podia aplicar-se a um valor diferente se outro participante recusasse entretanto. `responderParcela` relê o movimento e a parcela na transação, verifica a visibilidade e exige nova confirmação após alteração de valor ou percentagem. O teste JDBC rejeitou a aprovação antiga de 5 € e aceitou a de 20 € após nova consulta. Também verificou a rejeição de resposta a um movimento entretanto oculto.
+- Confirmei que um membro sem papel de gestor não pode editar ou desativar um movimento de outro autor pela interface. Na edição pelo autor, a despesa dividida manteve o tipo e o total bloqueados, conforme a decisão de conservar o valor original. A transferência do total na revisão de PDF segue a mesma restrição, ainda sem ensaio do seletor nativo nesse cenário.
 
 ### Arranque limpo, metas e permissões
 
@@ -73,7 +80,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 | Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. O gestor pode consultar e cancelar convites pendentes. Falta o envio pelo ecrã. Validar também os percursos com criança e múltiplos agregados. |
 | Propostas | Consulta, aceitação e recusa ligadas. Distribuições iguais, individuais e cópia do ano anterior validadas na interface. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
 | Administração | A ativação e edição de rubricas ficam por ligar. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. O UPDATE existente pode substituir categorias históricas mesmo numa alteração de estado. Confirmar a regra M06 com a equipa antes de expor a operação. |
-| Movimentos | Divisão igual validada, divisão por percentagem ligada e por valor pendente. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
+| Movimentos | Divisões iguais e por percentagem validadas. A equipa definiu estes dois métodos. A introdução por valor e a alteração de totais já divididos requerem decisão. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
 | Outras opções | Sem suporte aprovado para moeda, histórico de alertas ou pedidos de suporte. A exportação disponível é CSV. A exportação PDF continua pendente. |
 | Ambientes | MySQL local validado. Leitura da escola confirmada. Medir a latência dos ecrãs que ainda consultam o MySQL na thread do JavaFX. |
 
@@ -350,7 +357,7 @@ O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal,
 
 - `DespesaDivididaService.listarParcelasPendentes` usa a conta autenticada e uma participação ativa no agregado. O DAO filtra as parcelas pendentes e o serviço aplica as regras do histórico de movimentos. A resposta contém o movimento, a descrição, a data, a percentagem e o valor, sem expor dados de outras contas.
 - Em JDBC isolado, confirmei a consulta pelo destinatário, a ausência de parcelas de outro agregado e de movimentos ocultos, a recusa da consulta sem participação e o desaparecimento da parcela da lista após resposta. Duas recusas concorrentes imputaram ao autor os 100,01 € da despesa com a percentagem total de 100%.
-- A ligação ao ecrã, as notificações aos intervenientes e a validação de gravações num MySQL de testes continuam pendentes. [Cartão D16](https://trello.com/c/kpjzpeM2)
+- A ligação ao ecrã e a gravação no MySQL local foram verificadas. Falta a notificação aos intervenientes. [Cartão D16](https://trello.com/c/kpjzpeM2)
 
 
 ## Gravação de objetivos de poupança

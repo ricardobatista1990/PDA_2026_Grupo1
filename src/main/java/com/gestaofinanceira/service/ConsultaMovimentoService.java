@@ -12,6 +12,7 @@ import com.gestaofinanceira.model.justificacaoemotivo.Justificacao;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -86,16 +87,25 @@ public class ConsultaMovimentoService {
         return List.copyOf(justificacaoDao.listarPorMovimento(movimentoId));
     }
 
-    public record InformacaoMovimento(boolean dividida, String documento, List<Justificacao> justificacoes) {}
+    public record ParcelaPessoal(BigDecimal percentagem, BigDecimal valor, String estado) {}
+
+    public record InformacaoMovimento(boolean dividida, String documento, List<Justificacao> justificacoes,
+                                      Optional<ParcelaPessoal> parcela) {}
 
     /** A mesma autorização do histórico precede a leitura dos dados associados. */
     public InformacaoMovimento consultarInformacao(Long agregadoId, Long movimentoId) {
-        var justificacoes = consultarJustificacoes(agregadoId, movimentoId);
-        boolean dividida = new com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl()
-                .existePorMovimento(movimentoId);
-        var documento = new com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl()
-                .procurarPorMovimento(movimentoId).map(pdf -> pdf.getNomeFicheiro()).orElse("Sem anexo");
-        return new InformacaoMovimento(dividida, documento, justificacoes);
+        return com.gestaofinanceira.dao.DatabaseConnection.inTransaction(() -> {
+            var justificacoes = consultarJustificacoes(agregadoId, movimentoId);
+            var id = autenticacao.obterSessaoAtiva().orElseThrow().getUtilizador().getId();
+            var partes = new com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl()
+                    .listarPorMovimento(movimentoId);
+            var parcela = partes.stream().filter(p -> id.equals(p.getUtilizador().getId()))
+                    .map(p -> new ParcelaPessoal(p.getPercentagem(), p.getValor(),
+                            p.getEstadoDespesaDividida().getDesignacao())).findFirst();
+            var documento = new com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl()
+                    .procurarPorMovimento(movimentoId).map(pdf -> pdf.getNomeFicheiro()).orElse("Sem anexo");
+            return new InformacaoMovimento(!partes.isEmpty(), documento, justificacoes, parcela);
+        });
     }
 
     private Membro procurarParticipacao(Long agregadoId) {

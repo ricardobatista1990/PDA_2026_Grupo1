@@ -2,7 +2,6 @@ package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.service.AgregadoService;
-import com.gestaofinanceira.service.ConsultaMovimentoService;
 import com.gestaofinanceira.service.DespesaDivididaService;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -194,17 +193,19 @@ final class AgregadosController {
         var auth = conta.autenticacao();
         var servico = new DespesaDivididaService(auth);
         var parcelas = servico.listarParcelasPendentes(grupo);
+        despesas.getChildren().add(botao("Atualizar parcelas", () -> navegar.accept("group")));
         if (parcelas.isEmpty()) despesas.getChildren().add(mensagem("Sem parcelas por responder."));
         for (var parcela : parcelas) {
-            var descricao = parcela.descricao() + " · " + moeda.format(parcela.valor());
+            var descricao = parcela.descricao() + " · " + parcela.dataDocumento()
+                    + " · " + parcela.percentagem().stripTrailingZeros().toPlainString().replace('.', ',')
+                    + "% · " + moeda.format(parcela.valor());
             despesas.getChildren().add(mensagem(descricao));
             var acoes = new FlowPane(8, 6);
             for (boolean aceitar : new boolean[]{true, false}) {
+                if (!aceitar && !parcela.podeRecusar()) continue;
                 String acao = aceitar ? "Aceitar" : "Recusar";
-                acoes.getChildren().add(confirmar(vista, estado, acao, acao + " " + descricao + "?", () -> {
-                    var movimento = new ConsultaMovimentoService(auth).consultarMovimento(grupo, parcela.movimentoId());
-                    servico.responder(movimento, aceitar);
-                }, () -> navegar.accept("group")));
+                acoes.getChildren().add(confirmar(vista, estado, acao, acao + " " + descricao + "?",
+                        () -> servico.responderParcela(grupo, parcela, aceitar), () -> navegar.accept("group")));
             }
             despesas.getChildren().add(acoes);
         }

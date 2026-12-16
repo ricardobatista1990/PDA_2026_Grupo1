@@ -2,6 +2,8 @@ package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.DespesaDivididaService;
+import javafx.event.ActionEvent;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Dialog;
@@ -46,22 +48,40 @@ final class DivisaoView {
         }
         var scroll = new ScrollPane(lista);
         scroll.setMaxHeight(400);
-        dialogo.getDialogPane().setContent(scroll);
+        var aviso = ControlosView.mensagem("");
+        aviso.setId("split-status");
+        dialogo.getDialogPane().setContent(new VBox(8, scroll, aviso));
         dialogo.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-        if (dialogo.showAndWait().orElse(null) != ButtonType.OK) return null;
         var pessoas = new ArrayList<Utilizador>();
         var percentagens = new LinkedHashMap<Utilizador, BigDecimal>();
-        for (var pessoa : campos.keySet()) {
-            if (!campos.get(pessoa).isSelected()) continue;
-            pessoas.add(pessoa);
-            if (!igual) {
-                try {
-                    percentagens.put(pessoa, new BigDecimal(valores.get(pessoa).getText().strip().replace(',', '.')));
-                } catch (NumberFormatException erro) {
-                    throw new IllegalArgumentException("Indica uma percentagem válida para " + pessoa.getNome() + ".");
+        var confirmar = dialogo.getDialogPane().lookupButton(ButtonType.OK);
+        confirmar.addEventFilter(ActionEvent.ACTION, evento -> {
+            pessoas.clear();
+            percentagens.clear();
+            try {
+                for (var pessoa : campos.keySet()) {
+                    if (!campos.get(pessoa).isSelected()) continue;
+                    pessoas.add(pessoa);
+                    if (!igual) percentagens.put(pessoa, lerPercentagem(valores.get(pessoa), pessoa));
                 }
+                if (pessoas.isEmpty()) throw new IllegalArgumentException("Seleciona os participantes.");
+                if (!igual) DespesaDivididaService.validarPercentagens(percentagens);
+            } catch (IllegalArgumentException erro) {
+                evento.consume();
+                aviso.setText(erro.getMessage());
+                dialogo.getDialogPane().getScene().getWindow().sizeToScene();
             }
-        }
+        });
+        if (dialogo.showAndWait().orElse(null) != ButtonType.OK) return null;
         return new Escolha(pessoas, percentagens);
+    }
+
+    private static BigDecimal lerPercentagem(TextField campo, Utilizador pessoa) {
+        try {
+            return new BigDecimal(campo.getText().strip().replace(',', '.'));
+        } catch (NumberFormatException erro) {
+            campo.requestFocus();
+            throw new IllegalArgumentException("Indica uma percentagem válida para " + pessoa.getNome() + ".");
+        }
     }
 }

@@ -93,6 +93,7 @@ final class MovimentosController {
     private final DespesaRecorrenteService recorrencias = new DespesaRecorrenteService(true);
     private String avisoRegisto;
     private Movimento selecionado;
+    private boolean selecionadoDividido;
     private boolean editar;
     private Rascunho rascunho;
     private LeituraFatura leitura;
@@ -113,6 +114,7 @@ final class MovimentosController {
     void limparSelecao() {
         avisoRegisto = null;
         selecionado = null;
+        selecionadoDividido = false;
         editar = false;
         rascunho = null;
         leitura = null;
@@ -325,6 +327,12 @@ final class MovimentosController {
             dividir.setSelected(anterior.dividir());
             metodo.setValue(anterior.metodo());
         }
+        if (original != null && selecionadoDividido) {
+            valor.setText(original.getValor().toPlainString().replace('.', ','));
+            valor.setEditable(false);
+            tipo.setDisable(true);
+            texto(vista, "page-subtitle", "Uma despesa dividida mantém o tipo e o valor total.");
+        }
         var fornecedor = new FornecedorView(vista, conta, membro(), original, rubrica, necessario);
         if (anterior != null) fornecedor.preencher(anterior.fornecedor());
         var ler = botao(vista, "go-ocr-preview");
@@ -478,6 +486,11 @@ final class MovimentosController {
         data.setValue(leitura.getData());
         descricao.setText(rascunho.descricao());
         valor.setText(leitura.getTotal() == null ? "" : leitura.getTotal().toPlainString().replace('.', ','));
+        if (rascunho.original() != null && selecionadoDividido) {
+            valor.setText(rascunho.valor());
+            valor.setEditable(false);
+            texto(vista, "page-subtitle", "O total da despesa dividida mantém-se após a leitura.");
+        }
         fornecedor.setText(leitura.getNomeComercial());
         estado.setText(leitura.isManual() ? "Sem texto legível. Consulta o PDF e introduz os dados manualmente."
                 : "Confirma os campos preenchidos. O nome lido é transferido para o nome comercial.");
@@ -501,6 +514,7 @@ final class MovimentosController {
         if (conta.usaPersistencia()) {
             var consultaMySql = new ConsultaMovimentoService(conta.autenticacao());
             var informacao = consultaMySql.consultarInformacao(membro().getAgregado().getId(), selecionado.getId());
+            selecionadoDividido = informacao.dividida();
             texto(vista, "movement-detail-sharing", informacao.dividida() ? "Partilhada" : "Não partilhada");
             texto(vista, "movement-detail-document", informacao.documento());
             var notas = (VBox) vista.lookup("#movement-detail-alerts");
@@ -512,6 +526,13 @@ final class MovimentosController {
             }
             if (notas.getChildren().size() == 1) notas.getChildren().add(
                     ControlosView.mensagem("Sem justificações registadas. Os alertas são apresentados no registo."));
+            informacao.parcela().ifPresent(parcela -> {
+                var resumo = ControlosView.mensagem("A minha parcela · " + moeda(parcela.valor()) + " · "
+                        + parcela.percentagem().stripTrailingZeros().toPlainString().replace('.', ',')
+                        + "% · " + parcela.estado());
+                resumo.setId("movement-detail-parcel");
+                notas.getChildren().add(resumo);
+            });
         } else {
             consulta.consultarJustificacoes(membro(), conta.autenticacao().listarMembros(), selecionado, List.of());
         }
@@ -531,6 +552,12 @@ final class MovimentosController {
         texto(vista, "movement-detail-status", conta.usaPersistencia() ? "As alterações são guardadas no MySQL." : "As alterações ficam em memória.");
         avisoRegisto = null;
         if (conta.usaPersistencia()) ligarJustificacao(vista, navegar);
+        if (conta.usaPersistencia() && !MovimentoService.autorOuGestor(membro(), selecionado)) {
+            botao(vista, "movement-edit").setDisable(true);
+            botao(vista, "movement-remove").setDisable(true);
+            texto(vista, "movement-detail-status", "Só o autor ou o gestor pode editar ou desativar o movimento.");
+            return;
+        }
         if (conta.usaPersistencia() && selecionado.getDespesaRecorrente() != null) {
             ligarSerie(vista, navegar);
         }

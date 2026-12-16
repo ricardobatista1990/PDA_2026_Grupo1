@@ -573,6 +573,7 @@ class PersistenciaJdbcIT {
         var parcela = pendentes.get(0);
         assertEquals(resultado.movimento().getId(), parcela.movimentoId());
         assertEquals("Compra partilhada", parcela.descricao());
+        assertTrue(parcela.podeRecusar());
         assertEquals(total, parcela.valor());
 
         var dao = new MovimentoDaoImpl();
@@ -580,6 +581,7 @@ class PersistenciaJdbcIT {
         movimento.setVisivel(false);
         assertTrue(dao.atualizar(movimento));
         assertTrue(servico.listarParcelasPendentes(agregado.getId()).isEmpty());
+        assertThrows(SecurityException.class, () -> servico.responderParcela(agregado.getId(), parcela, true));
         movimento.setVisivel(true);
         assertTrue(dao.atualizar(movimento));
         assertEquals("Rejeitada", servico.responder(movimento, false).getEstadoDespesaDividida().getDesignacao());
@@ -591,6 +593,43 @@ class PersistenciaJdbcIT {
                 .findFirst().orElseThrow().getEstadoDespesaDividida().getDesignacao());
         assertThrows(SecurityException.class,
                 () -> new DespesaDivididaService(autor).listarParcelasPendentes(membroConta.getAgregado().getId()));
+    }
+
+    @Test
+    void autorTemDeReverAParcelaAposRecusaDeOutroMembro() {
+        var autor = autenticacao();
+        autor.registarContaPersistida("Autor", "autor@example.net", SENHA);
+        autor.iniciarSessaoPersistida("autor@example.net", SENHA);
+        var agregado = AgregadoService.paraMySql(autor).criarAgregadoPersistido("Casa").getAgregado();
+        var membroAuth = autenticacao();
+        membroAuth.registarContaPersistida("Membro", EMAIL, SENHA);
+        var membro = membroAuth.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador();
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var estado = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        new MembroDaoImpl().inserir(new Membro(membro, agregado, papel, estado));
+
+        var titular = autor.obterSessaoAtiva().orElseThrow().getUtilizador();
+        var percentagens = new java.util.LinkedHashMap<com.gestaofinanceira.model.utilizador.Utilizador, BigDecimal>();
+        percentagens.put(titular, new BigDecimal("25.00"));
+        percentagens.put(membro, new BigDecimal("75.00"));
+        new MovimentoService(autor).registarDespesaDividida(agregado, inserirRubricaDespesa(),
+                new BigDecimal("20.00"), LocalDate.of(2026, 3, 5), "Compra", null, true, null, percentagens);
+        var servico = new DespesaDivididaService(autor);
+        var outro = new DespesaDivididaService(membroAuth);
+        var id = agregado.getId();
+        var inicial = servico.listarParcelasPendentes(id).get(0);
+        assertEquals(new BigDecimal("5.00"), inicial.valor());
+        assertFalse(inicial.podeRecusar());
+        assertThrows(IllegalArgumentException.class, () -> servico.responderParcela(id, inicial, false));
+        var recusada = outro.listarParcelasPendentes(id).get(0);
+        assertEquals(new BigDecimal("15.00"), recusada.valor());
+        outro.responderParcela(id, recusada, false);
+        assertThrows(IllegalStateException.class, () -> servico.responderParcela(id, inicial, true));
+        var atual = servico.listarParcelasPendentes(id).get(0);
+        assertEquals(new BigDecimal("20.00"), atual.valor());
+        assertEquals(new BigDecimal("100.00"), atual.percentagem());
+        servico.responderParcela(id, atual, true);
+        assertTrue(servico.listarParcelasPendentes(id).isEmpty());
     }
 
     @Test
