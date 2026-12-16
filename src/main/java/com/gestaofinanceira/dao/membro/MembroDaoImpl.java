@@ -51,7 +51,8 @@ public class MembroDaoImpl implements MembroDao {
             if (m.getConvite() == null) ps.setNull(5, Types.BIGINT); else ps.setLong(5, m.getConvite().getId());
             if (m.getTipoTrabalhador() == null) ps.setNull(6, Types.BIGINT); else ps.setLong(6, m.getTipoTrabalhador().getId());
             if (m.getRendimentoMensal() == null) ps.setNull(7, Types.DECIMAL); else ps.setBigDecimal(7, m.getRendimentoMensal());
-            ps.setTimestamp(8, Timestamp.valueOf(m.getDataEntrada()));
+            // O DATETIME do MySQL arredondaria uma entrada recente para o segundo seguinte.
+            ps.setTimestamp(8, Timestamp.valueOf(m.getDataEntrada().withNano(0)));
             if (m.getDataSaida() == null) ps.setNull(9, Types.TIMESTAMP); else ps.setTimestamp(9, Timestamp.valueOf(m.getDataSaida()));
 
             ps.executeUpdate();

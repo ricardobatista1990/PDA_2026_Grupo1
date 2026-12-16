@@ -371,6 +371,23 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void entradaDoMembroNaoArredondaParaOSegundoSeguinte() {
+        var gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", EMAIL, SENHA);
+        gestor.iniciarSessaoPersistida(EMAIL, SENHA);
+        var casa = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado();
+        var pessoa = autenticacao().registarContaPersistida("Membro", "membro@example.net", SENHA).getUtilizador();
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var estado = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        var membro = new Membro(pessoa, casa, papel, estado);
+        var instante = LocalDateTime.now().withNano(900_000_000);
+        membro.setDataEntrada(instante);
+        var dao = new MembroDaoImpl();
+        var id = dao.inserir(membro).getId();
+        assertEquals(instante.withNano(0), dao.procurarPorId(id).orElseThrow().getDataEntrada());
+    }
+
+    @Test
     void soOConvidadoPodeConsultarEResponderAUmaPropostaPendenteConfirmada() {
         var gestor = autenticacao();
         gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
@@ -1514,6 +1531,38 @@ class PersistenciaJdbcIT {
         assertThrows(IllegalStateException.class, () ->
                 outra.criarPrimeiroAdministradorPersistido("Segundo", "segundo@example.net", null, SENHA));
         assertTrue(new UtilizadorDaoImpl().procurarPorEmail("segundo@example.net").isEmpty());
+    }
+
+    @Test
+    void codigoExpiraNoLimiteEPermiteNovoPedidoNoutraInstancia() {
+        var conta = autenticacao().registarContaPersistida("Conta de teste", EMAIL, SENHA).getUtilizador();
+        var configuracao = new ConfiguracaoServicoEmail();
+        configuracao.setAtivo(true);
+        var notificacao = new NotificacaoService(configuracao);
+        var template = new TemplateNotificacao(new TipoNotificacao("Recuperação", "Teste isolado"), "Teste", "{codigo}");
+        byte[] chave = new byte[32];
+        new SecureRandom().nextBytes(chave);
+        var segredo = Base64.getEncoder().encodeToString(chave);
+        var inicio = Clock.tickSeconds(java.time.ZoneId.systemDefault());
+        var emissor = new RecuperacaoPasswordService(notificacao, template, new ArmazenamentoCodigosEmMemoria(),
+                15, inicio, segredo);
+        var pedido = emissor.pedirRecuperacaoPersistida(EMAIL);
+        String codigo = notificacao.getUltimoEmail().getConteudo();
+        var limite = Clock.fixed(pedido.getDataExpiracao().atZone(inicio.getZone()).toInstant(), inicio.getZone());
+        var recetor = new RecuperacaoPasswordService(notificacao, template, new ArmazenamentoCodigosEmMemoria(),
+                15, limite, segredo);
+        assertNull(recetor.validarCodigoPersistido(EMAIL, codigo));
+        assertThrows(IllegalArgumentException.class,
+                () -> recetor.redefinirPalavraPassePersistida(EMAIL, codigo, SENHA_NOVA, SENHA_NOVA));
+        assertEquals(conta.getId(), autenticacao().iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador().getId());
+
+        recetor.pedirRecuperacaoPersistida(EMAIL);
+        String novo = notificacao.getUltimoEmail().getConteudo();
+        var outraInstancia = new RecuperacaoPasswordService(notificacao, template, new ArmazenamentoCodigosEmMemoria(),
+                15, limite, segredo);
+        outraInstancia.redefinirPalavraPassePersistida(EMAIL, novo, SENHA_NOVA, SENHA_NOVA);
+        assertNull(recetor.validarCodigoPersistido(EMAIL, novo));
+        assertEquals(conta.getId(), autenticacao().iniciarSessaoPersistida(EMAIL, SENHA_NOVA).getUtilizador().getId());
     }
 
     @Test
