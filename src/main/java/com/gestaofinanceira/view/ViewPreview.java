@@ -134,6 +134,9 @@ public final class ViewPreview extends Application {
             return;
         }
         demonstracao = verificarEcras || getParameters().getRaw().contains("--preview");
+        if (!demonstracao && !getParameters().getRaw().contains("--memoria")) {
+            conta.ativarPersistencia();
+        }
         loadFonts();
 
         var screen = Screen.getPrimary().getVisualBounds();
@@ -247,6 +250,10 @@ public final class ViewPreview extends Application {
             mostrarIndisponivel(vista, ecra);
             return;
         }
+        if (conta.usaPersistencia() && List.of("perfil", "fecho").contains(ecra)) {
+            mostrarIndisponivel(vista, ecra);
+            return;
+        }
         switch (ecra) {
             case "entrar" -> {
                 if (autenticado) {
@@ -349,7 +356,8 @@ public final class ViewPreview extends Application {
         String motivo = switch (ecra) {
             case "ocr-preview" -> "Escolhe um PDF no formulário de registo para rever os campos do documento.";
             case "utilizadores-admin" -> "A administração requer uma sessão persistida de Administrador.";
-            default -> "Este ecrã requer uma conta e um agregado ligados à base de dados.";
+            default -> conta.usaPersistencia() ? "Este fluxo ainda não está integrado no modo MySQL."
+                    : "Este ecrã requer uma conta e um agregado ligados à base de dados.";
         };
         setLabelText(vista, "#page-subtitle", "Funcionalidade indisponível nesta execução");
         // Guardamos o cabeçalho, o menu e as rotas do ecrã. Os valores demonstrativos ficam na pré-visualização.

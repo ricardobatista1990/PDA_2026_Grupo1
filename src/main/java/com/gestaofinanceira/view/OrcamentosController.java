@@ -55,7 +55,14 @@ final class OrcamentosController {
         this.movimentos = movimentos;
     }
 
+    private OrcamentoService orcamentosPersistidos() {
+        return new OrcamentoService(movimentos.autenticacao());
+    }
+
     private List<OrcamentoAnual> planosPessoais() {
+        if (movimentos.usaPersistencia()) {
+            return orcamentosPersistidos().consultarOrcamentos(movimentos.membro().getAgregado().getId());
+        }
         return orcamentos.consultarOrcamentos(movimentos.membro(), planos);
     }
 
@@ -64,13 +71,17 @@ final class OrcamentosController {
     }
 
     List<LinhaOrcamento> linhasPessoais() {
+        if (movimentos.usaPersistencia()) {
+            return planosPessoais().stream().filter(OrcamentoAnual::isAtivo)
+                    .flatMap(plano -> consultarLinhas(plano).stream()).toList();
+        }
         var agregado = movimentos.membro().getAgregado();
         return linhas.stream().filter(l -> l.getOrcamentoAnual().isAtivo()
                 && l.getOrcamentoAnual().getAgregado() == agregado).toList();
     }
 
     void ligarResumo(BorderPane vista) {
-        texto(vista, "page-subtitle", "Orçamentos desta execução · valores anuais por rubrica");
+        texto(vista, "page-subtitle", movimentos.usaPersistencia() ? "Orçamentos MySQL · valores anuais por rubrica" : "Orçamentos desta execução · valores anuais por rubrica");
         ComboBox<Integer> ano = escolha(vista, "budget-year");
         ComboBox<Month> mes = escolha(vista, "budget-month");
         ano.getItems().setAll(IntStream.rangeClosed(OrcamentoAnual.ANO_MINIMO, OrcamentoAnual.ANO_MAXIMO).boxed().toList());
@@ -134,7 +145,7 @@ final class OrcamentosController {
     }
 
     void ligarDetalhe(BorderPane vista, Consumer<String> navegar) {
-        texto(vista, "page-subtitle", "Previsão anual · " + periodo.getYear() + " · dados desta execução");
+        texto(vista, "page-subtitle", "Previsão anual · " + periodo.getYear() + (movimentos.usaPersistencia() ? " · MySQL" : " · dados desta execução"));
         var resumo = (VBox) vista.lookup("#budget-detail-summary");
         var editor = (VBox) vista.lookup("#budget-detail-lines");
         var projecao = (GridPane) vista.lookup("#annual-month-projection");
@@ -145,9 +156,13 @@ final class OrcamentosController {
 
         if (plano == null) {
             var criar = botao("Criar orçamento para " + periodo.getYear(), "action-button", () -> {
-                OrcamentoAnual novo = orcamentos.criarOrcamento(movimentos.membro().getAgregado(),
-                        periodo.getYear(), planosPessoais());
-                planos.add(novo);
+                if (movimentos.usaPersistencia()) {
+                    orcamentosPersistidos().criarOrcamento(movimentos.membro().getAgregado().getId(), periodo.getYear());
+                } else {
+                    OrcamentoAnual novo = orcamentos.criarOrcamento(movimentos.membro().getAgregado(),
+                            periodo.getYear(), planosPessoais());
+                    planos.add(novo);
+                }
                 navegar.accept("orcamento-detalhe");
             });
             resumo.getChildren().setAll(titulo("Orçamento anual"), ControlosView.mensagem("Sem orçamento para este ano."));
@@ -195,7 +210,15 @@ final class OrcamentosController {
         MovimentosController.prepararRubricas(rubricas, "Selecionar nova rubrica");
         Runnable atualizar = () -> navegar.accept("orcamento-detalhe");
         var adicionar = botao("Adicionar rubrica", "outline-button", () -> guardar(estado, () -> {
-            linhas.add(orcamentos.adicionarLinha(plano, doAno, rubricas.getValue(), valorAnual(valores)));
+            Rubrica rubrica = rubricas.getValue();
+            if (rubrica == null) {
+                throw new IllegalArgumentException("Seleciona uma rubrica.");
+            }
+            if (movimentos.usaPersistencia()) {
+                orcamentosPersistidos().adicionarLinha(plano.getId(), rubrica.getId(), valorAnual(valores));
+            } else {
+                linhas.add(orcamentos.adicionarLinha(plano, doAno, rubrica, valorAnual(valores)));
+            }
             atualizar.run();
         }));
         adicionar.setDisable(true);
@@ -209,18 +232,36 @@ final class OrcamentosController {
                     }
                 }));
         var alterar = botao("Alterar valor anual", "outline-button", () -> guardar(estado, () -> {
-            orcamentos.alterarValor(plano, doAno, selecionada.getValue(), valorAnual(valores));
+            if (selecionada.getValue() == null) {
+                throw new IllegalArgumentException("Seleciona uma linha de orçamento.");
+            }
+            if (movimentos.usaPersistencia()) {
+                orcamentosPersistidos().alterarValor(plano.getId(), selecionada.getValue().getId(), valorAnual(valores));
+            } else {
+                orcamentos.alterarValor(plano, doAno, selecionada.getValue(), valorAnual(valores));
+            }
             atualizar.run();
         }));
         var retirar = botao("Retirar rubrica", "outline-button", () -> guardar(estado, () -> {
             var linha = selecionada.getValue();
-            orcamentos.removerLinha(plano, doAno, linha);
-            linhas.removeIf(existente -> existente == linha);
+            if (linha == null) {
+                throw new IllegalArgumentException("Seleciona uma linha de orçamento.");
+            }
+            if (movimentos.usaPersistencia()) {
+                orcamentosPersistidos().removerLinha(plano.getId(), linha.getId());
+            } else {
+                orcamentos.removerLinha(plano, doAno, linha);
+                linhas.removeIf(existente -> existente == linha);
+            }
             atualizar.run();
         }));
         var confirmar = botao("Confirmar orçamento", "action-button", () -> guardar(estado, () -> {
             if (confirmar(vista, "Confirmar os valores anuais deste orçamento?")) {
-                orcamentos.confirmarOrcamento(plano, doAno);
+                if (movimentos.usaPersistencia()) {
+                    orcamentosPersistidos().confirmarOrcamento(plano.getId());
+                } else {
+                    orcamentos.confirmarOrcamento(plano, doAno);
+                }
                 atualizar.run();
             }
         }));
@@ -378,7 +419,13 @@ final class OrcamentosController {
     }
 
     private List<LinhaOrcamento> consultarLinhas(OrcamentoAnual plano) {
-        return plano == null ? List.of() : orcamentos.consultarDetalhe(movimentos.membro(), plano,
+        if (plano == null) {
+            return List.of();
+        }
+        if (movimentos.usaPersistencia()) {
+            return orcamentosPersistidos().consultarDetalhe(plano.getId());
+        }
+        return orcamentos.consultarDetalhe(movimentos.membro(), plano,
                 linhas.stream().filter(linha -> linha.getOrcamentoAnual() == plano).toList());
     }
 
@@ -387,6 +434,8 @@ final class OrcamentosController {
             operacao.run();
         } catch (NumberFormatException erro) {
             estado.setText("Indica um valor anual válido.");
+        } catch (com.gestaofinanceira.dao.DaoException erro) {
+            estado.setText("Não foi possível concluir a operação no MySQL.");
         } catch (IllegalArgumentException | IllegalStateException | SecurityException erro) {
             estado.setText(erro.getMessage());
         }

@@ -4,7 +4,7 @@
 
 ## Resultado
 
-A aplicação arranca no ecrã de entrada. O fluxo pessoal usa os Services existentes para criar uma conta em memória, autenticar, editar o perfil, registar movimentos, gerir um orçamento anual e fechar períodos. Os catálogos de autenticação, as rubricas e as perguntas frequentes são lidos através dos DAOs existentes. Contas, movimentos, linhas de orçamento e fechos introduzidos nesta versão duram até fechar a aplicação. A interface indica essa duração.
+A aplicação arranca no ecrã de entrada e usa MySQL por padrão para cadastro, login, movimentos e orçamento. `--memoria` mantém o modo temporário para demonstrações locais. Os catálogos de autenticação, as rubricas e as perguntas frequentes são lidos pelos DAOs existentes.
 
 A View foi transportada de `codigo-view` para uma branch de integração baseada no merge do PR #61. Foram preservados os 28 FXML, o CSS, as fontes, os ícones, a estrutura de navegação e os padrões de layout. Os dados fictícios da apresentação continuam acessíveis no modo explícito `--preview` e nas capturas do modo `--check`. No arranque normal, os ecrãs apresentam dados reais da execução ou indicam a dependência em falta. A base partilhada e o GitHub foram apenas consultados. [Merge do PR #61](https://github.com/ricardobatista1990/PDA_2026_Grupo1/commit/e14b3273a083d2c871aa3cd0badb3bd6bf90edea)
 
@@ -12,12 +12,12 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 | Ecrãs ou componentes | Ligações e comportamento | Validação |
 | --- | --- | --- |
-| Entrada, conta e perfil | Catálogos do DAO. Registo, confirmação da palavra-passe, entrada, rejeição de credenciais inválidas, edição do perfil e saída via `AuthService`. A ajuda é acessível antes da entrada. | Verificado em JavaFX com catálogos numa base JDBC isolada. Dados da conta geridos em memória. |
+| Entrada, conta e perfil | Catálogos do DAO. Registo e login gravam/consultam MySQL por padrão; `--memoria` mantém o modo temporário. A edição do perfil ainda usa o fluxo do `AuthService` em memória. | Cadastro, duplicado, bloqueio, nova sessão e interface foram verificados em JDBC isolado. Não foi criada conta na base partilhada. |
 | Dashboard, atividade e análise | Atividade do histórico, ganhos, despesas, saldo e taxa de poupança calculados pelos Services. Análise mensal, gráfico de seis meses, previsão e estado de execução das rubricas. | Verifiquei o painel vazio, indicadores com um movimento, gráfico e valores de orçamento na análise. Comparei o dashboard em tamanhos normal e compacto. |
-| Movimentos, formulário e detalhe | Pesquisa por descrição ou nome comercial, filtros por período e rubrica, detalhes, registo simples de receitas e despesas, edição e desativação lógica. Usa `MovimentoService` e `ConsultaMovimentoService`. | Criação, abertura, edição, desativação após confirmação, filtros e bloqueio após fecho confirmados no JavaFX. |
+| Movimentos, formulário e detalhe | Pesquisa por descrição ou nome comercial, filtros por período e rubrica, detalhes, registo simples de receitas e despesas, edição e desativação lógica. Usa os Services e recarrega a conta persistida. | Criação, abertura, edição, desativação após confirmação, filtros e reentrada foram confirmados no JavaFX isolado. |
 | Exportação de movimentos | `ExportarMovimentosService` produz CSV do filtro atual. O utilizador escolhe o destino e vê o resultado da gravação. | O caminho de ficheiro continua sujeito à escolha no seletor nativo. A montagem e a gravação são delegadas ao serviço. |
 | Registo e revisão de PDF | O leitor PDFBox extrai a camada de texto. `OcrService` interpreta o conteúdo e a revisão permite aplicar os valores ao formulário, preservando o rascunho. | Um PDF criado para o teste foi lido, tendo o serviço devolvido a data e o total esperados. O teste automatizado não operou o seletor nativo de ficheiros. |
-| Orçamento, detalhe e exportação | Filtros de ano e mês. Criação e confirmação do orçamento pessoal, adição, alteração e remoção de linhas anuais por rubrica. Projeção mensal e exportação CSV pelo Service existente. | No JavaFX, verifiquei criação, uma linha de 120 euros, doze previsões de 10 euros, pré-visualização do CSV e confirmação do orçamento. O Service suporta gravação no destino escolhido. |
+| Orçamento, detalhe e exportação | Filtros de ano e mês. Criação e confirmação do orçamento pessoal, adição, alteração e remoção de linhas anuais por rubrica. Projeção mensal e exportação CSV pelo Service existente; leitura e gravação usam MySQL no modo padrão. | No JavaFX isolado, verifiquei criação, linha anual, recarga após novo login, previsões, pré-visualização do CSV e confirmação. |
 | Fechos | `FechoService` fecha e reabre o mês em memória. O fecho anual exige orçamento confirmado e doze meses fechados. Movimentos, orçamento e fechos usam o mesmo agregado da sessão. | Verifiquei fecho e reabertura mensal, rejeição de edição de um movimento fechado e fecho anual com os doze meses fechados. A reabertura fica indisponível após o fecho anual. |
 | Rubricas e ajuda | Lista de rubricas ativas e pesquisa de FAQs via Services e DAOs. A consulta pública omite perguntas ou categorias inativas. | O catálogo foi lido no formulário e no orçamento. Verifiquei pesquisa e visibilidade pública das FAQs com dados controlados. |
 | Objetivos | Mostra saldo e taxa de poupança calculados para o mês. As metas requerem a participação associada a um orçamento persistido. | Verifiquei o saldo a partir do movimento registado e a indicação de indisponibilidade da gestão de metas. |
@@ -28,7 +28,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 | Área | Dependência |
 | --- | --- |
-| Autenticação, registo, perfil e agregado pessoal persistidos | O fluxo atual do `AuthService` é em memória. A `develop` contém o PR #61, mas o código que usa os novos campos do dump para identificar o agregado pessoal e distinguir bloqueios continua pendente no fluxo de contas. É necessária uma sessão associada à conta MySQL para os Services protegidos. |
+| Perfil e fechos persistidos | Edição do perfil e fechos continuam a usar estado em memória nesta fase. A identidade e participação MySQL já são carregadas no login; os fechos não foram implementados porque a gravação no Model/DAO continua pendente. |
 | Recuperação de acesso | O armazenamento das tentativas de recuperação por código e a entrega por e-mail foram adiados. O ecrã informa o estado e conserva a rota de regresso. |
 | Agregado partilhado, membros, convites e divisão | Exigem participantes e papéis associados a identidades persistidas. A coordenação entre gravação e envio de convites continua por decidir. O seletor informa a indisponibilidade do contexto e preserva o regresso a Pessoal. |
 | Propostas e respostas ao orçamento | O orçamento pessoal funciona em memória. A aceitação ou rejeição de propostas requer a participação guardada. No fecho anual, o Service calcula os valores do ano seguinte quando aplicável. A proposta não é aplicada ao novo orçamento pela View. |
@@ -89,3 +89,9 @@ Com a instância real como fonte dos catálogos, arranquei a janela normal, veri
 ## Uma janela da aplicação por utilizador
 
 O arranque normal adquire um bloqueio local do sistema operativo antes de abrir o ecrã de entrada. Uma segunda abertura termina com um aviso, preservando a sessão da primeira janela. Fechar a janela liberta o bloqueio. O modo automatizado `--check` continua a renderizar os ecrãs sem abrir uma segunda janela. `target/verificacao-view/instancia.log`
+
+## Persistência disponível para testes
+
+O arranque `./TESTAR_PDA.command` usa cadastro e login persistidos, movimentos e orçamento. Usa-o com a configuração de uma **base MySQL de testes** com o esquema atualizado e rubricas ativas. `./TESTAR_PDA.command --memoria` ativa o fluxo temporário.
+
+Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repetido, armazenamento de tentativas, nova sessão com a mesma identidade, movimento e orçamento recuperados. O teste de interface abriu no modo persistido e confirmou que o movimento reaparece após sair e voltar a entrar. As gravações destes testes foram feitas apenas na base isolada. A validação num MySQL de testes real, a edição persistida do perfil e os fechos persistidos continuam pendentes.

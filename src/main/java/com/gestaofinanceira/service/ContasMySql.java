@@ -1,0 +1,98 @@
+package com.gestaofinanceira.service;
+
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+
+final class ContasMySql {
+    record Conta(Utilizador utilizador, boolean bloqueioAdministrativo, LocalDateTime bloqueioTemporarioAte) {
+    }
+
+    Membro consultarParticipacaoPessoal(Long utilizadorId) {
+        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(
+                "SELECT agregado_pessoal_id FROM utilizador WHERE id = ?")) {
+            stmt.setLong(1, utilizadorId);
+            try (var rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    Long agregadoId = rs.getObject(1, Long.class);
+                    if (agregadoId != null) {
+                        return new MembroDaoImpl().procurarAtivoPorUtilizadorEAgregado(utilizadorId, agregadoId)
+                                .orElseThrow(() -> new IllegalStateException("A participação pessoal está indisponível."));
+                    }
+                }
+            }
+        } catch (SQLException erro) {
+            throw new DaoException("Erro ao consultar a participação pessoal.", erro);
+        }
+        throw new IllegalStateException("A conta ainda não tem um agregado pessoal identificado na base.");
+    }
+
+    Conta procurarParaAutenticar(String email) {
+        String sql = "SELECT bloqueio_administrativo, bloqueio_temporario_ate FROM utilizador WHERE email = ? FOR UPDATE";
+        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, email);
+            try (var rs = stmt.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                var ate = rs.getTimestamp("bloqueio_temporario_ate");
+                return new Conta(new UtilizadorDaoImpl().procurarPorEmail(email).orElseThrow(),
+                        rs.getBoolean("bloqueio_administrativo"), ate == null ? null : ate.toLocalDateTime());
+            }
+        } catch (SQLException erro) {
+            throw new DaoException("Erro ao consultar a conta para autenticação.", erro);
+        }
+    }
+
+    void guardarAutenticacao(Utilizador utilizador, LocalDateTime ate) {
+        String sql = "UPDATE utilizador SET ultimo_login = ?, tentativas_falhadas = ?, bloqueado = ?, "
+                + "data_bloqueio = ?, bloqueio_temporario_ate = ? WHERE id = ?";
+        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
+            stmt.setTimestamp(1, timestamp(utilizador.getUltimoLogin()));
+            stmt.setInt(2, utilizador.getTentativasFalhadas());
+            stmt.setBoolean(3, utilizador.isBloqueado());
+            stmt.setTimestamp(4, timestamp(utilizador.getDataBloqueio()));
+            stmt.setTimestamp(5, timestamp(ate));
+            stmt.setLong(6, utilizador.getId());
+            stmt.executeUpdate();
+        } catch (SQLException erro) {
+            throw new DaoException("Erro ao atualizar o estado da autenticação.", erro);
+        }
+    }
+
+    private Timestamp timestamp(LocalDateTime valor) {
+        return valor == null ? null : Timestamp.valueOf(valor);
+    }
+
+    void guardar(Utilizador utilizador, Agregado agregado, Membro membro) {
+        DatabaseConnection.inTransaction(() -> {
+            new AgregadoDaoImpl().inserir(agregado);
+            new UtilizadorDaoImpl().inserir(utilizador);
+            new MembroDaoImpl().inserir(membro);
+            associarAgregadoPessoal(utilizador, agregado);
+            return null;
+        });
+    }
+
+    private void associarAgregadoPessoal(Utilizador utilizador, Agregado agregado) {
+        String sql = "UPDATE utilizador SET agregado_pessoal_id = ? WHERE id = ?";
+        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
+            stmt.setLong(1, agregado.getId());
+            stmt.setLong(2, utilizador.getId());
+            if (stmt.executeUpdate() != 1) {
+                throw new DaoException("Não foi possível associar o agregado pessoal à conta.");
+            }
+        } catch (SQLException erro) {
+            throw new DaoException("Erro ao associar o agregado pessoal à conta.", erro);
+        }
+    }
+}

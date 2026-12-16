@@ -16,6 +16,21 @@ import java.util.function.Consumer;
 
 final class ContaController {
     private AuthService autenticacao;
+    private boolean persistencia;
+    private com.gestaofinanceira.model.membro.Membro membroPersistido;
+
+    void ativarPersistencia() {
+        persistencia = true;
+    }
+
+    boolean usaPersistencia() {
+        return persistencia;
+    }
+
+    com.gestaofinanceira.model.membro.Membro membroPersistido() {
+        return java.util.Objects.requireNonNull(membroPersistido);
+    }
+
     private String emailRegistado;
 
     AuthService autenticacao() {
@@ -40,9 +55,13 @@ final class ContaController {
         TextField senha = campo(vista, "login-password");
         Button entrar = (Button) vista.lookup("#login-submit");
         Label estado = (Label) vista.lookup("#login-status");
+        if (persistencia) {
+            estado.setText("Modo MySQL · entra com uma conta guardada na base de testes.");
+        }
         if (emailRegistado != null) {
             email.setText(emailRegistado);
-            estado.setText("Conta criada para esta execução. Introduz a palavra-passe para entrar.");
+            estado.setText(persistencia ? "Conta guardada. Introduz a palavra-passe para entrar."
+                    : "Conta criada para esta execução. Introduz a palavra-passe para entrar.");
             emailRegistado = null;
         }
         ControlosView.acao(entrar, () -> {
@@ -50,7 +69,19 @@ final class ContaController {
             String palavraPasse = senha.getText();
             senha.clear();
             ControlosView.executarConta(vista, entrar, estado,
-                    () -> autenticacao().iniciarSessao(endereco, palavraPasse),
+                    () -> {
+                        if (!persistencia) {
+                            return autenticacao().iniciarSessao(endereco, palavraPasse);
+                        }
+                        var sessao = autenticacao().iniciarSessaoPersistida(endereco, palavraPasse);
+                        try {
+                            membroPersistido = autenticacao.consultarParticipacaoPessoalPersistida();
+                            return sessao;
+                        } catch (RuntimeException erro) {
+                            autenticacao.terminarSessao();
+                            throw erro;
+                        }
+                    },
                     sessao -> navegar.accept("dashboard"));
         });
         senha.setOnAction(e -> entrar.fire());
@@ -63,6 +94,9 @@ final class ContaController {
         TextField confirmar = campo(vista, "register-confirm");
         Button criar = (Button) vista.lookup("#register-submit");
         Label estado = (Label) vista.lookup("#register-status");
+        if (persistencia) {
+            estado.setText("A conta e o agregado pessoal serão guardados no MySQL configurado.");
+        }
         ControlosView.acao(criar, () -> {
             if (!senha.getText().equals(confirmar.getText())) {
                 estado.setText("As palavras-passe têm de coincidir.");
@@ -74,7 +108,8 @@ final class ContaController {
             senha.clear();
             confirmar.clear();
             ControlosView.executarConta(vista, criar, estado,
-                    () -> autenticacao().registarConta(nomeConta, endereco, palavraPasse), resultado -> {
+                    () -> persistencia ? autenticacao().registarContaPersistida(nomeConta, endereco, palavraPasse)
+                            : autenticacao().registarConta(nomeConta, endereco, palavraPasse), resultado -> {
                         emailRegistado = resultado.getUtilizador().getEmail();
                         navegar.accept("entrar");
                     });

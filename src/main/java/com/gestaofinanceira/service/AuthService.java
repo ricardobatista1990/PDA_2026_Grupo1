@@ -1,5 +1,6 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
@@ -247,6 +248,16 @@ public final class AuthService {
      */
     public ResultadoRegisto registarConta(String nome, String email, String nif,
                                           String palavraPasse, String nomeAgregado) {
+        return registarConta(nome, email, nif, palavraPasse, nomeAgregado, false);
+    }
+
+    /** Cria os três registos numa transação com os catálogos e validações do registo normal. */
+    public ResultadoRegisto registarContaPersistida(String nome, String email, String palavraPasse) {
+        return registarConta(nome, email, null, palavraPasse, null, true);
+    }
+
+    private ResultadoRegisto registarConta(String nome, String email, String nif,
+                                           String palavraPasse, String nomeAgregado, boolean persistir) {
         validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
         validarPalavraPasseTexto(palavraPasse);
 
@@ -284,6 +295,11 @@ public final class AuthService {
                 copiarEstado(estadoAtivo),
                 agora
         );
+
+        if (persistir) {
+            new ContasMySql().guardar(utilizador, agregado, membro);
+            return new ResultadoRegisto(utilizador, agregado, membro);
+        }
 
         // Só guarda em memória e ativa o controlo de unicidade depois de tudo estar válido (registo atómico)
         utilizadores.add(utilizador);
@@ -461,6 +477,81 @@ public final class AuthService {
      */
     public List<Membro> listarMembros() {
         return Collections.unmodifiableList(new ArrayList<>(membros));
+    }
+
+    /**
+     * Usa as mesmas regras de autenticação, lendo e gravando as tentativas sob bloqueio da conta.
+     * A sessão só fica disponível depois de concluir a transação.
+     */
+    public Sessao iniciarSessaoPersistida(String email, String palavraPasse) {
+        String endereco = normalizarEmail(email);
+        if (endereco == null || palavraPasse == null || palavraPasse.isBlank()) {
+            throw new IllegalArgumentException("Indica o e-mail e a palavra-passe.");
+        }
+        if (temSessaoAtiva()) {
+            throw new IllegalStateException("Termina a sessão atual antes de iniciar outra.");
+        }
+        var dados = new ContasMySql();
+        try {
+            IllegalStateException recusada = DatabaseConnection.inTransaction(() -> {
+                var conta = dados.procurarParaAutenticar(endereco);
+                if (conta == null) {
+                    return new IllegalStateException(MENSAGEM_CREDENCIAIS_INVALIDAS);
+                }
+                if (conta.bloqueioAdministrativo()) {
+                    return new IllegalStateException("A conta encontra-se bloqueada.");
+                }
+                var origem = conta.utilizador();
+                var utilizador = new UtilizadorRegistado();
+                utilizador.setId(origem.getId());
+                utilizador.setNome(origem.getNome());
+                utilizador.setEmail(origem.getEmail());
+                utilizador.setNif(origem.getNif());
+                utilizador.setTipoUtilizador(origem.getTipoUtilizador());
+                utilizador.setPalavraPasse(origem.getPalavraPasse());
+                utilizador.setDataRegisto(origem.getDataRegisto());
+                utilizador.setUltimoLogin(origem.getUltimoLogin());
+                utilizador.setTentativasFalhadas(origem.getTentativasFalhadas());
+                LocalDateTime ate = conta.bloqueioTemporarioAte();
+                if (ate != null) {
+                    utilizador.bloquearPorTentativas(ate.minus(duracaoBloqueio));
+                } else if (origem.isBloqueado()) {
+                    // Um bloqueio legado sem classificação não é levantado por este percurso.
+                    return new IllegalStateException("A conta encontra-se bloqueada.");
+                }
+                utilizador.setAtivo(origem.isAtivo());
+                utilizador.marcarComoRegistado();
+
+                utilizadoresPorEmail.put(endereco, utilizador);
+                IllegalStateException falha = null;
+                try {
+                    iniciarSessao(endereco, palavraPasse);
+                } catch (IllegalStateException erro) {
+                    falha = erro;
+                } finally {
+                    utilizadoresPorEmail.remove(endereco, utilizador);
+                }
+                LocalDateTime novoLimite = utilizador.isBloqueioTemporarioPorTentativas()
+                        ? utilizador.getDataBloqueio().plus(duracaoBloqueio) : null;
+                dados.guardarAutenticacao(utilizador, novoLimite);
+                return falha;
+            });
+            if (recusada != null) {
+                throw recusada;
+            }
+            return sessaoAtual;
+        } catch (RuntimeException erro) {
+            sessaoAtual = null;
+            throw erro;
+        }
+    }
+
+    public Membro consultarParticipacaoPessoalPersistida() {
+        var utilizador = obterSessaoAtiva().orElseThrow().getUtilizador();
+        if (utilizador.getId() == null) {
+            throw new IllegalStateException("A conta não está guardada na base de dados.");
+        }
+        return new ContasMySql().consultarParticipacaoPessoal(utilizador.getId());
     }
 
     /**

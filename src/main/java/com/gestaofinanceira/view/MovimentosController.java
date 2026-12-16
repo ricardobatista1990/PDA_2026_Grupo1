@@ -86,7 +86,18 @@ final class MovimentosController {
         leitura = null;
     }
 
+    boolean usaPersistencia() {
+        return conta.usaPersistencia();
+    }
+
+    com.gestaofinanceira.service.AuthService autenticacao() {
+        return conta.autenticacao();
+    }
+
     Membro membro() {
+        if (conta.usaPersistencia()) {
+            return conta.membroPersistido();
+        }
         var utilizador = conta.sessao().orElseThrow().getUtilizador();
         return conta.autenticacao().listarMembros().stream()
                 .filter(m -> m.getUtilizador() == utilizador && m.isAtivo())
@@ -108,12 +119,15 @@ final class MovimentosController {
     }
 
     private MovimentoService servico() {
+        if (conta.usaPersistencia()) {
+            return new MovimentoService(conta.autenticacao());
+        }
         return new MovimentoService(conta.autenticacao(), conta.autenticacao().listarMembros(), fechosPessoais());
     }
 
     void ligarHistorico(BorderPane vista, Consumer<String> navegar) {
         limparSelecao();
-        texto(vista, "page-subtitle", "Movimentos introduzidos nesta execução");
+        texto(vista, "page-subtitle", conta.usaPersistencia() ? "Movimentos guardados no MySQL" : "Movimentos introduzidos nesta execução");
         TextField pesquisa = (TextField) vista.lookup("#movement-search");
         ComboBox<String> periodo = escolha(vista, "movement-period-filter");
         ComboBox<Rubrica> categoria = escolha(vista, "movement-category-filter");
@@ -140,7 +154,10 @@ final class MovimentosController {
         exportar.setText("Exportar CSV");
         ControlosView.acao(exportar, () -> {
             FiltroMovimentos filtro = filtro(periodo.getValue(), categoria.getValue(), pesquisa.getText());
-            var resultado = exportacao.exportar(participacao, participacoes, movimentos, filtro);
+            var resultado = conta.usaPersistencia()
+                    ? new ExportarMovimentosService(new ConsultaMovimentoService(conta.autenticacao()))
+                        .exportar(participacao.getAgregado().getId(), filtro)
+                    : exportacao.exportar(participacao, participacoes, movimentos, filtro);
             if (resultado.isVazio()) {
                 estado.setText("O filtro atual não tem movimentos para exportar.");
                 return;
@@ -171,9 +188,12 @@ final class MovimentosController {
     }
 
     private List<Movimento> consultar(Membro participacao, List<Membro> participacoes, FiltroMovimentos filtro) {
-        return consulta.consultar(participacao, participacoes, movimentos, filtro.getInicio(), filtro.getFim(),
-                        filtro.getRubrica(), null, null, null, null, filtro.getPesquisa())
-                .stream().sorted(Comparator.comparing(Movimento::getDataDocumento)
+        var resultado = conta.usaPersistencia()
+                ? new ConsultaMovimentoService(conta.autenticacao()).consultar(participacao.getAgregado().getId(),
+                    filtro.getInicio(), filtro.getFim(), filtro.getRubrica(), null, null, null, null, filtro.getPesquisa())
+                : consulta.consultar(participacao, participacoes, movimentos, filtro.getInicio(), filtro.getFim(),
+                    filtro.getRubrica(), null, null, null, null, filtro.getPesquisa());
+        return resultado.stream().sorted(Comparator.comparing(Movimento::getDataDocumento)
                         .thenComparing(Movimento::getDataRegisto).reversed()).toList();
     }
 
@@ -184,7 +204,8 @@ final class MovimentosController {
         leitura = null;
         editar = false;
         texto(vista, "page-title", original == null ? "Registar movimento" : "Editar movimento");
-        texto(vista, "page-subtitle", "Os movimentos são mantidos em memória até fechares a aplicação.");
+        texto(vista, "page-subtitle", conta.usaPersistencia() ? "O movimento será guardado no MySQL."
+                : "Os movimentos são mantidos em memória até fechares a aplicação.");
         texto(vista, "movement-ocr-status", "Lê o texto do PDF e revê os valores antes de os aplicar.");
         vista.lookup("#movement-pdf").setDisable(true);
         vista.lookup("#movement-supplier").setDisable(true);
@@ -252,13 +273,17 @@ final class MovimentosController {
                 if (original == null) {
                     var novo = servico.registarMovimento(membro().getAgregado(), rubrica.getValue(),
                             montante, dia, descricao.getText(), comercial.getText(), essencial);
-                    movimentos.add(novo);
+                    if (!conta.usaPersistencia()) {
+                        movimentos.add(novo);
+                    }
                     selecionado = novo;
                 } else {
                     selecionado = servico.alterarMovimento(original, rubrica.getValue(), montante,
                             dia, descricao.getText(), comercial.getText(), essencial);
                 }
                 navegar.accept("movimento-detalhe");
+            } catch (com.gestaofinanceira.dao.DaoException erro) {
+                estado.setText("Não foi possível guardar o movimento no MySQL.");
             } catch (NumberFormatException erro) {
                 estado.setText("Indica um valor válido em euros.");
             } catch (java.time.DateTimeException erro) {
@@ -325,8 +350,13 @@ final class MovimentosController {
     }
 
     void ligarDetalhe(BorderPane vista, Consumer<String> navegar) {
-        consulta.consultarJustificacoes(membro(), conta.autenticacao().listarMembros(), selecionado, List.of());
-        texto(vista, "page-subtitle", "Movimento desta execução");
+        if (conta.usaPersistencia()) {
+            new ConsultaMovimentoService(conta.autenticacao())
+                    .consultarJustificacoes(membro().getAgregado().getId(), selecionado.getId());
+        } else {
+            consulta.consultarJustificacoes(membro(), conta.autenticacao().listarMembros(), selecionado, List.of());
+        }
+        texto(vista, "page-subtitle", conta.usaPersistencia() ? "Movimento guardado no MySQL" : "Movimento desta execução");
         texto(vista, "movement-detail-name", selecionado.getDescricao());
         texto(vista, "movement-detail-type", tipo(selecionado));
         texto(vista, "movement-detail-date", selecionado.getDataDocumento().format(DateTimeFormatter.ofPattern("dd/MM/uuuu")));
@@ -335,7 +365,7 @@ final class MovimentosController {
         montante.setText(moeda(selecionado.getValor()));
         montante.getStyleClass().removeAll("negative", "positive");
         montante.getStyleClass().add("Receita".equals(tipo(selecionado)) ? "positive" : "negative");
-        texto(vista, "movement-detail-status", "As alterações ficam em memória.");
+        texto(vista, "movement-detail-status", conta.usaPersistencia() ? "As alterações são guardadas no MySQL." : "As alterações ficam em memória.");
         ((VBox) vista.lookup("#movement-detail-alerts")).getChildren().setAll(
                 ControlosView.mensagem("Alertas indisponíveis para os movimentos desta execução."));
         ControlosView.acao(botao(vista, "movement-edit"), () -> {
@@ -369,7 +399,7 @@ final class MovimentosController {
         var totais = analise.doMes(participacao.getAgregado(), mes, lista, linhasOrcamento);
         boolean temOrcamento = linhasOrcamento.stream().anyMatch(linha -> linha.getOrcamentoAnual().getAno() == mes.getYear());
         texto(vista, "dashboard-status", mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", PORTUGAL))
-                + " · movimentos desta execução");
+                + (conta.usaPersistencia() ? " · MySQL" : " · movimentos desta execução"));
         texto(vista, "dashboard-difference-title", "Desvio do orçamento");
         texto(vista, "dashboard-difference", temOrcamento ? moeda(totais.desvioGastos()) : "—");
         texto(vista, "dashboard-balance", moeda(totais.saldo()));
