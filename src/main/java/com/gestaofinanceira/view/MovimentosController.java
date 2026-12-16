@@ -415,19 +415,27 @@ final class MovimentosController {
                     });
                     return;
                 }
+                Consumer<Movimento> abrirDetalhe = guardado -> {
+                    selecionado = guardado;
+                    navegar.accept("movimento-detalhe");
+                };
                 if (original == null && partilhado != null && dividir.isSelected()) {
                     boolean igual = "Divisão igual".equals(metodo.getValue());
-                    var detalhe = com.gestaofinanceira.service.AgregadoService.paraMySql(autenticacao())
-                            .consultarAgregadoPersistido(partilhado.getAgregado().getId());
-                    var escolha = DivisaoView.escolher(vista, detalhe.getMembrosAtivos(), igual);
-                    if (escolha == null) return;
-                    selecionado = documento.guardar(() -> dados.registar(autenticacao(), grupo.getId(), associado -> igual
-                            ? servico.registarDespesaDivididaPorIgual(grupo, categoria, montante, dia, nome,
-                                    estabelecimento, essencial, associado, escolha.pessoas())
-                            : servico.registarDespesaDividida(grupo, categoria, montante, dia, nome,
-                                    estabelecimento, essencial, associado, escolha.percentagens())).movimento());
+                    ControlosView.executarConta(vista, guardar, estado, () ->
+                            com.gestaofinanceira.service.AgregadoService.paraMySql(autenticacao())
+                                    .consultarAgregadoPersistido(grupo.getId()), detalhe -> {
+                        var escolha = DivisaoView.escolher(vista, detalhe.getMembrosAtivos(), igual);
+                        if (escolha == null) return;
+                        ControlosView.executarConta(vista, guardar, estado, () -> documento.guardar(() ->
+                                dados.registar(autenticacao(), grupo.getId(), associado -> igual
+                                        ? servico.registarDespesaDivididaPorIgual(grupo, categoria, montante, dia, nome,
+                                                estabelecimento, essencial, associado, escolha.pessoas())
+                                        : servico.registarDespesaDividida(grupo, categoria, montante, dia, nome,
+                                                estabelecimento, essencial, associado, escolha.percentagens())).movimento()),
+                                abrirDetalhe);
+                    });
                 } else if (original == null && conta.usaPersistencia()) {
-                    selecionado = documento.guardar(() -> {
+                    ControlosView.executarConta(vista, guardar, estado, () -> documento.guardar(() -> {
                         var resultado = dados.registar(autenticacao(), grupo.getId(), associado ->
                                 servico.registarMovimentoComAlerta(grupo, categoria, montante, dia, nome,
                                         estabelecimento, essencial, associado));
@@ -437,16 +445,16 @@ final class MovimentosController {
                             case SEM_ORCAMENTO -> "Esta rubrica não tem orçamento para o mês.";
                         }).orElse(null);
                         return resultado.movimento();
-                    });
+                    }), abrirDetalhe);
                 } else if (original == null) {
-                    selecionado = servico.registarMovimento(membro().getAgregado(), rubrica.getValue(),
-                            montante, dia, descricao.getText(), comercial.getText(), essencial);
-                    movimentos.add(selecionado);
+                    var novo = servico.registarMovimento(grupo, categoria, montante, dia, nome, estabelecimento, essencial);
+                    movimentos.add(novo);
+                    abrirDetalhe.accept(novo);
                 } else {
-                    selecionado = documento.guardar(() -> servico.alterarMovimento(original, categoria, montante,
-                            dia, nome, estabelecimento, essencial));
+                    ControlosView.executarConta(vista, guardar, estado, () -> documento.guardar(() ->
+                            servico.alterarMovimento(original, categoria, montante, dia, nome, estabelecimento, essencial)),
+                            abrirDetalhe);
                 }
-                navegar.accept("movimento-detalhe");
             } catch (com.gestaofinanceira.dao.DaoException erro) {
                 estado.setText("Não foi possível guardar o movimento no MySQL.");
             } catch (NumberFormatException erro) {
@@ -470,18 +478,20 @@ final class MovimentosController {
                 var lista = catalogos.rubricas();
                 periodos.clear();
                 periodos.addAll(catalogos.periodos());
-                String anteriorPeriodo = anterior == null ? frequencia.getValue() : anterior.frequencia();
+                boolean primeiraCarga = categorias.isEmpty();
+                String anteriorPeriodo = primeiraCarga && anterior != null ? anterior.frequencia() : frequencia.getValue();
                 frequencia.getItems().setAll(SEM_REPETICAO);
                 frequencia.getItems().addAll(periodos.stream().map(Periodicidade::getDesignacao).toList());
-                frequencia.setValue(anteriorPeriodo);
-                if (anterior != null) fim.getEditor().setText(anterior.fim());
+                frequencia.setValue(frequencia.getItems().contains(anteriorPeriodo) ? anteriorPeriodo : SEM_REPETICAO);
+                if (primeiraCarga && anterior != null) fim.getEditor().setText(anterior.fim());
+                Rubrica anteriorRubrica = rubrica.getValue();
+                if (primeiraCarga && anterior != null) anteriorRubrica = anterior.rubrica();
+                else if (primeiraCarga && original != null) anteriorRubrica = original.getRubrica();
                 categorias.clear();
                 categorias.addAll(lista);
                 filtrar.run();
-                Rubrica anteriorRubrica = anterior != null ? anterior.rubrica()
-                        : original == null ? null : original.getRubrica();
                 if (anteriorRubrica != null) {
-                    rubrica.getItems().stream().filter(r -> r.equals(anteriorRubrica)).findFirst()
+                    rubrica.getItems().stream().filter(anteriorRubrica::equals).findFirst()
                             .ifPresent(rubrica::setValue);
                 }
                 if (categorias.isEmpty()) {
@@ -597,16 +607,17 @@ final class MovimentosController {
             editar = true;
             navegar.accept("registar-movimento");
         });
-        ControlosView.acao(botao(vista, "movement-remove"), () -> {
+        var remover = botao(vista, "movement-remove");
+        ControlosView.acao(remover, () -> {
             var aviso = new Alert(Alert.AlertType.CONFIRMATION, "Desativar este movimento?", ButtonType.CANCEL, ButtonType.OK);
             aviso.initOwner(vista.getScene().getWindow());
             if (aviso.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
-                try {
-                    servico().eliminarMovimento(selecionado);
-                    navegar.accept("movements");
-                } catch (IllegalArgumentException | IllegalStateException | SecurityException erro) {
-                    texto(vista, "movement-detail-status", erro.getMessage());
-                }
+                var movimento = selecionado;
+                var estado = (Label) vista.lookup("#movement-detail-status");
+                ControlosView.executarConta(vista, remover, estado, () -> {
+                    servico().eliminarMovimento(movimento);
+                    return true;
+                }, resultado -> navegar.accept("movements"));
             }
         });
     }

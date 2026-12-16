@@ -18,6 +18,13 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
 
+### Gravação de movimentos e atualização do catálogo
+
+- Recarregar as rubricas apagava a escolha ou repunha os valores iniciais da edição. Agora é reutilizada a seleção atual quando ainda consta do catálogo. O rascunho da leitura de PDF é aplicado na primeira carga.
+- O registo, a consulta dos participantes antes da divisão, a edição e a desativação usavam a tarefa da interface para aceder ao MySQL. Passaram para o executor que já servia as séries. Enquanto decorre a operação, a View impede uma segunda submissão. A escolha de participantes continua a abrir na interface. Mantive os serviços, as transações e as regras existentes.
+- No JavaFX ligado ao MySQL local, selecionei a segunda rubrica, recarreguei o catálogo e confirmei a seleção. Registei 13,02 €, editei a descrição, desativei o movimento e pesquisei o histórico. A consulta direta confirmou a descrição alterada, o valor e `ativo = 0`. Na divisão de 20 €, confirmei que 25% + 25% foi rejeitado e que a correção para 25% + 75% guardou a parcela de 5 € do autor.
+- O campo de visibilidade do movimento serve as recorrências. Não há regra de privacidade individual para aplicar a partir dessa opção. A justificação de um movimento continua disponível no detalhe. Não assumi que uma nota sobre a divisão equivale à justificação de um alerta.
+
 ### Integrações e diagnóstico de recuperação
 
 - A falta de configuração do NIF impedia avaliar o SMTP. A View agora apresenta os resultados em separado, reutilizando os validadores de configuração. Cada botão «Como configurar» explica os campos necessários. As credenciais ficam fora da interface.
