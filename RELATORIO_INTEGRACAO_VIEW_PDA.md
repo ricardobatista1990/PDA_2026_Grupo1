@@ -18,6 +18,14 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
 
+### Arranque limpo, metas e permissões
+
+- Repeti o percurso numa cópia isolada do dump com zero contas, agregados, membros e movimentos. Após o registo e a criação de dados na interface, o MySQL apresentou uma conta, um agregado, uma participação e um movimento ativo. Parei a aplicação e o servidor local. Depois de reiniciar ambos, os totais mantiveram-se e a segunda sessão recuperou o perfil, movimento, orçamento e preferências. Passaram 30 verificações iniciais e cinco de releitura. As cópias de ensaio foram removidas. A base manual continuou com zero contas e movimentos.
+- Na máquina de testes, os atalhos locais de arranque e paragem usam a pasta de suporte da aplicação no macOS, fora de diretórios temporários. Dependem da worktree de integração, de Maven, JDK 17 e MySQL local. Ficam fora do Git, tal como os dados e as credenciais. Com a primeira aplicação no login, a segunda execução pelo atalho encerrou sem abrir outra janela. A primeira continuou a funcionar.
+- A seleção da meta procurava o primeiro orçamento do ano entre todos os agregados da conta. A View filtra também o agregado atual. Corrigi o preenchimento do valor decimal e o estado de edição que podia sobreviver à navegação. Adicionei cancelamento. Na conta com dois orçamentos de 2026, criei uma meta de 123,45 € no agregado partilhado, cancelei uma edição e guardei 210,09 €. A consulta SQL e a mudança entre os contextos confirmaram a separação.
+- Alinhei os controlos de edição de orçamentos, propostas, metas e fechos com o papel de gestor que os serviços já exigem. Um membro ativo sem esse papel consultou a meta e não teve acesso a ações de escrita de metas, fechos ou criação de propostas. A autorização de escrita continua a ser validada pelos serviços.
+- A interface criou um orçamento para 2028 e copiou as cinco linhas de 2027, mantendo o total anual de 1 400 € no MySQL local.
+
 ### Análise e preferências
 
 - A consulta de alertas de execução usa o mês do documento, a rubrica e os movimentos ativos e visíveis da participação selecionada. A configuração efetiva é lida uma vez por abertura da análise. Os avisos, excessos e gastos sem orçamento permitem consultar os movimentos e abrir o detalhe com justificações. A View recalcula o estado atual, pois o esquema não conserva um histórico de alertas.
@@ -63,7 +71,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 | --- | --- |
 | Recuperação e notificações | Faltam o canal de entrega e os modelos aprovados para recuperação, convites e avisos. Não foram enviados e-mails. |
 | Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. O gestor pode consultar e cancelar convites pendentes. Falta o envio pelo ecrã. Validar também os percursos com criança e múltiplos agregados. |
-| Propostas | Consulta, aceitação e recusa ligadas. Distribuições iguais e individuais validadas. Falta exercitar a cópia do ano anterior na interface. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
+| Propostas | Consulta, aceitação e recusa ligadas. Distribuições iguais, individuais e cópia do ano anterior validadas na interface. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
 | Administração | A ativação e edição de rubricas ficam por ligar. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. O UPDATE existente pode substituir categorias históricas mesmo numa alteração de estado. Confirmar a regra M06 com a equipa antes de expor a operação. |
 | Movimentos | Divisão igual validada, divisão por percentagem ligada e por valor pendente. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
 | Outras opções | Sem suporte aprovado para moeda, histórico de alertas ou pedidos de suporte. A exportação disponível é CSV. A exportação PDF continua pendente. |
@@ -110,10 +118,10 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 ## Dúvidas e próximos passos
 
-1. Verificar a ligação à escola com `./TESTAR_PDA.command --verificar-bd` quando o endereço voltar a resolver.
+1. Antes de testar na escola, confirmar a ligação em leitura com `./TESTAR_PDA.command --verificar-bd`. As gravações dos ensaios devem continuar no ambiente isolado.
 2. Continuar os percursos pendentes na base MySQL local, mantendo os dados de teste separados da instância partilhada.
 3. Retomar com a equipa as decisões que continuam pendentes: recuperação, agregados e convites partilhados, propostas, armazenamento/acesso a PDFs, limites de recorrência, templates e canais de envio.
-4. Submeter a branch à revisão cruzada da equipa pelo GitFlow acordado. Validar em particular a paridade visual nas máquinas dos restantes integrantes e o seletor nativo de ficheiros para exportação e leitura de PDF.
+4. Obter a revisão cruzada do PR #62 pelo GitFlow acordado. Validar em particular a paridade visual nas máquinas dos restantes integrantes e o seletor nativo de ficheiros para exportação e leitura de PDF.
 
 ## Inventário da última fase e correções
 

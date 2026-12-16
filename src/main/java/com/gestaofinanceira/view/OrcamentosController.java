@@ -162,8 +162,10 @@ final class OrcamentosController {
         texto(vista, "budget-projection-info", "A projeção divide o valor anual pelos 12 meses segundo a regra do orçamento.");
         botao(vista, "go-orcamento-exportar").setDisable(plano == null || consultarLinhas(plano).isEmpty());
 
+        boolean gerir = movimentos.gestorAtual();
+        if (!gerir) estado.setText("Só o gestor do agregado pode alterar o orçamento.");
         if (plano == null) {
-            var criar = botao("Criar orçamento para " + periodo.getYear(), "action-button", () -> {
+            var criar = botao("Criar orçamento para " + periodo.getYear(), "action-button", () -> guardar(estado, () -> {
                 if (movimentos.usaPersistencia()) {
                     orcamentosPersistidos().criarOrcamento(movimentos.membro().getAgregado().getId(), periodo.getYear());
                 } else {
@@ -172,9 +174,10 @@ final class OrcamentosController {
                     planos.add(novo);
                 }
                 navegar.accept("orcamento-detalhe");
-            });
+            }));
             resumo.getChildren().setAll(titulo("Orçamento anual"), ControlosView.mensagem("Sem orçamento para este ano."));
-            editor.getChildren().setAll(titulo("Rubricas"), criar);
+            editor.getChildren().setAll(titulo("Rubricas"), estado);
+            if (gerir) editor.getChildren().add(criar);
             atualizarProjecao(vista, projecao, null);
             return;
         }
@@ -199,7 +202,7 @@ final class OrcamentosController {
         selecionada.setOnAction(e -> atualizarProjecao(vista, projecao, selecionada.getValue()));
         atualizarProjecao(vista, projecao, selecionada.getValue());
         editor.getChildren().add(selecionada);
-        if (plano.isConfirmado() || !plano.isEditavel()) {
+        if (!gerir || plano.isConfirmado() || !plano.isEditavel()) {
             return;
         }
         montarEditor(vista, editor, plano, doAno, selecionada, estado, navegar);
@@ -306,6 +309,8 @@ final class OrcamentosController {
         var membro = movimentos.membro();
         var agregado = membro.getAgregado();
 
+        boolean gerir = movimentos.gestorAtual();
+        if (!gerir) estado.setText("Só o gestor pode fechar ou reabrir períodos.");
         var meses = new ComboBox<YearMonth>();
         meses.setId("close-period");
         var atual = YearMonth.now();
@@ -343,9 +348,9 @@ final class OrcamentosController {
             mensal.setText((bloqueado ? "Fechado" : "Aberto") + " · receitas " + moeda(mes.ganhos())
                     + " · despesas " + moeda(mes.gastos()) + " · saldo " + moeda(mes.saldo()));
             anual.setText(plano == null ? "Sem orçamento anual" : estadoPlano(plano));
-            fechar.setDisable(bloqueado || anoFechado);
-            reabrir.setDisable(!bloqueado || anoFechado);
-            anualBotao.setDisable(plano == null || !plano.isConfirmado() || anoFechado);
+            fechar.setDisable(!gerir || bloqueado || anoFechado);
+            reabrir.setDisable(!gerir || !bloqueado || anoFechado);
+            anualBotao.setDisable(!gerir || plano == null || !plano.isConfirmado() || anoFechado);
         };
         ControlosView.acao(fechar, () -> guardar(estado, () -> {
             if (confirmar(vista, "Fechar o mês " + periodo + "?")) {

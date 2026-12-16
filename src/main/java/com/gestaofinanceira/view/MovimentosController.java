@@ -14,6 +14,7 @@ import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
@@ -76,8 +77,12 @@ final class MovimentosController {
 
     void selecionarAgregado(Membro membro) {
         limparSelecao();
-        objetivoSelecionado = null;
         partilhado = membro;
+    }
+
+    boolean gestorAtual() {
+        var atual = membro();
+        return atual.isAtivo() && PapelAgregado.GESTOR.equalsIgnoreCase(atual.getPapelAgregado().getDesignacao());
     }
 
     Membro partilhado() {
@@ -91,7 +96,6 @@ final class MovimentosController {
     private boolean editar;
     private Rascunho rascunho;
     private LeituraFatura leitura;
-    private ObjetivoPoupanca objetivoSelecionado;
 
     private record Rascunho(Movimento original, String tipo, Rubrica rubrica, String descricao, String valor,
                             String nomeComercial, String data, boolean necessaria, boolean dividir, String metodo,
@@ -824,21 +828,53 @@ final class MovimentosController {
         if (objetivos.isEmpty()) {
             cartoes.getChildren().add(ControlosView.mensagem("Ainda não há metas de poupança guardadas."));
         }
-        for (ObjetivoPoupanca objetivo : objetivos) {
+        var formulario = (VBox) vista.lookup("#create-goal");
+        var guardar = botao(vista, "goal-save");
+        var descricao = (TextField) vista.lookup("#goal-description");
+        var alvo = (TextField) vista.lookup("#goal-target");
+        var prazo = (DatePicker) vista.lookup("#goal-deadline");
+        var cabecalho = (Label) formulario.lookup(".section-title");
+        boolean gerir = conta.usaPersistencia() && gestorAtual();
+        var orcamentoDoAno = gerir ? servico.listarOrcamentosAcessiveis(sessao).stream()
+                .filter(o -> agregadoId.equals(o.getAgregado().getId()))
+                .filter(o -> o.getAno() == YearMonth.now().getYear()).findFirst().orElse(null) : null;
+        var mensagem = ControlosView.mensagem("");
+        mensagem.setId("goal-status");
+        var cancelar = ControlosView.botao("Cancelar edição", () -> ligarPoupanca(vista, linhas));
+        cancelar.setId("goal-cancel");
+        cancelar.setVisible(false);
+        cancelar.managedProperty().bind(cancelar.visibleProperty());
+        formulario.getChildren().removeIf(no -> "goal-status".equals(no.getId()) || "goal-cancel".equals(no.getId()));
+        formulario.getChildren().addAll(mensagem, cancelar);
+        cabecalho.setText("Criar uma meta");
+        guardar.setText("Criar meta");
+        guardar.setUserData(null);
+        descricao.clear();
+        alvo.clear();
+        prazo.setValue(null);
+        for (var objetivo : objetivos) {
             var titulo = new Label(objetivo.getDescricao());
             titulo.getStyleClass().add("section-title");
             var valor = ControlosView.mensagem("Objetivo · " + moeda(objetivo.getValorAlvo()));
-            var prazo = ControlosView.mensagem("Prazo · " + objetivo.getPrazo());
+            var dataLimite = ControlosView.mensagem("Prazo · " + objetivo.getPrazo());
             var estado = ControlosView.mensagem(objetivo.isAtivo() ? "Ativa" : "Inativa");
-            var editar = new Button("Editar");
-            editar.getStyleClass().add("outline-button");
-            editar.setOnAction(evento -> {
-                objetivoSelecionado = objetivo;
-                ((TextField) vista.lookup("#goal-description")).setText(objetivo.getDescricao());
-                ((TextField) vista.lookup("#goal-target")).setText(objetivo.getValorAlvo().toPlainString());
-                ((DatePicker) vista.lookup("#goal-deadline")).setValue(objetivo.getPrazo());
-                botao(vista, "goal-save").setText("Guardar alterações");
+            var cartao = new VBox(10, titulo, valor, dataLimite, estado);
+            cartao.getStyleClass().addAll("card", "goal-card");
+            HBox.setHgrow(cartao, Priority.ALWAYS);
+            cartoes.getChildren().add(cartao);
+            if (!gerir) continue;
+            var editar = ControlosView.botao("Editar", () -> {
+                guardar.setUserData(objetivo);
+                descricao.setText(objetivo.getDescricao());
+                alvo.setText(objetivo.getValorAlvo().toPlainString().replace('.', ','));
+                prazo.setValue(objetivo.getPrazo());
+                cabecalho.setText("Editar meta");
+                mensagem.setText("Orçamento de " + objetivo.getOrcamentoAnual().getAno());
+                guardar.setText("Guardar alterações");
+                guardar.setDisable(false);
+                cancelar.setVisible(true);
             });
+            editar.setDisable(!objetivo.getOrcamentoAnual().isEditavel());
             var alternar = new Button(objetivo.isAtivo() ? "Desativar" : "Ativar");
             alternar.getStyleClass().add("outline-button");
             alternar.setOnAction(evento -> {
@@ -849,53 +885,34 @@ final class MovimentosController {
                     estado.setText(erro.getMessage());
                 }
             });
-            var cartao = new VBox(10, titulo, valor, prazo, estado, editar, alternar);
-            cartao.getStyleClass().addAll("card", "goal-card");
-            HBox.setHgrow(cartao, Priority.ALWAYS);
-            cartoes.getChildren().add(cartao);
+            cartao.getChildren().addAll(editar, alternar);
         }
-        var formulario = (VBox) vista.lookup("#create-goal");
-        texto(vista, "page-subtitle", conta.usaPersistencia()
-                ? "Indicadores e metas guardados no MySQL" : "Indicadores do mês desta execução");
-        var descricao = (TextField) vista.lookup("#goal-description");
-        var alvo = (TextField) vista.lookup("#goal-target");
-        var prazo = (DatePicker) vista.lookup("#goal-deadline");
-        var guardar = botao(vista, "goal-save");
-        if (!conta.usaPersistencia()) {
+        if (!gerir) {
             guardar.setDisable(true);
-            formulario.getChildren().add(ControlosView.mensagem("A gravação de metas requer o modo MySQL."));
+            formulario.lookup(".goal-form-grid").setDisable(true);
+            mensagem.setText(conta.usaPersistencia() ? "Só o gestor do agregado pode alterar as metas."
+                    : "A gravação de metas requer o modo MySQL.");
             return;
         }
-        var orcamentoDoAno = servico.listarOrcamentosAcessiveis(sessao).stream()
-                .filter(o -> o.getAno() == YearMonth.now().getYear()).findFirst().orElse(null);
-        Label estado = ControlosView.mensagem(orcamentoDoAno == null
-                ? "Cria um orçamento anual em preparação para associar a meta."
-                : "A meta fica associada ao orçamento de " + orcamentoDoAno.getAno() + ".");
-        guardar.setDisable(orcamentoDoAno == null);
+        mensagem.setText(orcamentoDoAno == null
+                ? "Cria um orçamento editável para este ano no agregado selecionado."
+                : "A meta fica associada a " + orcamentoDoAno.getAgregado().getNome() + " · " + orcamentoDoAno.getAno());
         ControlosView.acao(guardar, () -> {
             try {
                 BigDecimal valor = new BigDecimal(alvo.getText().replace(',', '.'));
-                if (objetivoSelecionado == null) {
-                    servico.criar(sessao, orcamentoDoAno, descricao.getText(), valor, prazo.getValue());
+                if (guardar.getUserData() instanceof ObjetivoPoupanca objetivo) {
+                    servico.editar(sessao, objetivo, objetivo.getOrcamentoAnual(), descricao.getText(), valor, prazo.getValue());
                 } else {
-                    servico.editar(sessao, objetivoSelecionado, objetivoSelecionado.getOrcamentoAnual(),
-                            descricao.getText(), valor, prazo.getValue());
+                    servico.criar(sessao, orcamentoDoAno, descricao.getText(), valor, prazo.getValue());
                 }
-                objetivoSelecionado = null;
-                descricao.clear();
-                alvo.clear();
-                prazo.setValue(null);
-                guardar.setText("Criar meta");
                 ligarPoupanca(vista, linhas);
             } catch (NumberFormatException erro) {
-                estado.setText("Indica um valor alvo válido.");
+                mensagem.setText("Indica um valor alvo válido.");
             } catch (RuntimeException erro) {
-                estado.setText(erro.getMessage());
+                mensagem.setText(erro.getMessage());
             }
         });
-        formulario.getChildren().removeIf(no -> "goal-status".equals(no.getId()));
-        estado.setId("goal-status");
-        formulario.getChildren().add(estado);
+        guardar.setDisable(orcamentoDoAno == null);
     }
 
     void ligarCatalogo(BorderPane vista) {

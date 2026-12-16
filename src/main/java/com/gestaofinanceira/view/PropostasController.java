@@ -47,7 +47,7 @@ final class PropostasController {
             limpar();
             estado.setText("Propostas recebidas · participações pendentes");
             acoes.getChildren().add(botao("Membros e convites", () -> navegar.accept("membros")));
-            if (movimentos.partilhado() != null) {
+            if (movimentos.partilhado() != null && movimentos.gestorAtual()) {
                 acoes.getChildren().add(botao("Criar proposta", () -> navegar.accept("proposta-criar")));
             }
             for (var proposta : servico.listarPropostasPendentes()) {
@@ -91,6 +91,10 @@ final class PropostasController {
         estado.setText("Gerar linhas no orçamento em preparação");
         if (movimentos.partilhado() == null) {
             cartao.getChildren().add(mensagem("Seleciona um agregado partilhado em Membros e convites."));
+            return;
+        }
+        if (!movimentos.gestorAtual()) {
+            cartao.getChildren().add(mensagem("Só o gestor do agregado pode criar propostas."));
             return;
         }
         var rubricas = movimentos.catalogo().listar(false);
