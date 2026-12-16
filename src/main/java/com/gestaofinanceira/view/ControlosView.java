@@ -71,6 +71,7 @@ final class ControlosView {
         if (bloquearVista) {
             vista.setDisable(true);
         }
+        estado.getStyleClass().remove("feedback-error");
         estado.setText("A processar…");
         tarefa.setOnSucceeded(e -> {
             if (botao != null) botao.setDisable(false);
@@ -92,10 +93,15 @@ final class ControlosView {
                 String mensagem = erro instanceof IllegalArgumentException || erro instanceof SecurityException
                         || erro instanceof IllegalStateException && erro.getCause() == null
                         ? erro.getMessage() : "Não foi possível concluir a operação. Verifica a ligação e tenta novamente.";
-                estado.setText(mensagem);
+                erro(estado, mensagem);
             }
         });
         executarEmSegundoPlano(tarefa);
+    }
+
+    static void erro(Label estado, String texto) {
+        if (!estado.getStyleClass().contains("feedback-error")) estado.getStyleClass().add("feedback-error");
+        estado.setText(texto);
     }
 
     static Button botao(String texto, Runnable acao) {

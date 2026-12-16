@@ -20,13 +20,18 @@
         <fx:include fx:id="pageHeader" source="page-header.fxml"/>
         <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
 
-            <VBox spacing="10" styleClass="card"><Label text="Detalhes do movimento" styleClass="section-title"/>
+            <VBox spacing="10" styleClass="card">
+                <HBox alignment="CENTER_LEFT" spacing="8">
+                    <Label text="Dados do movimento" styleClass="section-title" wrapText="true"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Button id="movement-refresh" text="Atualizar rubricas" styleClass="text-link"/>
+                </HBox>
                 <GridPane hgap="12" vgap="10" styleClass="form-grid">
                     <VBox spacing="5"><Label text="Tipo" styleClass="caption, muted"/><ComboBox id="movement-type" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.columnIndex="1"><Label text="Data do documento" styleClass="caption, muted"/><DatePicker id="movement-date" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="1"><Label text="Descrição" styleClass="caption, muted"/><TextField id="movement-description" promptText="Compras do mês" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Valor (€)" styleClass="caption, muted"/><TextField id="movement-amount" promptText="0,00" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="2"><Label text="Rubrica *" styleClass="caption, muted"/><ComboBox id="movement-rubric" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.columnIndex="1"><Label text="Data do documento (obrigatória)" styleClass="caption, muted"/><DatePicker id="movement-date" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1"><Label text="Descrição (obrigatória)" styleClass="caption, muted"/><TextField id="movement-description" promptText="Compras do mês" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Valor em euros (obrigatório)" styleClass="caption, muted"/><TextField id="movement-amount" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="2"><Label text="Rubrica (obrigatória)" styleClass="caption, muted"/><ComboBox id="movement-rubric" maxWidth="Infinity" styleClass="soft-field"/></VBox>
                     <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="1"><Label text="Nome comercial (opcional)" styleClass="caption, muted"/><TextField id="movement-commercial-name" promptText="Ex.: Mercado Central" styleClass="soft-field"/></VBox>
                     <VBox spacing="5" GridPane.rowIndex="3"><Label text="Fornecedor (opcional)" styleClass="caption, muted"/><TextField id="movement-supplier" promptText="Escreve o nome do fornecedor" styleClass="soft-field"/></VBox>
                     <VBox spacing="5" GridPane.rowIndex="3" GridPane.columnIndex="1"><Label text="Documento PDF (opcional)" styleClass="caption, muted"/><HBox alignment="CENTER_LEFT" spacing="10" styleClass="file-field"><Button id="movement-pdf" text="Escolher PDF" styleClass="outline-button"/><Label text="Nenhum ficheiro anexado" styleClass="caption, muted"/></HBox></VBox>

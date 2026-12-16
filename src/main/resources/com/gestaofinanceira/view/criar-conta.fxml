@@ -2,28 +2,42 @@
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.PasswordField?>
-<?import javafx.scene.control.TextArea?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.GridPane?>
-<?import javafx.scene.layout.HBox?>
-<?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
-<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem, public-page">
-    <center><VBox id="auth-shell" maxWidth="720" spacing="20" styleClass="auth-content">
-        <fx:include source="auth-header.fxml"/>
-        <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
 
-            <VBox spacing="10" styleClass="card, prototype-card">
-                <Label text="Dados da conta" styleClass="section-title"/>
-                <GridPane hgap="12" vgap="12" styleClass="form-grid">
-                    <VBox spacing="5"><Label text="Nome completo" styleClass="caption, muted"/><TextField id="register-name" promptText="O teu nome" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.columnIndex="1"><Label text="E-mail" styleClass="caption, muted"/><TextField id="register-email" promptText="nome@exemplo.pt" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="1"><Label text="Palavra-passe" styleClass="caption, muted"/><PasswordField id="register-password" promptText="Escolhe uma palavra-passe" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Confirmar palavra-passe" styleClass="caption, muted"/><PasswordField id="register-confirm" promptText="Repete a palavra-passe" styleClass="soft-field"/></VBox>
-                </GridPane>
-                <HBox spacing="12"><Button id="register-submit" text="Criar conta" styleClass="action-button"/><Button id="go-entrar" text="Já tenho conta" styleClass="outline-button"/></HBox><Label id="register-status" wrapText="true" styleClass="caption, muted" text="A conta será mantida em memória até fechares a aplicação."/>
-            </VBox>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900"
+            stylesheets="@margem.css" styleClass="margem, public-page">
+    <center>
+        <VBox id="auth-shell" alignment="CENTER" styleClass="auth-content">
+            <GridPane id="auth-panels" maxWidth="960" styleClass="auth-panels">
+                <fx:include source="auth-header.fxml"/>
+                <VBox GridPane.columnIndex="1" styleClass="auth-form" minWidth="0">
+                    <Label id="page-title" text="Criar conta" wrapText="true" styleClass="page-title"/>
+                    <VBox spacing="14" styleClass="page-body">
+                        <VBox spacing="6">
+                            <Label text="Nome completo" styleClass="field-label"/>
+                            <TextField id="register-name" promptText="Nome e apelido" styleClass="soft-field"/>
+                        </VBox>
+                        <VBox spacing="6">
+                            <Label text="E-mail" styleClass="field-label"/>
+                            <TextField id="register-email" promptText="nome@exemplo.pt" styleClass="soft-field"/>
+                        </VBox>
+                        <VBox spacing="6">
+                            <Label text="Palavra-passe" styleClass="field-label"/>
+                            <PasswordField id="register-password" promptText="Entre 8 e 128 caracteres" styleClass="soft-field"/>
+                        </VBox>
+                        <VBox spacing="6">
+                            <Label text="Confirmar palavra-passe" styleClass="field-label"/>
+                            <PasswordField id="register-confirm" promptText="Repete a palavra-passe" styleClass="soft-field"/>
+                        </VBox>
+                        <Button id="register-submit" text="Criar conta" maxWidth="Infinity" styleClass="action-button"/>
+                        <Label id="register-status" text="A conta será mantida em memória até fechares a aplicação." wrapText="true" maxWidth="Infinity" styleClass="auth-status"/>
+                        <Button id="go-entrar" text="Já tenho conta" maxWidth="Infinity" styleClass="text-link"/>
+                    </VBox>
+                </VBox>
+            </GridPane>
         </VBox>
-    </VBox></center>
+    </center>
 </BorderPane>

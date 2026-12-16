@@ -24,8 +24,10 @@
                 <HBox alignment="CENTER_LEFT" spacing="16" styleClass="dashboard-title-row">
                     <Label id="page-title" text="Visão geral" minWidth="0" maxWidth="Infinity" HBox.hgrow="ALWAYS" wrapText="true" styleClass="page-title"/>
                     <HBox alignment="CENTER" spacing="12" styleClass="page-header-actions">
-                        <ImageView fitWidth="21" fitHeight="21" preserveRatio="true" accessibleText="Notificações — indisponível nesta demonstração"><Image url="@icons/notificacoes.png"/></ImageView>
-                        <Label text="R" styleClass="avatar"/>
+                        <HBox id="header-alerts" alignment="CENTER" accessibleRole="BUTTON" accessibleText="Abrir análise e alertas" styleClass="header-shortcut">
+                            <ImageView fitWidth="21" fitHeight="21" preserveRatio="true"><Image url="@icons/notificacoes.png"/></ImageView>
+                        </HBox>
+                        <Label id="header-profile" text="R" accessibleRole="BUTTON" accessibleText="Abrir perfil" styleClass="avatar"/>
                     </HBox>
                 </HBox>
                 <Label id="dashboard-status" text="Novembro 2026 · dados de demonstração" maxWidth="Infinity" wrapText="true" styleClass="small, muted"/>
@@ -58,7 +60,11 @@
                 </VBox>
                 <VBox id="budget-panel" GridPane.rowIndex="1" GridPane.columnSpan="2"
                       styleClass="card, dashboard-panel">
-                    <Label text="Orçamento deste mês" styleClass="section-title"/>
+                    <HBox alignment="CENTER_LEFT" spacing="8">
+                        <Label text="Orçamento deste mês" styleClass="section-title" wrapText="true"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Button id="go-budget" text="Ver orçamento" styleClass="text-link"/>
+                    </HBox>
                     <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
                         <HBox alignment="CENTER_LEFT">
                             <Label text="Habitação"/>

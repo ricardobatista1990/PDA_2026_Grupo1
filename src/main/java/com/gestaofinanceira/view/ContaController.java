@@ -136,7 +136,7 @@ final class ContaController {
         tarefa.setOnFailed(e -> {
             if (!aviso.equals(estado.getText())) return;
             Throwable erro = tarefa.getException();
-            estado.setText(erro instanceof IllegalStateException && erro.getCause() == null
+            ControlosView.erro(estado, erro instanceof IllegalStateException && erro.getCause() == null
                     ? erro.getMessage()
                     : "Não foi possível verificar o MySQL. Confirma o servidor ou a VPN e tenta novamente.");
         });
@@ -181,6 +181,7 @@ final class ContaController {
                     },
                     sessao -> navegar.accept(inicio()));
         });
+        email.setOnAction(e -> senha.requestFocus());
         senha.setOnAction(e -> entrar.fire());
     }
 
@@ -194,7 +195,9 @@ final class ContaController {
         indicarBase(estado, "A conta e o agregado pessoal serão guardados nesta base.");
         ControlosView.acao(criar, () -> {
             if (!senha.getText().equals(confirmar.getText())) {
-                estado.setText("As palavras-passe têm de coincidir.");
+                ControlosView.erro(estado, "As palavras-passe têm de coincidir.");
+                confirmar.requestFocus();
+                confirmar.selectAll();
                 return;
             }
             String nomeConta = nome.getText();
@@ -209,6 +212,9 @@ final class ContaController {
                         navegar.accept("entrar");
                     });
         });
+        nome.setOnAction(e -> email.requestFocus());
+        email.setOnAction(e -> senha.requestFocus());
+        senha.setOnAction(e -> confirmar.requestFocus());
         confirmar.setOnAction(e -> criar.fire());
     }
 

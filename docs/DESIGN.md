@@ -74,6 +74,13 @@ Acompanhar a cor com texto, valor ou ícone identificado. Exemplo: em espaço re
 - Um botão com `id` iniciado por `go-` navega para outro FXML. Uma ação como guardar, filtrar, enviar, fechar, exportar ou aplicar OCR fica sem rota e desativada enquanto não houver Controller. Não simular sucesso nem usar uma rota de navegação como se a ação tivesse sido executada.
 - Antes de ligar um Controller, manter os `fx:id` descritivos e os rótulos visíveis. O Controller deve procurar esses ids e validar os dados; a hierarquia, a aparência e a ordem de leitura continuam no FXML/CSS.
 
+## Percursos da View
+
+- [Acesso](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-1799), [registo](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-2482) e [recuperação](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-2627) partilham a marca, a Ajuda e um formulário vertical. Abaixo de 910 px, o cabeçalho fica acima dos campos. Enter avança para o campo seguinte e submete no último campo. O código de recuperação chega por e-mail.
+- No menu, o contexto ativo alterna entre Pessoal e Agregado. Abaixo de 910 px ficam os ícones com dicas e nomes acessíveis. O avatar abre o perfil e o sino abre a análise de alertas. A ajuda pública oculta ambos os atalhos.
+- A visão geral usa os valores do serviço de análise. Mostra até três rubricas de despesa com orçamento positivo, pela ordem recebida. «Ver orçamento» abre o plano completo. A barra termina nos 100% e o texto mostra também os excessos.
+- Nos [movimentos](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-460), Enter pesquisa e «Limpar filtros» repõe todos os critérios numa consulta. «Limpar datas» preserva os outros critérios. O histórico exporta CSV. No [registo do movimento](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-564), a descrição é obrigatória segundo o serviço existente.
+
 ## Layout e redimensionamento
 
 - Usar a mesma grelha para indicadores, cartões e rodapé. Um painel pode ocupar duas colunas, desde que comece e termine nas linhas da grelha. Evitar filas que inventam novas larguras e deixam vãos desalinhados.
@@ -115,6 +122,6 @@ Os botões de guardar, exportar, enviar, fechar, OCR e confirmar continuam sem e
 
 Definições segue a referência [31 · Definições](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-2866): preferências e avisos numa área ampla; segurança e desativação separadas. Os atalhos de gestão ficam agrupados para manter acessíveis os restantes ecrãs já preparados. As ações principais aparecem no fim do grupo; a ação de risco fica visualmente separada.
 
-Para verificar o carregamento de todos os FXML, a folha de estilos e a disposição em 1360×765, 1000×700 e 650×400, correr `mvn javafx:run -Djavafx.args=--check`. As capturas de comparação ficam em `target/view-previews/` e não pertencem ao código da aplicação.
+Para verificar o carregamento de todos os FXML, a folha de estilos e a disposição em 1366×768, 1360×765, 1000×700 e 650×400, correr `mvn javafx:run -Djavafx.args=--check`. As capturas de comparação ficam em `target/view-previews/` e não pertencem ao código da aplicação.
 
-A fase atual usa dados fictícios e ações visuais. Controller, serviços, lógica financeira e integração real ficam para a fase seguinte.
+Os modos `--preview` e `--check` usam exemplos visuais. Para testar os Controllers, usar o arranque normal numa base autorizada. O modo `--memoria` mantém as contas e movimentos na sessão, mas a consulta do catálogo de rubricas ainda depende de JDBC.

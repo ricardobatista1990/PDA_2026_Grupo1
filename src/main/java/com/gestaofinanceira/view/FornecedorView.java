@@ -91,6 +91,7 @@ final class FornecedorView {
             ControlosView.executarConta(vista, externo, estado, () -> NifPt.consultar(numero),
                     resultado -> aplicarResposta(vista, estado, resultado));
         });
+        estado.managedProperty().bind(estado.textProperty().isNotEmpty());
         var campos = new FlowPane(8, 6, nif, cae, consultar, externo);
         ((VBox) nome.getParent()).getChildren().addAll(campos, estado);
         var consultas = conta.servicos().consultas;

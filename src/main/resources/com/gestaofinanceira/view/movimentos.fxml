@@ -22,7 +22,11 @@
             <fx:include fx:id="pageHeader" source="page-header.fxml"/>
             <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
                 <VBox spacing="12" styleClass="card, filter-panel">
-                    <Label text="Pesquisar e filtrar" styleClass="section-title"/>
+                    <HBox alignment="CENTER_LEFT" spacing="8">
+                        <Label text="Pesquisar e filtrar" styleClass="section-title" wrapText="true"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Button id="go-registar-movimento" text="+ Novo movimento" styleClass="action-button"/>
+                    </HBox>
                     <GridPane hgap="12" vgap="8" styleClass="filter-grid">
                         <VBox spacing="6" GridPane.columnIndex="0" styleClass="filter-field">
                             <Label text="Pesquisar" styleClass="caption, muted"/>
@@ -33,15 +37,21 @@
                             <ComboBox id="movement-period-filter" promptText="Escolher período" maxWidth="Infinity" styleClass="soft-field"/>
                         </VBox>
                         <VBox spacing="6" GridPane.columnIndex="2" styleClass="filter-field">
-                            <Label text="Categoria" styleClass="caption, muted"/>
+                            <Label text="Rubrica" styleClass="caption, muted"/>
                             <ComboBox id="movement-category-filter" promptText="Escolher rubrica" maxWidth="Infinity" styleClass="soft-field"/>
                         </VBox>
-                        <Button id="movement-filter" text="Filtrar" GridPane.columnIndex="3" styleClass="outline-button, filter-button"/>
+                        <Button id="movement-filter" text="Filtrar" GridPane.columnIndex="3" GridPane.valignment="BOTTOM" styleClass="outline-button, filter-button"/>
                     </GridPane>
                 </VBox>
 
                 <VBox spacing="12" VBox.vgrow="ALWAYS" styleClass="card, history-panel">
-                    <Label text="Histórico de movimentos" styleClass="section-title"/>
+                    <HBox alignment="CENTER_LEFT" spacing="10">
+                        <Label text="Histórico de movimentos" wrapText="true" styleClass="section-title"/>
+                        <Label id="movement-count" text="4" minWidth="-Infinity" styleClass="result-count"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Button id="movement-export" text="Exportar CSV" styleClass="outline-button"/>
+                    </HBox>
+                    <Label id="movement-history-status" wrapText="true" styleClass="small, muted" managed="false"/>
                     <VBox id="movement-rows" spacing="5" VBox.vgrow="ALWAYS">
                         <HBox id="movement-row-market" accessibleRole="BUTTON" accessibleText="Abrir detalhe do movimento Mercado Central" focusTraversable="true" alignment="CENTER_LEFT" spacing="13" styleClass="history-row">
                             <StackPane styleClass="transaction-icon"><ImageView fitWidth="24" fitHeight="24" preserveRatio="true"><Image url="@icons/mercado-central.png"/></ImageView></StackPane>
@@ -65,12 +75,6 @@
                         </HBox>
                     </VBox>
                 </VBox>
-
-                <Label id="movement-history-status" wrapText="true" styleClass="small, muted"/><HBox alignment="CENTER_LEFT" spacing="12" styleClass="page-actions">
-                    <Button id="movement-export" text="Exportar para Excel" styleClass="outline-button"/>
-                    <Region HBox.hgrow="ALWAYS"/>
-                    <Button id="go-registar-movimento" text="+ Novo movimento" styleClass="action-button"/>
-                </HBox>
             </VBox>
         </VBox>
     </center>

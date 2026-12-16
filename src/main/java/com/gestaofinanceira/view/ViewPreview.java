@@ -255,6 +255,7 @@ public final class ViewPreview extends Application {
         if (view.getLeft() != null) {
             ScrollPane sidebarScroll = new ScrollPane(view.getLeft());
             sidebarScroll.setFitToWidth(true);
+            sidebarScroll.setFitToHeight(true);
             sidebarScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
             sidebarScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
             sidebarScroll.setPrefWidth(((VBox) sidebarScroll.getContent()).getPrefWidth());
@@ -271,6 +272,27 @@ public final class ViewPreview extends Application {
         scroll.getStyleClass().add("page-scroll");
         view.setCenter(scroll);
         scene.setRoot(view);
+        // O ScrollPane só coloca o conteúdo na árvore visual quando o CSS é aplicado.
+        // Uma consulta rápida pode terminar antes do primeiro desenho da janela.
+        view.applyCss();
+        for (Node campo : pageContent.lookupAll(".soft-field")) {
+            if (campo.getParent() instanceof VBox caixa) {
+                int indice = caixa.getChildren().indexOf(campo);
+                if (indice > 0 && caixa.getChildren().get(indice - 1) instanceof Label rotulo) {
+                    rotulo.setLabelFor(campo);
+                }
+            }
+        }
+        if (!demonstracao && pageContent.lookup("#auth-shell") != null) {
+            Platform.runLater(() -> {
+                if (scene.getRoot() != view) return;
+                if (view.lookup("#login-email") instanceof TextField email && !email.getText().isEmpty()) {
+                    view.lookup("#login-password").requestFocus();
+                } else if (view.lookup(".soft-field") instanceof TextField campo) {
+                    campo.requestFocus();
+                }
+            });
+        }
     }
 
     private void ligarEcra(BorderPane vista, String ecra, Scene cena, boolean autenticado) {
@@ -318,6 +340,10 @@ public final class ViewPreview extends Application {
             case "help" -> {
                 if (!autenticado) {
                     vista.setLeft(null);
+                    Node atalhos = vista.lookup(".page-header-actions");
+                    atalhos.setManaged(false);
+                    atalhos.setVisible(false);
+                    setLabelText(vista, "#page-subtitle", "Respostas rápidas e formas de pedir apoio");
                 }
                 ajuda.ligar(vista, conta);
             }
@@ -518,6 +544,7 @@ public final class ViewPreview extends Application {
 
     private void mostrarIndisponivel(BorderPane vista, String ecra) {
         String motivo = switch (ecra) {
+            case "recuperar-senha" -> "A recuperação por e-mail só está disponível no modo com base de dados.";
             case "ocr-preview" -> "Escolhe um PDF no formulário de registo para rever os campos do documento.";
             case "utilizadores-admin" -> "A administração requer uma sessão persistida de Administrador.";
             default -> conta.usaPersistencia() ? "Este fluxo ainda não está integrado no modo MySQL."
@@ -584,6 +611,11 @@ public final class ViewPreview extends Application {
             case "utilizadores-admin" -> "Utilizadores e permissões";
             default -> "Margem";
         });
+        if (screenName.equals("criar-conta")) {
+            setLabelText(view, "#auth-headline", "Não precisas de uma conta bancária.");
+        } else if (screenName.equals("recuperar-senha")) {
+            setLabelText(view, "#auth-headline", "Volta a aceder à tua conta.");
+        }
         var subtitle = (Label) view.lookup("#page-subtitle");
         if (subtitle != null) {
             subtitle.setText(switch (screenName) {
@@ -593,9 +625,9 @@ public final class ViewPreview extends Application {
                 case "proposta-criar" -> "Define valores anuais por rubrica · dados de demonstração";
                 case "settings" -> "Preferências pessoais, avisos e segurança da conta · dados de demonstração";
                 case "help" -> "Respostas rápidas e formas de pedir apoio";
-                case "entrar" -> "Acede às tuas finanças pessoais e partilhadas";
-                case "criar-conta" -> "Começa com os dados essenciais. Podes completar o perfil depois";
-                case "recuperar-senha" -> "Recebe instruções no endereço de e-mail associado à tua conta";
+                case "entrar" -> "Consulta o teu orçamento e acompanha os movimentos pessoais e do agregado.";
+                case "criar-conta" -> "Regista os teus movimentos e planeia o teu orçamento. Podes completar o perfil mais tarde.";
+                case "recuperar-senha" -> "Recebe instruções no endereço de e-mail associado à tua conta.";
                 case "perfil" -> "Dados demonstrativos · o NIF é opcional e guardar ainda não altera a conta";
                 case "propostas" -> "Planeamento anual por rubrica · valores de exemplo";
                 case "orcamento-detalhe" -> "2026 · previsão anual por rubrica e valores mensais calculados";
@@ -619,6 +651,7 @@ public final class ViewPreview extends Application {
     }
 
     private void setGroupContext(BorderPane view) {
+        setLabelText(view, "#context-short", "Agregado");
         var title = (Label) view.lookup("#context-title");
         var subtitle = (Label) view.lookup("#context-subtitle");
         if (title != null) {
@@ -656,6 +689,9 @@ public final class ViewPreview extends Application {
     private void connectNavigation(BorderPane view, Scene scene) {
         Node contextSelector = view.lookup("#active-context");
         if (contextSelector != null) {
+            contextSelector.setAccessibleText(aggregateContext
+                    ? "Agregado · mudar para Pessoal" : "Pessoal · mudar para Agregado");
+            Tooltip.install(contextSelector, new Tooltip(contextSelector.getAccessibleText()));
             contextSelector.setOnMouseClicked(event -> toggleContext(scene));
             contextSelector.setOnKeyPressed(event -> {
                 if (event.getCode().toString().equals("ENTER") || event.getCode().toString().equals("SPACE")) {
@@ -664,7 +700,14 @@ public final class ViewPreview extends Application {
             });
         }
 
+        if (view.lookup(".page-header-actions") != null && !demonstracao && conta.administrador()) {
+            Node alertas = view.lookup("#header-alerts");
+            alertas.setManaged(false);
+            alertas.setVisible(false);
+        }
         Map<String, String> destinations = Map.ofEntries(
+                Map.entry("header-alerts", "analysis"),
+                Map.entry("header-profile", "perfil"),
                 Map.entry("nav-dashboard", aggregateContext ? "group" : "dashboard"),
                 Map.entry("nav-movements", "movements"),
                 Map.entry("nav-budget", "budget"),
@@ -714,6 +757,11 @@ public final class ViewPreview extends Application {
         destinations.forEach((id, destination) -> {
             for (Node item : view.lookupAll("#" + id)) {
                 item.setFocusTraversable(true);
+                if (item.getAccessibleText() != null && !(item instanceof Button)) {
+                    var dica = new Tooltip(item.getAccessibleText());
+                    dica.setShowDelay(javafx.util.Duration.millis(250));
+                    Tooltip.install(item, dica);
+                }
                 if (!demonstracao && item instanceof Button botao) {
                     botao.setOnAction(event -> navigate(destination, scene));
                     continue;
@@ -993,6 +1041,14 @@ public final class ViewPreview extends Application {
 
         var contextScene = new Scene(new VBox(), 1360, 765);
         showScreen("dashboard", contextScene);
+        activeView.lookup("#header-profile").getOnMouseClicked().handle(null);
+        if (!activeScreen.equals("perfil")) throw new IllegalStateException("O avatar não abriu o perfil.");
+        activeView.lookup("#header-alerts").getOnMouseClicked().handle(null);
+        if (!activeScreen.equals("analysis")) throw new IllegalStateException("O sino não abriu a análise.");
+        System.out.println("Atalhos do perfil e da análise verificados");
+        showScreen("movements", contextScene);
+        checkClearFilters();
+        showScreen("dashboard", contextScene);
         contextScene.getRoot().applyCss();
         contextScene.getRoot().layout();
         toggleContext(contextScene);
@@ -1122,6 +1178,30 @@ public final class ViewPreview extends Application {
         System.out.println("Contexto Agregado verificado entre ecrãs e ao alternar de volta");
     }
 
+    private void checkClearFilters() {
+        var pesquisa = (TextField) activeView.lookup("#movement-search");
+        @SuppressWarnings("unchecked")
+        var periodo = (ComboBox<String>) activeView.lookup("#movement-period-filter");
+        var rubrica = (ComboBox<?>) activeView.lookup("#movement-category-filter");
+        periodo.getItems().add(FiltrosHistorico.INTERVALO);
+        periodo.setValue(FiltrosHistorico.INTERVALO);
+        pesquisa.setText("pesquisa");
+        rubrica.getSelectionModel().selectLast();
+        var painel = (VBox) activeView.lookup(".filter-panel");
+        var filtros = new FiltrosHistorico(painel, periodo, List.of());
+        activeView.applyCss();
+        var inicio = (DatePicker) painel.lookup("#movement-start");
+        inicio.setValue(LocalDate.now());
+        var consultas = new javafx.beans.property.SimpleIntegerProperty();
+        filtros.ligar(pesquisa, periodo, rubrica, () -> consultas.set(consultas.get() + 1));
+        ((Button) painel.lookup("#movement-clear")).fire();
+        if (consultas.get() != 1 || !pesquisa.getText().isEmpty() || inicio.getValue() != null
+                || rubrica.getValue() != null || periodo.getSelectionModel().getSelectedIndex() != 0) {
+            throw new IllegalStateException("Limpar filtros deve repor a pesquisa com uma única consulta.");
+        }
+        System.out.println("Limpeza dos filtros do histórico verificada");
+    }
+
     private void checkScreenContent(String screenName) {
         for (Node node : activeView.lookupAll("*")) {
             if (node.getId() != null && node.getId().startsWith("go-")
@@ -1132,10 +1212,24 @@ public final class ViewPreview extends Application {
         boolean publicScreen = List.of("entrar", "criar-conta", "recuperar-senha").contains(screenName);
         Node contextSelector = activeView.lookup("#active-context");
         if (publicScreen) {
+            GridPane paineis = (GridPane) activeView.lookup("#auth-panels");
+            boolean estreita = activeView.getStyleClass().contains("narrow");
+            if (paineis.getColumnConstraints().size() != (estreita ? 1 : 2)
+                    || activeView.lookup("#auth-intro").isManaged() == estreita) {
+                throw new IllegalStateException("O acesso não se adaptou à janela em " + screenName);
+            }
+            for (Node node : activeView.lookupAll(".field-label")) {
+                if (((Label) node).getLabelFor() == null) {
+                    throw new IllegalStateException("Rótulo sem campo em " + screenName);
+                }
+            }
             if (contextSelector != null || activeView.lookup("#dashboard-sidebar") != null) {
                 throw new IllegalStateException("O ecrã público não deve mostrar o menu de uma sessão iniciada.");
             }
         } else {
+            if (activeView.getStyleClass().contains("narrow") && activeView.getLeft().getBoundsInParent().getWidth() > 100) {
+                throw new IllegalStateException("O menu não recolheu em " + screenName);
+            }
             if (contextSelector == null || contextSelector.getOnMouseClicked() == null
                     || contextSelector.getOnKeyPressed() == null) {
                 throw new IllegalStateException("O seletor Pessoal/Agregado não está ativo em " + screenName);

@@ -22,13 +22,25 @@ final class ResponsiveViewLayout {
         }
 
         int columns = columnCount(width);
-        relayoutSupplementalGrids(activeView, columns);
-        VBox sidebar = (VBox) activeView.lookup("#dashboard-sidebar");
-        if (sidebar != null) {
-            sidebar.setPrefWidth(columns == 3 ? 251 : 165);
+        activeView.getStyleClass().removeAll("compact", "narrow");
+        if (columns < 3) activeView.getStyleClass().add("compact");
+        if (columns == 1) activeView.getStyleClass().add("narrow");
+
+        if (activeView.lookup("#auth-panels") instanceof GridPane panels) {
+            placeSimpleGrid(panels, Math.min(columns, 2));
+            show(panels.lookup("#auth-intro"), columns > 1);
+            return;
         }
-        if (activeView.getLeft() instanceof ScrollPane sidebarScroll) {
-            sidebarScroll.setPrefWidth(columns == 3 ? 251 : 165);
+
+        relayoutSupplementalGrids(activeView, columns);
+        if (activeView.lookup("#dashboard-sidebar") instanceof VBox sidebar) {
+            int menuWidth = columns == 3 ? 251 : columns == 2 ? 196 : 88;
+            sidebar.setPrefWidth(menuWidth);
+            if (activeView.getLeft() instanceof ScrollPane scroll) {
+                scroll.setPrefWidth(menuWidth);
+            }
+            for (Node label : sidebar.lookupAll(".menu-text")) show(label, columns > 1);
+            for (Node label : sidebar.lookupAll(".menu-short")) show(label, columns == 1);
         }
 
         if (activeScreen.equals("dashboard")) {
@@ -53,24 +65,21 @@ final class ResponsiveViewLayout {
                 if (goalCards != null) {
                     goalCards.setSpacing(columns == 1 ? 10 : 16);
                 }
-                placeFilterGrid(activeView.lookup(".goal-form-grid"), columns, true);
+                placeFilterGrid(activeView.lookup(".goal-form-grid"), columns);
             }
             case "analysis" -> placeGrid(activeView, "#analysis-grid", columns, analysisCells(columns));
             case "group" -> {
                 placeGrid(activeView, "#group-grid", columns, groupCells(columns));
                 placeSummaryGrid(activeView.lookup("#group-summary"), columns);
             }
-            case "movements" -> placeFilterGrid(activeView.lookup(".filter-grid"), columns, false);
+            case "movements" -> placeFilterGrid(activeView.lookup(".filter-grid"), Math.max(2, columns));
             default -> { }
         }
+    }
 
-        activeView.getStyleClass().removeAll("compact", "narrow");
-        if (columns < 3) {
-            activeView.getStyleClass().add("compact");
-        }
-        if (columns == 1) {
-            activeView.getStyleClass().add("narrow");
-        }
+    private void show(Node node, boolean visible) {
+        node.setManaged(visible);
+        node.setVisible(visible);
     }
 
     private int[][] budgetCells(int columns) {
@@ -199,25 +208,16 @@ final class ResponsiveViewLayout {
         }
     }
 
-    private void placeFilterGrid(Node node, int columns, boolean goalForm) {
+    private void placeFilterGrid(Node node, int columns) {
         if (!(node instanceof GridPane grid)) {
             return;
         }
         int children = grid.getChildren().size();
-        int[][] positions;
-        if (goalForm) {
-            positions = columns == 3
-                    ? new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {0, 3, 1}}
-                    : columns == 2
-                    ? new int[][] {{0, 0, 2}, {1, 0, 1}, {1, 1, 1}, {2, 0, 2}}
-                    : new int[][] {{0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}};
-        } else {
-            positions = columns == 3
-                    ? new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {0, 3, 1}}
-                    : columns == 2
-                    ? new int[][] {{0, 0, 2}, {1, 0, 1}, {1, 1, 1}, {2, 0, 2}}
-                    : new int[][] {{0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}};
-        }
+        int[][] positions = switch (columns) {
+            case 3 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {0, 3, 1}};
+            case 2 -> new int[][] {{0, 0, 2}, {1, 0, 1}, {1, 1, 1}, {2, 0, 2}};
+            default -> new int[][] {{0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}};
+        };
         if (children != positions.length) {
             throw new IllegalStateException("A estrutura de campos mudou sem atualizar o mapa responsivo.");
         }
@@ -289,6 +289,11 @@ final class ResponsiveViewLayout {
         if (activeView == null) {
             return;
         }
+        if (height < 520 && !activeView.getStyleClass().contains("low-height")) {
+            activeView.getStyleClass().add("low-height");
+        } else if (height >= 520) {
+            activeView.getStyleClass().remove("low-height");
+        }
         boolean shortWindow = height < COMPACT_HEIGHT;
         if (shortWindow && !activeView.getStyleClass().contains("short-window")) {
             activeView.getStyleClass().add("short-window");
@@ -306,7 +311,6 @@ final class ResponsiveViewLayout {
 
     private void updateDashboardLayout(BorderPane dashboard, int columns) {
         var grid = (GridPane) dashboard.lookup("#dashboard-grid");
-        var sidebar = (VBox) dashboard.lookup("#dashboard-sidebar");
 
         // Cada grupo é {linha, coluna, largura em colunas}.
         // A sequência é a do FXML: indicadores, orçamento, atividade, resumo e ações.
@@ -346,12 +350,5 @@ final class ResponsiveViewLayout {
             GridPane.setColumnIndex(cell, placement[1]);
             GridPane.setColumnSpan(cell, placement[2]);
         }
-
-        dashboard.getStyleClass().remove("compact");
-        if (columns < 3) {
-            dashboard.getStyleClass().add("compact");
-        }
-        sidebar.setPrefWidth(columns == 3 ? 251 : 165);
     }
-
 }
