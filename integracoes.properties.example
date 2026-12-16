@@ -2,8 +2,9 @@
 # Preencher os valores localmente. Nunca colocar credenciais reais neste exemplo.
 
 # API nif.pt
-nif.url=COLOCAR_URL_BASE_FORNECIDA_PELA_NIF_PT
-nif.chave=COLOCAR_CHAVE_API_LOCAL
+nif.url=https://www.nif.pt/
+# Alternativa ao ficheiro local: variável NIF_API_KEY ou NIF_PT_API_KEY.
+nif.chave=
 nif.segredo=
 # Limite configurado para a conta/API. Confirmar sempre os limites contratados com nif.pt.
 nif.limitePedidos=1

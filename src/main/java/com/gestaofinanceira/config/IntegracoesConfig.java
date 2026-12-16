@@ -91,6 +91,11 @@ public final class IntegracoesConfig {
         return new LeitorConfiguracao(locais, ambiente, propriedadesSistema);
     }
 
+    /** A consulta de empresas é independente das definições de e-mail. */
+    public static ConfiguracaoApi carregarNif() {
+        return criarConfiguracaoApi(ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties()));
+    }
+
     private static ConfiguracaoApi criarConfiguracaoApi(LeitorConfiguracao leitor) {
         String url = leitor.obrigatoria("nif.url", "NIF_API_URL");
         String chave = leitor.obrigatoria("nif.chave", "NIF_API_KEY");
@@ -170,6 +175,10 @@ public final class IntegracoesConfig {
         private String obter(String chave, String variavelAmbiente) {
             String valor = ambiente.get(variavelAmbiente);
             if (valor != null && !valor.isBlank()) return valor;
+            if ("NIF_API_KEY".equals(variavelAmbiente)) {
+                valor = ambiente.get("NIF_PT_API_KEY");
+                if (valor != null && !valor.isBlank()) return valor;
+            }
             valor = sistema.getProperty(chave);
             if (valor != null && !valor.isBlank()) return valor;
             valor = locais.getProperty(chave);

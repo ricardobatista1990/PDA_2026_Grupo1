@@ -1,6 +1,7 @@
 package com.gestaofinanceira.service.lerpdf;
 
 import com.gestaofinanceira.service.validarnif.NifService;
+import com.gestaofinanceira.service.validarnif.NifPt;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDao;
@@ -69,7 +70,7 @@ public class RegistoFaturaService {
         return DatabaseConnection.inTransaction(() -> {
             Movimento movimento = movimentos.registarMovimentoComFornecedor(agregado, rubrica, leitura.getTotal(),
                     leitura.getData(), descricao, leitura.getNomeComercial(), necessario,
-                    () -> guardarFornecedor(fornecedor));
+                    () -> guardarFornecedor(fornecedor, false));
             return documentoDao.inserir(new DocumentoPdf(movimento, nomeFicheiro, caminho));
         });
     }
@@ -77,6 +78,11 @@ public class RegistoFaturaService {
     /** A criação manual e a gravação que usa o fornecedor têm de resultar em conjunto. */
     public <T> T registarComFornecedor(Long agregadoId, String nif, String denominacao, String cae,
                                        java.util.function.Function<Fornecedor, T> registar) {
+        return registarComFornecedor(agregadoId, nif, denominacao, cae, null, registar);
+    }
+
+    public <T> T registarComFornecedor(Long agregadoId, String nif, String denominacao, String cae,
+                                       NifPt.Empresa empresa, java.util.function.Function<Fornecedor, T> registar) {
         exigirPersistencia();
         return DatabaseConnection.inTransaction(() -> {
             var existente = consultas.consultarFornecedor(agregadoId, nif);
@@ -89,12 +95,16 @@ public class RegistoFaturaService {
                 }
                 return registar.apply(fornecedor);
             }
+            var confirmado = empresa == null ? null : empresa.confirmar(nif, denominacao, cae);
+            if (confirmado != null) {
+                return registar.apply(guardarFornecedor(confirmado, true));
+            }
             var novo = new NifService(null).criarManual(nif, denominacao, cae, new java.util.ArrayList<>());
-            return registar.apply(guardarFornecedor(novo));
+            return registar.apply(guardarFornecedor(novo, false));
         });
     }
 
-    private Fornecedor guardarFornecedor(Fornecedor fornecedor) {
+    private Fornecedor guardarFornecedor(Fornecedor fornecedor, boolean validadoPelaApi) {
         if (fornecedor == null) {
             return null;
         }
@@ -102,7 +112,7 @@ public class RegistoFaturaService {
         Fornecedor guardado = fornecedorDao.procurarPorNif(nif).orElse(null);
         if (guardado == null) {
             return fornecedorDao.inserir(new Fornecedor(null, nif, fornecedor.getDenominacao(),
-                    fornecedor.getCae(), false, null, true));
+                    fornecedor.getCae(), validadoPelaApi, null, true));
         }
         if (!guardado.isAtivo()) {
             guardado.setAtivo(true);

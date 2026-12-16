@@ -23,7 +23,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 124 testes em `mvn -o -B -ntp package` e 35 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 128 testes em `mvn -o -B -ntp package` e 35 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
@@ -34,6 +34,13 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - O diagnóstico pelo atalho confirmou `pda_manual`, MySQL 8.4.13 e 21 rubricas ativas. Em leitura, confirmei zero contas e zero movimentos antes dos testes manuais. A segunda execução do atalho terminou com o aviso de aplicação aberta. O primeiro processo manteve o bloqueio de instância.
 - Comparei os nomes das colunas dos `INSERT` nos DAOs com as 32 tabelas do dump de 16/12. Todas ficaram representadas e não encontrei colunas de inserção ausentes. Esta verificação estática não executa as 32 inserções. No JAR contei 28 FXML e confirmei a ausência de `db.properties` e `integracoes.properties`.
 - A aceitação integral do anexo continua pendente. A equipa adiou a criação persistida de convites até decidir o tratamento de falhas de entrega. A resposta, a expiração e o cancelamento já usam JDBC. O serviço de notificações mantém os e-mails em memória. O diagnóstico de 16/12 na escola confirmou a ligação e as 21 rubricas ativas, mas também a falta de `{codigo}` no modelo de recuperação. Em `pda_manual`, nenhum dos quatro modelos ativos contém o marcador. Ambas as verificações foram apenas de leitura. Sem estas condições, a recuperação pública e a entrega de convites não podem ser validadas de ponta a ponta.
+
+### Consulta de empresas em nif.pt
+
+- Em Registar movimento, «Consultar NIF» procura primeiro no MySQL. Para números de empresa elegíveis sem fornecedor ativo, «Consultar em nif.pt» faz o pedido externo em segundo plano. O pedido é opcional. O NIF e a chave seguem apenas para o endereço HTTPS do fornecedor do serviço. As mensagens de erro não reproduzem o endereço do pedido.
+- Em `integracoes.properties`, usa `nif.url=https://www.nif.pt/`, o limite da conta e `nif.chave` local. Também podes usar `NIF_API_KEY` ou `NIF_PT_API_KEY`. O exemplo não contém chave. Esta integração funciona independentemente do SMTP. A quota efetiva é aplicada pelo fornecedor do serviço.
+- O exemplo do Ricardo devolve quatro CAE. O Model guarda um. A escolha é do utilizador. A aplicação usa apenas NIF, denominação e CAE. A validação pela API só acompanha os dados correspondentes à resposta. Alterações manuais passam pela validação de registo manual. O fornecedor é gravado na transação do movimento.
+- Os quatro testes de `NifPtTest` exercitam a resposta fornecida, a escolha de CAE, a exclusão de particulares e os casos de erro. No JavaFX, confirmei a disponibilidade da opção após consulta local sem correspondência e a ocultação ao mudar o NIF. Em MySQL de ensaio, confirmei a origem da validação após reler o movimento e a reversão da gravação nos dois percursos. Não usei a chave partilhada na conversa. Faltam o ensaio externo com chave renovada e a confirmação do diálogo com resposta real.
 
 ### Revisão do NIF lido na fatura
 
@@ -263,7 +270,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - Reutilizei o caminho em memória já implementado para as operações pessoais. Os dados vêm dos campos preenchidos pelo utilizador, dos catálogos consultados e dos cálculos do domínio. A View não cria identificadores persistidos nem atribui permissões para contornar os Services.
 - Usei uma tarefa JavaFX para acessos JDBC, processamento de PDF e exportação de ficheiros. Os resultados de operações que terminam depois de sair do ecrã deixam de atualizar essa View. As operações de conta bloqueiam temporariamente a navegação até a sessão ficar consistente.
 - O formato apresentado é CSV porque é o suporte real de `ExportarMovimentosService` e `ExportService`. Os valores mensais vêm da repartição da linha anual já definida no Model. O ficheiro PDF escolhido para leitura permanece no local de origem.
-- A única dependência de produção adicionada é Apache PDFBox. A extração do PDF fica em `LeitorPdfDigital` e a interpretação da fatura continua em `OcrService`. A integração reutiliza os Models e os DAOs do projeto. Os ajustes aos DAOs estão discriminados no inventário.
+- As dependências de produção adicionadas são Apache PDFBox para PDF e Gson para JSON. A extração do PDF fica em `LeitorPdfDigital` e a interpretação da fatura continua em `OcrService`. A integração reutiliza os Models e os DAOs do projeto. Os ajustes aos DAOs estão discriminados no inventário.
 - A View experimental original permanece na sua pasta e branch. A cópia da integração foi feita sobre `develop` e conserva os ficheiros locais que não constavam do remoto. A entrega está na worktree ligada à conversa para revisão GitFlow.
 
 ## Problemas encontrados e corrigidos
@@ -280,7 +287,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 Os caminhos em `target/` referem-se aos resultados locais da execução e não integram a branch.
 
-- **Compilação e testes.** Com JDK 17, o empacotamento executou os 124 testes da aplicação. O perfil `jdbc-isolado` executou separadamente 35 testes H2. As duas execuções terminaram sem falhas, erros ou testes ignorados.
+- **Compilação e testes.** Com JDK 17, o empacotamento executou os 128 testes da aplicação. O perfil `jdbc-isolado` executou separadamente 35 testes H2. As duas execuções terminaram sem falhas, erros ou testes ignorados.
 - **Arranque e pré-visualização.** `mvn -o -B -ntp javafx:run -Djavafx.args=--check` carregou 25 ecrãs em 1360×765, 1000×700 e 650×400, incluindo os componentes FXML partilhados. O verificador cobre ainda a troca de contexto e as proteções dos campos de entrada. `target/check-preview.log`
 - **Integração de controlos.** O percurso JavaFX em H2 MySQL verificou cadastro, login, movimentos, orçamento, perfil, preferências, objetivos e fecho/reabertura. O H2 foi usado apenas localmente; a instância partilhada não recebeu gravações.
 - **Revisão visual.** Comparei o dashboard funcional com as capturas da View de referência. Conferi a hierarquia, a grelha, os valores reais e a navegação em janela normal e compacta. `target/verificacao-view/dashboard-funcional-normal.png` · `target/verificacao-view/dashboard-funcional-compacto.png`
@@ -310,7 +317,7 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 ### Inventário do PR
 
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 98 ficheiros e altera 35. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 21 ficheiros Java novos e 34 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 100 ficheiros e altera 36. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 22 ficheiros Java novos e 34 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
 
 | DAOs alterados | Razão |
 | --- | --- |

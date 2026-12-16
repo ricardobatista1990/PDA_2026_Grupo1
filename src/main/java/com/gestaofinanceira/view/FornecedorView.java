@@ -6,7 +6,10 @@ import java.util.function.Function;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.service.lerpdf.RegistoFaturaService;
+import com.gestaofinanceira.service.validarnif.NifPt;
 import javafx.scene.control.Button;
+import javafx.scene.control.ChoiceDialog;
+import javafx.scene.control.Label;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.TextField;
@@ -15,17 +18,22 @@ import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
 
 final class FornecedorView {
-    record Dados(String nif, String nome, String cae) {
+    record Dados(String nif, String nome, String cae, NifPt.Empresa empresa) {
+        Dados(String nif, String nome, String cae) {
+            this(nif, nome, cae, null);
+        }
+
         boolean vazio() {
             return nif.isBlank() && nome.isBlank() && cae.isBlank();
         }
 
         <T> T registar(RegistoFaturaService faturas, Long agregadoId, Function<Fornecedor, T> operacao) {
             if (vazio()) return operacao.apply(null);
-            return faturas.registarComFornecedor(agregadoId, nif, nome, cae, operacao);
+            return faturas.registarComFornecedor(agregadoId, nif, nome, cae, empresa, operacao);
         }
     }
 
+    private NifPt.Empresa empresa;
     private final TextField nome;
     private final TextField nif = new TextField();
     private final TextField cae = new TextField();
@@ -50,7 +58,22 @@ final class FornecedorView {
         var consultar = new Button("Consultar NIF");
         consultar.getStyleClass().add("outline-button");
         var estado = ControlosView.mensagem("");
-        var campos = new FlowPane(8, 6, nif, cae, consultar);
+        var externo = new Button("Consultar em nif.pt");
+        externo.setId("supplier-nif-pt");
+        externo.getStyleClass().add("outline-button");
+        externo.setVisible(false);
+        externo.managedProperty().bind(externo.visibleProperty());
+        nif.textProperty().addListener((obs, antes, agora) -> {
+            externo.setVisible(false);
+            estado.setText("");
+            empresa = null;
+        });
+        ControlosView.acao(externo, () -> {
+            var numero = nif.getText();
+            ControlosView.executarConta(vista, externo, estado, () -> NifPt.consultar(numero),
+                    resultado -> aplicarResposta(vista, estado, resultado));
+        });
+        var campos = new FlowPane(8, 6, nif, cae, consultar, externo);
         ((VBox) nome.getParent()).getChildren().addAll(campos, estado);
         var consultas = conta.servicos().consultas;
         var servico = conta.servicos().faturas;
@@ -60,9 +83,13 @@ final class FornecedorView {
             ControlosView.executarConta(vista, consultar, estado,
                     () -> consultas.consultarFornecedor(grupo, numero), resultado -> {
                 if (resultado.isEmpty()) {
-                    estado.setText("Sem fornecedor ativo com este NIF. Indica o nome e o CAE para registo manual.");
+                    externo.setVisible(NifPt.empresa(numero));
+                    estado.setText(externo.isVisible()
+                            ? "Sem fornecedor ativo no MySQL. Podes enviar o NIF a nif.pt ou preencher o nome e o CAE."
+                            : "Sem fornecedor ativo com este NIF. Indica o nome e o CAE para registo manual.");
                     return;
                 }
+                externo.setVisible(false);
                 var fornecedor = resultado.get();
                 preencher(new Dados(fornecedor.getNif(), fornecedor.getDenominacao(), fornecedor.getCae()));
                 estado.setText("Fornecedor encontrado no MySQL.");
@@ -83,13 +110,34 @@ final class FornecedorView {
         nif.setOnAction(e -> consultar.fire());
     }
 
+    private void aplicarResposta(BorderPane vista, Label estado, NifPt.Empresa resultado) {
+        if (resultado == null) {
+            estado.setText("Empresa sem dados suficientes em nif.pt. Podes preencher o nome e o CAE.");
+            return;
+        }
+        var escolha = new ChoiceDialog<String>(null, resultado.codigos());
+        escolha.initOwner(vista.getScene().getWindow());
+        escolha.setTitle("Confirmar fornecedor");
+        escolha.setHeaderText(resultado.nome());
+        escolha.setContentText("Escolhe o CAE da empresa");
+        var selecionado = escolha.showAndWait();
+        if (selecionado.isEmpty()) return;
+        if (resultado.confirmar(nif.getText(), resultado.nome(), selecionado.get()) == null) {
+            estado.setText("Dados incompatíveis com o registo. Preenche o nome e o CAE manualmente.");
+            return;
+        }
+        preencher(new Dados(nif.getText(), resultado.nome(), selecionado.get(), resultado));
+        estado.setText("Dados de nif.pt. Alterações manuais ficam por validar.");
+    }
+
     Dados dados() {
-        return new Dados(nif.getText(), nome.getText(), cae.getText());
+        return new Dados(nif.getText(), nome.getText(), cae.getText(), empresa);
     }
 
     void preencher(Dados dados) {
         nif.setText(dados.nif());
         nome.setText(dados.nome());
         cae.setText(dados.cae());
+        empresa = dados.empresa();
     }
 }
