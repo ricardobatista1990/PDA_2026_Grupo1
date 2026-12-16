@@ -18,6 +18,13 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
 
+### Identificação da base de dados na entrada e no registo
+
+- A indicação genérica de MySQL podia dar a impressão de que o servidor já tinha respondido. A entrada e o registo agora apresentam o nome da base devolvido por JDBC após ler os catálogos de autenticação. O nome identifica o destino confirmado no arranque. Não é um indicador contínuo de disponibilidade.
+- A verificação usa a fila de trabalho existente, reaproveita o serviço de autenticação e preserva mensagens do formulário. Sem ligação, apresenta um aviso e permite voltar a tentar. O modo em memória mantém o aviso de dados temporários.
+- No MySQL de ensaio, registei pela interface e confirmei por consulta que a conta, o agregado pessoal e o membro estavam associados uma única vez. Fechei a janela, iniciei outro processo e entrei com a mesma conta até ao painel. Também confirmei o aviso sem servidor, a indicação no modo em memória e a recusa de uma segunda instância.
+- O lançador local de teste manual deste Mac seleciona uma base diferente da usada nos ensaios automáticos. Para reencontrar os dados, usa o mesmo lançador e confirma o nome apresentado antes de criar a conta. O diagnóstico de leitura na escola confirmou os três catálogos de registo e 21 rubricas ativas.
+
 ### Comparação com o ano anterior
 
 - Em Análise, abaixo do gráfico, escolhe uma data e o período que a inclui (mês, trimestre, semestre ou ano). «Comparar com o ano anterior» consulta o agregado selecionado e mostra ganhos, despesas, saldo, taxa de poupança e execução das despesas nos dois períodos. As taxas sem denominador válido aparecem como «—», conforme o serviço.

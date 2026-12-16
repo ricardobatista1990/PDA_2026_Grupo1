@@ -19,6 +19,10 @@ final class ControlosView {
     private ControlosView() {
     }
 
+    static void executarEmSegundoPlano(Task<?> tarefa) {
+        EXECUTOR.execute(tarefa);
+    }
+
     static void acao(Button botao, Runnable acao) {
         botao.setDisable(false);
         botao.setTooltip(null);
@@ -72,7 +76,7 @@ final class ControlosView {
                 estado.setText(mensagem);
             }
         });
-        EXECUTOR.execute(tarefa);
+        executarEmSegundoPlano(tarefa);
     }
 
     static Button botao(String texto, Runnable acao) {

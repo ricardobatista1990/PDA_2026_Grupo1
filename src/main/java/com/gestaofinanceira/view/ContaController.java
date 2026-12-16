@@ -7,6 +7,7 @@ import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.Sessao;
+import javafx.concurrent.Task;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
@@ -88,14 +89,56 @@ final class ContaController {
         return autenticacao == null ? Optional.empty() : autenticacao.obterSessaoAtiva();
     }
 
+    private String baseConfirmada;
+
+    private void indicarBase(Label estado, String instrucao) {
+        if (!persistencia) return;
+        if (baseConfirmada != null) {
+            estado.setText("MySQL · " + baseConfirmada + " · " + instrucao);
+            return;
+        }
+
+        String aviso = "A verificar a ligação ao MySQL…";
+        estado.setText(aviso);
+        var tarefa = new Task<String>() {
+            @Override
+            protected String call() {
+                return DatabaseConnection.inTransaction(() -> {
+                    try (var ligacao = DatabaseConnection.getConnection()) {
+                        String nome = ligacao.getCatalog();
+                        if (nome == null || nome.isBlank()) {
+                            throw new IllegalStateException("Seleciona uma base de dados na configuração MySQL.");
+                        }
+                        // Carrega os catálogos na mesma ligação que confirmou o destino.
+                        autenticacao();
+                        return nome;
+                    }
+                });
+            }
+        };
+        tarefa.setOnSucceeded(e -> {
+            baseConfirmada = tarefa.getValue();
+            // Uma resposta tardia não deve apagar mensagens do formulário.
+            if (aviso.equals(estado.getText())) {
+                estado.setText("MySQL · " + baseConfirmada + " · " + instrucao);
+            }
+        });
+        tarefa.setOnFailed(e -> {
+            if (!aviso.equals(estado.getText())) return;
+            Throwable erro = tarefa.getException();
+            estado.setText(erro instanceof IllegalStateException && erro.getCause() == null
+                    ? erro.getMessage()
+                    : "Não foi possível verificar o MySQL. Confirma o servidor ou a VPN e tenta novamente.");
+        });
+        ControlosView.executarEmSegundoPlano(tarefa);
+    }
+
     void ligarEntrada(BorderPane vista, Consumer<String> navegar) {
         TextField email = campo(vista, "login-email");
         TextField senha = campo(vista, "login-password");
         Button entrar = (Button) vista.lookup("#login-submit");
         Label estado = (Label) vista.lookup("#login-status");
-        if (persistencia) {
-            estado.setText("Modo MySQL · entra com uma conta guardada na base configurada.");
-        }
+        indicarBase(estado, "Entra com uma conta desta base.");
         if (contaDesativada) {
             estado.setText("Conta desativada. A sessão foi encerrada.");
             contaDesativada = false;
@@ -137,9 +180,7 @@ final class ContaController {
         TextField confirmar = campo(vista, "register-confirm");
         Button criar = (Button) vista.lookup("#register-submit");
         Label estado = (Label) vista.lookup("#register-status");
-        if (persistencia) {
-            estado.setText("A conta e o agregado pessoal serão guardados no MySQL configurado.");
-        }
+        indicarBase(estado, "A conta e o agregado pessoal serão guardados nesta base.");
         ControlosView.acao(criar, () -> {
             if (!senha.getText().equals(confirmar.getText())) {
                 estado.setText("As palavras-passe têm de coincidir.");
