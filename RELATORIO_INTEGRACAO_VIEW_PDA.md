@@ -18,6 +18,14 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
 
+### Serviços por sessão e isolamento de contas
+
+- O formulário, o histórico e o detalhe recriavam os serviços de consulta, faturas e movimentos. A classe `ServicosMySql` reúne os serviços JDBC usados nestes ecrãs, os de orçamento, propostas, exportação, fechos e recorrências e os DAOs usados diretamente pela View de movimentos. Todos os serviços que requerem autenticação recebem a mesma instância de `AuthService`.
+- A gestão de contas, os agregados e o catálogo de rubricas consultam tabelas de referência ao iniciar. São preparados apenas na primeira utilização na sessão. Os valores financeiros e as permissões continuam a ser lidos pelos serviços nas operações correspondentes. A View não guarda uma ligação JDBC aberta.
+- O login cria o conjunto de serviços e a saída, a desativação ou uma falha ao preparar o acesso libertam a referência e a participação pessoal. Mantive os percursos em memória separados.
+- No MySQL de ensaio, registei duas contas pela interface, iniciando e terminando cada sessão no mesmo processo. Registei uma despesa de 12,34 € apenas na primeira conta. Fechei a janela, reiniciei o JavaFX e confirmei os dois saldos. Uma consulta direta confirmou duas contas, dois agregados pessoais, duas participações e um único movimento. Repeti o ensaio com fecho normal da janela após uma exceção do JavaFX ao forçar a saída pelo programa de teste. A repetição terminou sem exceções.
+- Também repeti o registo, edição, desativação, divisão por percentagem e a consulta de integrações pelo administrador no MySQL local.
+
 ### Consulta da execução por estado
 
 - Em Análise, `MovimentosController` usa o semáforo de `AlertaService` e os valores mensais de `AnaliseService`. `FiltroExecucaoView` liga as linhas ao `ConsultaAlertasService` com a sessão, a participação selecionada e os limiares da conta. O filtro atua na execução por categoria. O gráfico mantém os seis meses e a previsão abrange todas as despesas do mês.
@@ -273,7 +281,7 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 
 ### Inventário do PR
 
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 97 ficheiros e altera 34. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 20 ficheiros Java novos e 33 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 98 ficheiros e altera 34. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 21 ficheiros Java novos e 33 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
 
 | DAOs alterados | Razão |
 | --- | --- |

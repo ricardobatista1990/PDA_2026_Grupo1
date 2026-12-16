@@ -2,8 +2,6 @@ package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.ConsultaMovimentoService;
 import java.util.function.Function;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
@@ -18,9 +16,9 @@ import javafx.scene.layout.VBox;
 
 final class FornecedorView {
     record Dados(String nif, String nome, String cae) {
-        <T> T registar(AuthService auth, Long agregadoId, Function<Fornecedor, T> operacao) {
+        <T> T registar(RegistoFaturaService faturas, Long agregadoId, Function<Fornecedor, T> operacao) {
             if (nif.isBlank() && nome.isBlank() && cae.isBlank()) return operacao.apply(null);
-            return new RegistoFaturaService(auth).registarComFornecedor(agregadoId, nif, nome, cae, operacao);
+            return faturas.registarComFornecedor(agregadoId, nif, nome, cae, operacao);
         }
     }
 
@@ -50,8 +48,8 @@ final class FornecedorView {
         var estado = ControlosView.mensagem("");
         var campos = new FlowPane(8, 6, nif, cae, consultar);
         ((VBox) nome.getParent()).getChildren().addAll(campos, estado);
-        var consultas = new ConsultaMovimentoService(conta.autenticacao());
-        var servico = new RegistoFaturaService(conta.autenticacao());
+        var consultas = conta.servicos().consultas;
+        var servico = conta.servicos().faturas;
         var grupo = membro.getAgregado().getId();
         ControlosView.acao(consultar, () -> {
             var numero = nif.getText();

@@ -1,14 +1,12 @@
 package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
-import com.gestaofinanceira.controller.orcamento.PropostaOrcamentoService;
 import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.alertas.AlertaService;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.rubrica.Rubrica;
-import com.gestaofinanceira.service.exportarExecucao.ExportarExecucaoService;
 import com.gestaofinanceira.service.exportarOrcamento.ExportService;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -58,11 +56,11 @@ final class OrcamentosController {
     }
 
     private OrcamentoService orcamentosPersistidos() {
-        return new OrcamentoService(movimentos.autenticacao());
+        return movimentos.servicos().orcamentos;
     }
 
     private FechoService fechoPersistido() {
-        return new FechoService(new DespesaRecorrenteService(true), movimentos.autenticacao());
+        return movimentos.servicos().fechos;
     }
 
     List<OrcamentoAnual> planosPessoais() {
@@ -130,7 +128,7 @@ final class OrcamentosController {
 
     private void exportarExecucao(BorderPane vista, Button botao, Label estado,
                                   OrcamentoAnual plano, boolean mensal) {
-        var servico = ExportarExecucaoService.comMySql(movimentos.autenticacao());
+        var servico = movimentos.servicos().exportarExecucao;
         ControlosView.executar(vista, botao, estado, () -> servico.exportar(plano.getId(), mensal), resultado -> {
             if (resultado.getLinhas() == 0) {
                 estado.setText("Sem rubricas para exportar em " + resultado.getAno() + ".");
@@ -553,7 +551,7 @@ final class OrcamentosController {
                                Consumer<String> navegar) {
         var agregado = fechado.getAgregado();
         int ano = fechado.getAno() + 1;
-        var propostas = new PropostaOrcamentoService(movimentos.autenticacao());
+        var propostas = movimentos.servicos().propostas;
         ControlosView.executarConta(vista, botao, estado, () -> {
             var destino = orcamentos.criarOrcamento(agregado, ano, planosPessoais());
             return propostas.gerarPeloAnoAnterior(destino, List.of(), consultarLinhas(fechado));

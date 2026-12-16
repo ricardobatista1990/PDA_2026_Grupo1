@@ -34,7 +34,7 @@ final class PropostasController {
     }
 
     void ligar(BorderPane vista, String ecra, Consumer<String> navegar) {
-        var servico = new PropostaOrcamentoService(movimentos.autenticacao());
+        var servico = movimentos.servicos().propostas;
         var estado = (Label) vista.lookup("#page-subtitle");
         var corpo = (VBox) vista.lookup(".page-body");
         var acoes = (FlowPane) corpo.lookup(".responsive-actions");

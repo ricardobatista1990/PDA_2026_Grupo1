@@ -2,16 +2,12 @@ package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.AlertaLinha;
-import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
-import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
 import com.gestaofinanceira.model.movimentos.Periodicidade;
 import com.gestaofinanceira.controller.analise.Indicadores;
 import com.gestaofinanceira.controller.alertas.AlertaService;
 import com.gestaofinanceira.controller.alertas.CorSemaforo;
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaService;
-import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
-import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.model.membro.Membro;
@@ -93,7 +89,6 @@ final class MovimentosController {
     }
 
     private static final String SEM_REPETICAO = "Não se repete";
-    private final DespesaRecorrenteService recorrencias = new DespesaRecorrenteService(true);
     private String avisoRegisto;
     private Movimento selecionado;
     private boolean selecionadoDividido;
@@ -131,6 +126,10 @@ final class MovimentosController {
         return conta.autenticacao();
     }
 
+    ServicosMySql servicos() {
+        return conta.servicos();
+    }
+
     Membro membro() {
         if (conta.usaPersistencia()) {
             return partilhado == null ? conta.membroPersistido() : partilhado;
@@ -144,7 +143,7 @@ final class MovimentosController {
     List<Movimento> movimentosPessoais() {
         var agregado = membro().getAgregado();
         if (conta.usaPersistencia()) {
-            return new MovimentoDaoImpl().listarPorAgregado(agregado.getId());
+            return servicos().movimentoDao.listarPorAgregado(agregado.getId());
         }
         return movimentos.stream().filter(movimento -> movimento.getAgregado() == agregado).toList();
     }
@@ -152,7 +151,7 @@ final class MovimentosController {
     List<FechoMensal> fechosPessoais() {
         var agregado = membro().getAgregado();
         if (conta.usaPersistencia()) {
-            return new FechoMensalDaoImpl().listarPorAgregado(agregado.getId());
+            return servicos().fechoDao.listarPorAgregado(agregado.getId());
         }
         return fechos.stream().filter(fecho -> fecho.getAgregado() == agregado).toList();
     }
@@ -163,7 +162,7 @@ final class MovimentosController {
 
     private MovimentoService servico() {
         if (conta.usaPersistencia()) {
-            return new MovimentoService(conta.autenticacao());
+            return servicos().movimentos;
         }
         return new MovimentoService(conta.autenticacao(), conta.autenticacao().listarMembros(), fechosPessoais());
     }
@@ -210,7 +209,7 @@ final class MovimentosController {
                 return;
             }
             var resultado = conta.usaPersistencia()
-                    ? new ExportarMovimentosService(new ConsultaMovimentoService(conta.autenticacao()))
+                    ? servicos().exportarMovimentos
                         .exportar(participacao.getAgregado().getId(), filtro)
                     : exportacao.exportar(participacao, participacoes, movimentos, filtro);
             preencherLinhas(linhas, ordenarHistorico(resultado.getMovimentos()), navegar, "history-row");
@@ -246,7 +245,7 @@ final class MovimentosController {
 
     private List<Movimento> consultar(Membro participacao, List<Membro> participacoes, FiltroMovimentos filtro) {
         var resultado = conta.usaPersistencia()
-                ? new ConsultaMovimentoService(conta.autenticacao()).consultar(participacao.getAgregado().getId(),
+                ? servicos().consultas.consultar(participacao.getAgregado().getId(),
                     filtro.getInicio(), filtro.getFim(), filtro.getRubrica(), filtro.getFornecedor(), filtro.getAutor(),
                     filtro.getTipo(), filtro.getNecessario(), filtro.getPesquisa())
                 : consulta.consultar(participacao, participacoes, movimentos, filtro.getInicio(), filtro.getFim(),
@@ -401,9 +400,9 @@ final class MovimentosController {
                     var ate = fim.getConverter().fromString(fim.getEditor().getText());
                     if (ate == null) throw new IllegalArgumentException("Indica a data de fim da série.");
                     ControlosView.executarConta(vista, guardar, estado, () ->
-                            dados.registar(autenticacao(), grupo.getId(), associado ->
+                            dados.registar(servicos().faturas, grupo.getId(), associado ->
                                     servico.registarSerie(grupo, categoria, montante, nome, estabelecimento,
-                                            essencial, periodo.getId(), dia, ate, LocalDate.now(), recorrencias, associado)), serie -> {
+                                            essencial, periodo.getId(), dia, ate, LocalDate.now(), servicos().recorrencias, associado)), serie -> {
                         selecionado = serie.get(0);
                         if (selecionado.isVisivel()) {
                             navegar.accept("movimento-detalhe");
@@ -424,12 +423,12 @@ final class MovimentosController {
                 if (original == null && partilhado != null && dividir.isSelected()) {
                     boolean igual = "Divisão igual".equals(metodo.getValue());
                     ControlosView.executarConta(vista, guardar, estado, () ->
-                            com.gestaofinanceira.service.AgregadoService.paraMySql(autenticacao())
+                            servicos().agregados()
                                     .consultarAgregadoPersistido(grupo.getId()), detalhe -> {
                         var escolha = DivisaoView.escolher(vista, detalhe.getMembrosAtivos(), igual);
                         if (escolha == null) return;
                         ControlosView.executarConta(vista, guardar, estado, () -> documento.guardar(() ->
-                                dados.registar(autenticacao(), grupo.getId(), associado -> igual
+                                dados.registar(servicos().faturas, grupo.getId(), associado -> igual
                                         ? servico.registarDespesaDivididaPorIgual(grupo, categoria, montante, dia, nome,
                                                 estabelecimento, essencial, associado, escolha.pessoas())
                                         : servico.registarDespesaDividida(grupo, categoria, montante, dia, nome,
@@ -438,7 +437,7 @@ final class MovimentosController {
                     });
                 } else if (original == null && conta.usaPersistencia()) {
                     ControlosView.executarConta(vista, guardar, estado, () -> documento.guardar(() -> {
-                        var resultado = dados.registar(autenticacao(), grupo.getId(), associado ->
+                        var resultado = dados.registar(servicos().faturas, grupo.getId(), associado ->
                                 servico.registarMovimentoComAlerta(grupo, categoria, montante, dia, nome,
                                         estabelecimento, essencial, associado));
                         avisoRegisto = resultado.alerta().map(alerta -> switch (alerta.tipo()) {
@@ -476,7 +475,7 @@ final class MovimentosController {
             record Catalogos(List<Rubrica> rubricas, List<Periodicidade> periodos) {}
             boolean carregarPeriodos = conta.usaPersistencia() && original == null;
             ControlosView.executar(vista, carregar, estado, () -> new Catalogos(catalogo().listar(false),
-                    carregarPeriodos ? new PeriodicidadeDaoImpl().listarTodos() : List.of()), catalogos -> {
+                    carregarPeriodos ? servicos().periodicidadeDao.listarTodos() : List.of()), catalogos -> {
                 var lista = catalogos.rubricas();
                 periodos.clear();
                 periodos.addAll(catalogos.periodos());
@@ -545,7 +544,7 @@ final class MovimentosController {
 
     void ligarDetalhe(BorderPane vista, Consumer<String> navegar) {
         if (conta.usaPersistencia()) {
-            var consultaMySql = new ConsultaMovimentoService(conta.autenticacao());
+            var consultaMySql = servicos().consultas;
             var informacao = consultaMySql.consultarInformacao(membro().getAgregado().getId(), selecionado.getId());
             selecionado = informacao.movimento();
             selecionadoDividido = informacao.dividida();
@@ -632,7 +631,7 @@ final class MovimentosController {
         painel.getChildren().add(adicionar);
         var movimento = selecionado;
         ControlosView.acao(adicionar, () -> ControlosView.executar(vista, adicionar, estado,
-                () -> new com.gestaofinanceira.dao.Justificacao_e_Motivo.MotivoJustificacaoDaoImpl().listarTodos(),
+                () -> servicos().motivoDao.listarTodos(),
                 motivos -> mostrarJustificacao(vista, adicionar, movimento, motivos, navegar)));
     }
 
@@ -709,7 +708,7 @@ final class MovimentosController {
         });
         var terminar = ControlosView.confirmar(vista, estado, "Terminar série",
                 "Desativar esta ocorrência e as seguintes a partir de " + movimento.getDataDocumento().format(formato) + "?",
-                () -> servico().terminarSerie(movimento, movimento.getDataDocumento(), recorrencias),
+                () -> servico().terminarSerie(movimento, movimento.getDataDocumento(), servicos().recorrencias),
                 () -> navegar.accept("movements"));
         painel.getChildren().addAll(ControlosView.mensagem("Descrição e valor desta ocorrência e das seguintes"),
                 nome, valor, guardar, terminar);
@@ -951,7 +950,7 @@ final class MovimentosController {
 
     private ConfiguracaoAlertas configuracaoAlertas(Membro membro) {
         var configuracoes = conta.usaPersistencia()
-                ? new com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl()
+                ? servicos().configuracaoDao
                     .procurarPorMembro(membro.getId()).stream().toList()
                 : List.<ConfiguracaoAlertas>of();
         return alertas.configuracaoDoMembro(membro, configuracoes);
@@ -1167,7 +1166,7 @@ final class MovimentosController {
     }
 
     CatalogoRubricasService catalogo() {
-        return new CatalogoRubricasService(conta.autenticacao());
+        return conta.usaPersistencia() ? servicos().rubricas() : new CatalogoRubricasService(conta.autenticacao());
     }
 
     void mostrarExcessos(VBox lista, List<Movimento> excessos, Consumer<String> navegar) {

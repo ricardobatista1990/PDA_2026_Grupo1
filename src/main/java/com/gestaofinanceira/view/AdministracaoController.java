@@ -5,7 +5,6 @@ import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.PasswordField;
 import com.gestaofinanceira.service.ConsultaUtilizadoresService;
-import com.gestaofinanceira.service.GestaoContasService;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -54,7 +53,7 @@ final class AdministracaoController {
                     if (!alvo.getId().equals(sessao.getUtilizador().getId())) {
                         String acao = alvo.isAtivo() ? "Desativar" : "Reativar";
                         linha.getChildren().add(ControlosView.confirmar(vista, estado, acao, acao + " " + dados + "?", () -> {
-                            var servico = GestaoContasService.paraMySql(auth);
+                            var servico = conta.servicos().contas();
                             if (alvo.isAtivo()) servico.desativarContaPersistida(sessao, alvo.getId());
                             else servico.reativarContaPersistida(sessao, alvo.getId());
                         }, atualizar::fire));
@@ -65,13 +64,13 @@ final class AdministracaoController {
                             if (destino != null) {
                                 linha.getChildren().add(ControlosView.confirmar(vista, estado, "Mudar para " + destino,
                                         "Alterar o perfil de " + dados + " para " + destino + "?",
-                                        () -> GestaoContasService.paraMySql(auth)
+                                        () -> conta.servicos().contas()
                                                 .alterarTipoPersistido(sessao, alvo.getId(), tipo(destino)), atualizar::fire));
                             }
                             String bloqueio = alvo.isBloqueado() ? "Desbloquear" : "Bloquear";
                             linha.getChildren().add(ControlosView.confirmar(vista, estado, bloqueio,
                                     bloqueio + " " + dados + "?", () -> {
-                                var servico = GestaoContasService.paraMySql(auth);
+                                var servico = conta.servicos().contas();
                                 if (alvo.isBloqueado()) servico.desbloquearContaPersistida(sessao, alvo.getId());
                                 else servico.bloquearContaPersistida(sessao, alvo.getId());
                             }, atualizar::fire));
@@ -131,7 +130,7 @@ final class AdministracaoController {
             String designacao = perfil.getValue();
             senha.clear();
             ControlosView.executarConta(vista, guardar, aviso, () -> {
-                var servico = GestaoContasService.paraMySql(conta.autenticacao());
+                var servico = conta.servicos().contas();
                 if (criar) {
                     return servico.criarContaPersistida(sessao, novoNome, novoEmail, novoNif,
                             palavraPasse, tipo(designacao));

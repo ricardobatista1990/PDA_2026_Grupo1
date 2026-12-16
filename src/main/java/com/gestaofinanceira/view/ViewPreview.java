@@ -343,7 +343,7 @@ public final class ViewPreview extends Application {
                 conta.ligarDesativacao(vista, navegar);
                 ControlosView.acao((Button) vista.lookup("#logout"), () -> {
                     propostas.limpar();
-                    conta.autenticacao().terminarSessao();
+                    conta.terminarSessao();
                     aggregateContext = false;
                     movimentos.selecionarAgregado(null);
                     navegar.accept("entrar");
@@ -448,7 +448,7 @@ public final class ViewPreview extends Application {
         guardar.setText("Voltar a carregar");
         ControlosView.acao(guardar, () -> ligarPreferencias(vista));
         ControlosView.executar(vista, guardar, status,
-                () -> AgregadoService.paraMySql(conta.autenticacao())
+                () -> conta.servicos().agregados()
                         .consultarPreferenciasPersistidas(agregadoId, selecionado.getId()),
                 dados -> preencherPreferencias(vista, guardar, status, dados));
     }
@@ -500,7 +500,7 @@ public final class ViewPreview extends Application {
                 var tipoEscolhido = tipos.stream().filter(tipo -> tipo.getDesignacao().equals(trabalhador.getValue()))
                         .findFirst().orElse(null);
                 ControlosView.executarConta(vista, guardar, status, () -> {
-                    var servico = AgregadoService.paraMySql(conta.autenticacao());
+                    var servico = conta.servicos().agregados();
                     servico.guardarPreferenciasPersistidas(membro.getAgregado().getId(), membro.getId(),
                             tipoEscolhido, valor, aviso, excesso, ativo);
                     return "Preferências guardadas no MySQL.";

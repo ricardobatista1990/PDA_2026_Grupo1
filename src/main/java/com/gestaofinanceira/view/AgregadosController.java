@@ -46,7 +46,7 @@ final class AgregadosController {
         corpo.getChildren().add(1, barra);
         var anterior = movimentos.partilhado();
         movimentos.selecionarAgregado(null);
-        var servico = AgregadoService.paraMySql(conta.autenticacao());
+        var servico = conta.servicos().agregados();
         var pessoal = conta.temPessoal() ? conta.membroPersistido().getAgregado().getId() : null;
         var grupos = servico.listarAgregadosPersistidos().stream()
                 .filter(a -> !a.getId().equals(pessoal)).toList();

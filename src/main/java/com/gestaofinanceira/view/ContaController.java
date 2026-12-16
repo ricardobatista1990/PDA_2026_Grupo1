@@ -22,6 +22,7 @@ import java.util.function.Consumer;
 
 final class ContaController {
     private AuthService autenticacao;
+    private ServicosMySql servicos;
     private boolean persistencia;
     private com.gestaofinanceira.model.membro.Membro membroPersistido;
 
@@ -38,9 +39,18 @@ final class ContaController {
     }
 
     void atualizarRecorrencias(Long agregadoId) {
-        var recorrencias = new com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService(true);
-        var fechos = new com.gestaofinanceira.controller.fecho.FechoService(recorrencias, autenticacao());
-        fechos.tornarVisiveisNoArranque(agregadoId, java.time.LocalDate.now());
+        servicos().fechos.tornarVisiveisNoArranque(agregadoId, java.time.LocalDate.now());
+    }
+
+    ServicosMySql servicos() {
+        if (servicos == null) throw new IllegalStateException("Inicia sessão no MySQL para continuar.");
+        return servicos;
+    }
+
+    void terminarSessao() {
+        autenticacao.terminarSessao();
+        membroPersistido = null;
+        servicos = null;
     }
 
     boolean temPessoal() {
@@ -160,11 +170,12 @@ final class ContaController {
                         }
                         var sessao = autenticacao().iniciarSessaoPersistida(endereco, palavraPasse);
                         try {
+                            servicos = new ServicosMySql(autenticacao);
                             membroPersistido = adulto() ? autenticacao.consultarParticipacaoPessoalPersistida() : null;
                             if (temPessoal()) atualizarRecorrencias(membroPersistido.getAgregado().getId());
                             return sessao;
                         } catch (RuntimeException erro) {
-                            autenticacao.terminarSessao();
+                            terminarSessao();
                             throw erro;
                         }
                     },
@@ -271,6 +282,7 @@ final class ContaController {
             if (aviso.showAndWait().orElse(cancelar) != confirmar) return;
             ControlosView.executarConta(vista, botao, estado, () -> autenticacao().eliminarContaPersistida(true),
                     conta -> {
+                        servicos = null;
                         membroPersistido = null;
                         contaDesativada = true;
                         navegar.accept("entrar");

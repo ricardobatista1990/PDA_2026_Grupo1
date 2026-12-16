@@ -24,7 +24,7 @@ final class DocumentoView {
         escolher = (Button) vista.lookup("#movement-pdf");
         nome = (Label) escolher.getParent().lookup(".label");
         escolher.setDisable(true);
-        faturas = conta.usaPersistencia() ? new RegistoFaturaService(conta.autenticacao()) : null;
+        faturas = conta.usaPersistencia() ? conta.servicos().faturas : null;
         if (faturas == null) return;
         if (original != null) {
             var referencia = faturas.consultarReferenciaPdf(original.getAgregado().getId(), original.getId());
