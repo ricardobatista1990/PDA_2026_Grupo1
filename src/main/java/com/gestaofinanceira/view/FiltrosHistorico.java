@@ -3,7 +3,7 @@ package com.gestaofinanceira.view;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.utilizador.Utilizador;
-import com.gestaofinanceira.service.exportarMovimentos.FiltroMovimentos;
+import com.gestaofinanceira.service.exportarmovimentos.FiltroMovimentos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.TextField;

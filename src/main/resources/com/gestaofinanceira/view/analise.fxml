@@ -28,7 +28,7 @@
                 </columnConstraints>
                 <rowConstraints><RowConstraints/><RowConstraints vgrow="ALWAYS"/></rowConstraints>
                 <VBox spacing="8" styleClass="card, annual-metric">
-                    <Label text="Despesa real" styleClass="section-title"/><Label id="analysis-expenses" text="1.215,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
+                    <Label text="Gasto real" styleClass="section-title"/><Label id="analysis-expenses" text="1.215,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
                 </VBox>
                 <VBox GridPane.columnIndex="1" spacing="8" styleClass="card, annual-metric">
                     <Label text="Orçamento" styleClass="section-title"/><Label id="analysis-budget" text="1.550,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
@@ -63,11 +63,11 @@
                     <Button text="Simular um excesso" maxWidth="Infinity" styleClass="action-button"/>
                 </VBox>
                 <VBox GridPane.rowIndex="2" GridPane.columnSpan="3" spacing="10" styleClass="card, chart-panel">
-                    <Label text="Evolução das despesas" styleClass="section-title"/>
+                    <Label text="Evolução dos gastos" styleClass="section-title"/>
                     <Label id="analysis-chart-caption" text="Valores mensais de demonstração · euros" styleClass="caption, muted"/>
-                    <LineChart id="monthly-expenses-chart" accessibleText="Gráfico de linha com as despesas mensais de junho a novembro de 2026" animated="false" createSymbols="true" legendVisible="false" minHeight="220" VBox.vgrow="ALWAYS" styleClass="margem-chart">
+                    <LineChart id="monthly-expenses-chart" accessibleText="Gráfico de linha com os gastos mensais de junho a novembro de 2026" animated="false" createSymbols="true" legendVisible="false" minHeight="220" VBox.vgrow="ALWAYS" styleClass="margem-chart">
                         <xAxis><CategoryAxis label="Mês"/></xAxis>
-                        <yAxis><NumberAxis label="Despesas (€)" lowerBound="0" upperBound="1600" tickUnit="400" forceZeroInRange="true"/></yAxis>
+                        <yAxis><NumberAxis label="Gastos (€)" lowerBound="0" upperBound="1600" tickUnit="400" forceZeroInRange="true"/></yAxis>
                     </LineChart>
                 </VBox>
             </GridPane>

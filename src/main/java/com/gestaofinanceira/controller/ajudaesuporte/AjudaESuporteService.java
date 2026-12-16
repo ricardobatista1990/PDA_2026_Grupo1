@@ -17,9 +17,9 @@ import java.util.function.Supplier;
 
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDao;
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl;
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDao;
+import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.ajudaesuporte.PerguntaFrequente;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;

@@ -6,7 +6,7 @@ import java.util.function.Function;
 
 import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
-import com.gestaofinanceira.dao.Justificacao_e_Motivo.MotivoJustificacaoDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.MotivoJustificacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.TipoTrabalhadorDaoImpl;
 import com.gestaofinanceira.dao.movimentos.EstadoDespesaDivididaDaoImpl;

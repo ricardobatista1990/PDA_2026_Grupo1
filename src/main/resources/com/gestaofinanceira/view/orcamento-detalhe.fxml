@@ -19,8 +19,8 @@
             <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-budget" text="Voltar ao orçamento" styleClass="outline-button"/><Button id="go-propostas" text="Propostas" styleClass="outline-button"/><Button id="go-orcamento-exportar" text="Exportar resumo" styleClass="action-button"/></FlowPane>
             <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
                 <VBox id="budget-detail-summary" spacing="10" styleClass="card"><Label text="Resumo anual · 2026" styleClass="section-title"/>
-                    <HBox styleClass="data-row"><Label text="Receitas previstas"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €" styleClass="positive"/></HBox>
-                    <HBox styleClass="data-row"><Label text="Despesas previstas"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Rendimentos previstos"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €" styleClass="positive"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Gastos previstos"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
                     <HBox styleClass="data-row"><Label text="Saldo previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 €" styleClass="positive"/></HBox>
                 </VBox>
                 <VBox id="budget-detail-lines" spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Habitação · 10.800 € / ano" styleClass="section-title"/><HBox styleClass="data-row"><Label text="Média mensal calculada"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox><ProgressBar progress="0.74" maxWidth="Infinity" styleClass="positive"/><HBox styleClass="data-row"><Label text="Realizado este mês"/><Region HBox.hgrow="ALWAYS"/><Label text="665 €"/></HBox></VBox>

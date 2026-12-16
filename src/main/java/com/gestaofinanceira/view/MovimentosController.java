@@ -24,8 +24,8 @@ import com.gestaofinanceira.service.MovimentoService;
 import com.gestaofinanceira.service.lerpdf.LeituraFatura;
 import com.gestaofinanceira.service.lerpdf.LeitorPdfDigital;
 import com.gestaofinanceira.service.lerpdf.OcrService;
-import com.gestaofinanceira.service.exportarMovimentos.ExportarMovimentosService;
-import com.gestaofinanceira.service.exportarMovimentos.FiltroMovimentos;
+import com.gestaofinanceira.service.exportarmovimentos.ExportarMovimentosService;
+import com.gestaofinanceira.service.exportarmovimentos.FiltroMovimentos;
 import javafx.geometry.Pos;
 import javafx.scene.chart.LineChart;
 import javafx.scene.chart.NumberAxis;
@@ -306,7 +306,7 @@ final class MovimentosController {
         @SuppressWarnings("unchecked")
         var frequencia = (ComboBox<String>) conteudo.lookup("#movement-recurrence");
         var fim = (DatePicker) conteudo.lookup("#movement-end-date");
-        ViewInputRules.setDatePicker(conteudo, "movement-end-date", null);
+        ValidacaoCampos.configurarData(conteudo, "movement-end-date", null);
         for (var no : fim.getParent().getChildrenUnmodifiable()) {
             if (no instanceof Label rotulo && rotulo.getText().startsWith("Data de fim")) {
                 rotulo.setText("Data de fim da série");
@@ -335,19 +335,19 @@ final class MovimentosController {
         var estado = (Label) vista.lookup("#movement-form-status");
         var categorias = new ArrayList<Rubrica>();
         Runnable filtrar = () -> {
-            String designacao = "Receita".equals(tipo.getValue()) ? TipoRubrica.RENDIMENTO : TipoRubrica.GASTO;
+            String designacao = tipo.getValue();
             rubrica.getItems().setAll(categorias.stream()
-                    .filter(r -> designacao.equals(r.getTipoRubrica().getDesignacao())).toList());
+                    .filter(r -> r.getTipoRubrica().getDesignacao().equals(designacao)).toList());
             rubrica.setValue(null);
         };
         tipo.setOnAction(e -> {
             filtrar.run();
-            boolean receita = "Receita".equals(tipo.getValue());
-            if (receita) {
+            boolean rendimento = TipoRubrica.RENDIMENTO.equals(tipo.getValue());
+            if (rendimento) {
                 dividir.setSelected(false);
                 frequencia.setValue(SEM_REPETICAO);
             }
-            opcoes.setDisable(receita || !conta.usaPersistencia() || original != null);
+            opcoes.setDisable(rendimento || !conta.usaPersistencia() || original != null);
         });
         if (original != null) {
             tipo.setValue(tipo(original));
@@ -624,7 +624,7 @@ final class MovimentosController {
         Label montante = (Label) vista.lookup("#movement-detail-amount");
         montante.setText(moeda(selecionado.getValor()));
         montante.getStyleClass().removeAll("negative", "positive");
-        montante.getStyleClass().add("Receita".equals(tipo(selecionado)) ? "positive" : "negative");
+        montante.getStyleClass().add(TipoRubrica.RENDIMENTO.equals(tipo(selecionado)) ? "positive" : "negative");
         texto(vista, "movement-detail-status", conta.usaPersistencia() ? "As alterações são guardadas no MySQL." : "As alterações ficam em memória.");
         avisoRegisto = null;
         if (conta.usaPersistencia()) ligarJustificacao(vista, navegar);
@@ -801,17 +801,17 @@ final class MovimentosController {
                     totais.gastosOrcamentados(), dados.alertas()));
             semaforo.setWrapText(true);
             semaforo.setText(estadoSemaforo + " · " + totais.taxaExecucaoGastos().stripTrailingZeros().toPlainString().replace('.', ',') + "%");
-            semaforo.setAccessibleText("Execução da despesa: " + semaforo.getText());
+            semaforo.setAccessibleText("Execução dos gastos: " + semaforo.getText());
         } else {
             semaforo.setText("—");
-            semaforo.setAccessibleText("Execução da despesa sem orçamento de gastos");
+            semaforo.setAccessibleText("Execução dos gastos sem orçamento");
         }
         var avatar = (Label) vista.lookup(".avatar");
         avatar.setText(participacao.getUtilizador().getNome().substring(0, 1).toUpperCase(PORTUGAL));
         var orcamento = (VBox) vista.lookup("#budget-panel");
         orcamento.getChildren().removeIf(node -> node.getStyleClass().contains("budget-row"));
         if (temOrcamento) {
-            orcamento.getChildren().add(ControlosView.mensagem("Despesa realizada " + moeda(totais.gastos())
+            orcamento.getChildren().add(ControlosView.mensagem("Gasto realizado " + moeda(totais.gastos())
                     + " · Prevista " + moeda(totais.gastosOrcamentados())));
             // A visão geral mostra três rubricas, na ordem devolvida pelo serviço.
             int apresentadas = 0;
@@ -830,7 +830,7 @@ final class MovimentosController {
             }
         } else {
             orcamento.getChildren().add(ControlosView.mensagem(
-                    "Ainda não há orçamento para este ano. Abre o orçamento para planear receitas e despesas."));
+                    "Ainda não há orçamento para este ano. Abre o orçamento para planear rendimentos e gastos."));
         }
         var atividade = (VBox) vista.lookup("#recent-activity");
         atividade.getChildren().removeIf(node -> node.getId() != null && node.getId().startsWith("dashboard-transaction-"));
@@ -909,7 +909,7 @@ final class MovimentosController {
             FiltroExecucaoView.ligar(categorias, estados, participacao, autenticacao(), configuracao, mes.getYear());
         }
         if (categorias.getChildren().size() == 1) {
-            categorias.getChildren().add(ControlosView.mensagem("Sem despesas registadas neste mês."));
+            categorias.getChildren().add(ControlosView.mensagem("Sem gastos registados neste mês."));
         }
         if (painel.getChildren().size() == 1) {
             painel.getChildren().add(ControlosView.mensagem(temOrcamento ? "Sem alertas de execução este mês."
@@ -918,22 +918,22 @@ final class MovimentosController {
         var limites = ControlosView.mensagem("Aviso a partir de " + configuracao.getLimiarAviso()
                 + "% · Excesso a partir de " + configuracao.getLimiarExcesso() + "%");
         limites.setId("analysis-thresholds");
-        painel.getChildren().addAll(limites, ControlosView.mensagem("Previsão de despesas para o fim do mês"),
+        painel.getChildren().addAll(limites, ControlosView.mensagem("Previsão de gastos para o fim do mês"),
                 ControlosView.mensagem(moeda(analise.previsaoFimDeMes(agregado, null, hoje, lista))));
 
         @SuppressWarnings("unchecked")
         LineChart<String, Number> grafico = (LineChart<String, Number>) vista.lookup("#monthly-expenses-chart");
         ((NumberAxis) grafico.getYAxis()).setAutoRanging(true);
         var serie = new XYChart.Series<String, Number>();
-        serie.setName("Despesas");
+        serie.setName("Gastos");
         for (YearMonth periodo = mes.minusMonths(5); !periodo.isAfter(mes); periodo = periodo.plusMonths(1)) {
             var indicador = analise.doMes(agregado, periodo, lista, List.of());
             serie.getData().add(new XYChart.Data<>(periodo.format(DateTimeFormatter.ofPattern("MMM uu", PORTUGAL)),
                     indicador.gastos()));
         }
         grafico.getData().setAll(List.of(serie));
-        grafico.setAccessibleText("Gráfico das despesas dos últimos seis meses");
-        texto(vista, "analysis-chart-caption", "Despesas dos últimos seis meses · euros");
+        grafico.setAccessibleText("Gastos nos últimos seis meses");
+        texto(vista, "analysis-chart-caption", "Gastos dos últimos seis meses · euros");
         ligarComparacao(vista, (VBox) grafico.getParent(), participacao, linhasOrcamento);
     }
 
@@ -999,10 +999,10 @@ final class MovimentosController {
         var formato = DateTimeFormatter.ofPattern("MMM uuuu", PORTUGAL);
         String periodo = valores.inicio().format(formato);
         if (!valores.inicio().equals(valores.fim())) periodo += " – " + valores.fim().format(formato);
-        return periodo + " · Ganhos " + moeda(valores.ganhos()) + " · Despesas " + moeda(valores.gastos())
+        return periodo + " · Rendimentos " + moeda(valores.ganhos()) + " · Gastos " + moeda(valores.gastos())
                 + " · Saldo " + moeda(valores.saldo())
                 + " · Taxa de poupança " + percentagem(valores.taxaPoupanca())
-                + " · Execução das despesas " + percentagem(valores.taxaExecucaoGastos());
+                + " · Execução dos gastos " + percentagem(valores.taxaExecucaoGastos());
     }
 
     private String percentagem(BigDecimal valor) {
@@ -1292,9 +1292,9 @@ final class MovimentosController {
             legenda.getStyleClass().addAll("caption", "muted");
             var espaco = new Region();
             HBox.setHgrow(espaco, Priority.ALWAYS);
-            boolean receita = "Receita".equals(tipo(movimento));
-            var montante = new Label((receita ? "+" : "−") + moeda(movimento.getValor()));
-            montante.getStyleClass().add(receita ? "positive" : "negative");
+            boolean rendimento = TipoRubrica.RENDIMENTO.equals(tipo(movimento));
+            var montante = new Label((rendimento ? "+" : "−") + moeda(movimento.getValor()));
+            montante.getStyleClass().add(rendimento ? "positive" : "negative");
             montante.setMinWidth(Region.USE_PREF_SIZE);
             var detalhe = new VBox(4, titulo, legenda);
             detalhe.setMinWidth(0);
@@ -1337,7 +1337,7 @@ final class MovimentosController {
     }
 
     private String tipo(Movimento movimento) {
-        return TipoRubrica.RENDIMENTO.equals(movimento.getRubrica().getTipoRubrica().getDesignacao()) ? "Receita" : "Despesa";
+        return movimento.getRubrica().getTipoRubrica().getDesignacao();
     }
 
     private String moeda(BigDecimal valor) {

@@ -11,7 +11,7 @@ import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
-import com.gestaofinanceira.service.exportarOrcamento.ExportService;
+import com.gestaofinanceira.service.exportarorcamento.ExportarOrcamentoService;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -47,7 +47,7 @@ final class OrcamentosController {
     private static final Locale PORTUGAL = Locale.forLanguageTag("pt-PT");
 
     private final OrcamentoService orcamentos = new OrcamentoService();
-    private final ExportService exportacao = new ExportService();
+    private final ExportarOrcamentoService exportacao = new ExportarOrcamentoService();
     private final FechoService fecho = new FechoService(new DespesaRecorrenteService(true));
     private final AlertaService alertas = new AlertaService();
     private final MovimentosController movimentos;
@@ -503,15 +503,15 @@ final class OrcamentosController {
                 acaoRascunho(vista, plano, estado, navegar));
         acoes.getStyleClass().add("responsive-actions");
         editor.getChildren().addAll(tipo, rubricas, valores, acoes);
-        ViewInputRules.configureNumberInput(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, true);
+        ValidacaoCampos.configurarCampoNumerico(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, true);
         carregar.fire();
     }
 
     void preencherResumo(VBox painel, List<LinhaOrcamento> linhas, String cabecalho, String descricao) {
         var totais = orcamentos.calcularResumo(linhas);
         painel.getChildren().setAll(titulo(cabecalho),
-                linha("Receitas previstas", moeda(totais.totalRendimentos())),
-                linha("Despesas previstas", moeda(totais.totalGastos())),
+                linha("Rendimentos previstos", moeda(totais.totalRendimentos())),
+                linha("Gastos previstos", moeda(totais.totalGastos())),
                 linha("Saldo previsto", moeda(totais.saldoPrevisto())),
                 ControlosView.mensagem(descricao + (totais.isDeficitario() ? " · previsão deficitária" : "")));
     }
@@ -604,8 +604,8 @@ final class OrcamentosController {
                     proposta.setOnAction(e -> reverProposta(vista, proposta, estado, plano, navegar));
                 }
                 var mes = dados.mes();
-                mensal.setText((bloqueado ? "Fechado" : "Aberto") + " · receitas " + moeda(mes.ganhos())
-                        + " · despesas " + moeda(mes.gastos()) + " · saldo " + moeda(mes.saldo()));
+                mensal.setText((bloqueado ? "Fechado" : "Aberto") + " · rendimentos " + moeda(mes.ganhos())
+                        + " · gastos " + moeda(mes.gastos()) + " · saldo " + moeda(mes.saldo()));
                 String situacao = plano == null ? "Sem orçamento anual" : estadoPlano(plano);
                 anual.setText(periodo.getYear() + " · " + situacao + " · " + (12 - faltam.size()) + "/12 meses fechados");
                 proximo.setVisible(false);

@@ -8,7 +8,7 @@ import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;

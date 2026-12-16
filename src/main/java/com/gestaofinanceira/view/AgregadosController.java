@@ -1,12 +1,13 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService;
 import com.gestaofinanceira.service.AvisosFinanceiros;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.Membro;
-import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
+import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.DespesaDivididaService;
-import com.gestaofinanceira.service.gerirConvites.AgregadoService.ResultadoEnvio;
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ResultadoEnvio;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -23,7 +24,7 @@ import java.util.Locale;
 import java.util.List;
 import com.gestaofinanceira.controller.analise.Indicadores;
 import com.gestaofinanceira.model.convite.Convite;
-import com.gestaofinanceira.service.gerirConvites.AgregadoService.ConviteRecebido;
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ConviteRecebido;
 import java.util.function.Consumer;
 
 import static com.gestaofinanceira.view.ControlosView.*;
@@ -125,14 +126,14 @@ final class AgregadosController {
         }
     }
 
-    private record Convites(com.gestaofinanceira.service.gerirConvites.AgregadoService servico,
+    private record Convites(GerirConvitesService servico,
                             List<ConviteRecebido> recebidos, List<Convite> enviados) {}
 
     private void membros(BorderPane vista, Label estado, AgregadoService.DetalheAgregado atual,
                          AgregadoService servico, Consumer<String> navegar) {
         boolean gestor = atual != null && atual.getGestorAtivo().getId().equals(movimentos.partilhado().getId());
         carregarPagina(vista, () -> {
-            var respostas = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(conta.autenticacao());
+            var respostas = GerirConvitesService.paraMySql(conta.autenticacao());
             var recebidos = respostas.consultarConvitesRecebidos();
             var enviados = gestor ? respostas.listarConvitesEnviadosPendentesPersistidos(atual.getAgregado().getId())
                     : List.<Convite>of();
@@ -231,7 +232,7 @@ final class AgregadosController {
 
     @SuppressWarnings("unchecked")
     private void ligarEnvio(BorderPane vista, Label estado, VBox painel, GridPane formulario, Button enviar,
-                            Long grupoId, com.gestaofinanceira.service.gerirConvites.AgregadoService servico,
+                            Long grupoId, GerirConvitesService servico,
                             Runnable recarregar) {
         var papel = (ComboBox<String>) formulario.lookup("#member-role");
         papel.getItems().setAll("Adulto", "Criança");

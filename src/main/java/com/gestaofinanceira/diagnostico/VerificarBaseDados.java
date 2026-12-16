@@ -4,7 +4,7 @@ import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.config.IntegracoesConfig;
 import com.gestaofinanceira.service.CatalogoNotificacoes;
-import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
+import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
 
 import java.net.UnknownHostException;
 import java.sql.Connection;

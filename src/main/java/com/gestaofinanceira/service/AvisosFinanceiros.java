@@ -7,7 +7,7 @@ import com.gestaofinanceira.model.movimentos.DespesaDividida;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.utilizador.Utilizador;
-import com.gestaofinanceira.service.notificarOrcamento.NotificacaoOrcamentoService;
+import com.gestaofinanceira.service.notificarorcamento.NotificacaoOrcamentoService;
 
 import java.util.List;
 import java.util.Map;

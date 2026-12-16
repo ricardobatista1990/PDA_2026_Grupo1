@@ -8,15 +8,15 @@ import com.gestaofinanceira.controller.orcamento.PropostaOrcamentoService;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
 import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
-import com.gestaofinanceira.dao.Justificacao_e_Motivo.MotivoJustificacaoDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.MotivoJustificacaoDaoImpl;
 import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.ConsultaMovimentoService;
 import com.gestaofinanceira.service.GestaoContasService;
 import com.gestaofinanceira.service.MovimentoService;
-import com.gestaofinanceira.service.exportarExecucao.ExportarExecucaoService;
-import com.gestaofinanceira.service.exportarMovimentos.ExportarMovimentosService;
+import com.gestaofinanceira.service.exportarexecucao.ExportarExecucaoService;
+import com.gestaofinanceira.service.exportarmovimentos.ExportarMovimentosService;
 import com.gestaofinanceira.service.lerpdf.RegistoFaturaService;
 
 /** Serviços da sessão persistida. As ligações JDBC continuam a pertencer a cada operação. */

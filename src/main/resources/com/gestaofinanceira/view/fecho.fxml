@@ -17,8 +17,8 @@
 
             <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
                 <VBox id="close-month-card" spacing="10" styleClass="card"><Label text="Fecho mensal · novembro de 2026" wrapText="true" styleClass="section-title"/><Label text="Estado: aberto" styleClass="info"/>
-                    <HBox styleClass="data-row"><Label text="Receitas"/><Region HBox.hgrow="ALWAYS"/><Label text="2.400 €"/></HBox>
-                    <HBox styleClass="data-row"><Label text="Despesas"/><Region HBox.hgrow="ALWAYS"/><Label text="1.215 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Rendimentos"/><Region HBox.hgrow="ALWAYS"/><Label text="2.400 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Gastos"/><Region HBox.hgrow="ALWAYS"/><Label text="1.215 €"/></HBox>
                     <HBox styleClass="data-row"><Label text="Saldo"/><Region HBox.hgrow="ALWAYS"/><Label text="1.185 €" styleClass="positive"/></HBox>
                     <Button text="Fechar novembro" styleClass="action-button"/>
                 </VBox>

@@ -20,7 +20,7 @@
             <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
                 <VBox spacing="10" styleClass="card"><Label text="Proposta equilibrada" styleClass="section-title"/>
                     <HBox styleClass="data-row"><Label text="Rendimento anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €"/></HBox>
-                    <HBox styleClass="data-row"><Label text="Despesa anual prevista"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Gasto anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
                     <HBox styleClass="data-row"><Label text="Saldo previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 €" styleClass="positive"/></HBox>
                     <Button id="go-proposta-detalhe" text="Ver proposta" styleClass="action-button"/>
                 </VBox>

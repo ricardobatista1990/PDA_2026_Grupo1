@@ -14,11 +14,11 @@ public class TestarRelacoesComplementares {
             Object alerta = TestesRondaUtil.primeiro(alertaDao);
             if (alerta != null) TestesRondaUtil.consulta(alertaDao, "procurarPorMembro", new Class[]{Long.class}, TestesRondaUtil.id(alerta, "getMembro"));
             else System.out.println("IGNORADO configurações de alertas — tabela sem registos.");
-            String perguntaDao = "com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDaoImpl";
+            String perguntaDao = "com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl";
             Object pergunta = TestesRondaUtil.primeiro(perguntaDao);
             if (pergunta != null) TestesRondaUtil.consulta(perguntaDao, "listarPorCategoria", new Class[]{Long.class}, TestesRondaUtil.id(pergunta, "getCategoria"));
             else System.out.println("IGNORADO perguntas frequentes — tabela sem registos.");
-            String categoriaDao = "com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl";
+            String categoriaDao = "com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDaoImpl";
             Object categoria = TestesRondaUtil.primeiro(categoriaDao);
             TestesRondaUtil.consulta(categoriaDao, "listarTopoAtivas", new Class[]{});
             if (categoria != null) TestesRondaUtil.consulta(categoriaDao, "listarSubcategorias", new Class[]{Long.class}, (Long) TestesRondaUtil.ler(categoria, "getId"));

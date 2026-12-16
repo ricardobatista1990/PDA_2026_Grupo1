@@ -47,12 +47,12 @@
                 <VBox styleClass="card, metric">
                     <Label id="dashboard-difference-title" text="Desvio favorável" styleClass="small, muted"/>
                     <Label id="dashboard-difference" text="+335,00 €" styleClass="metric-value"/>
-                    <Label text="Despesa prevista − despesa real" styleClass="caption"/>
+                    <Label text="Gasto previsto − gasto real" styleClass="caption"/>
                 </VBox>
                 <VBox GridPane.columnIndex="1" styleClass="card, metric">
                     <Label text="Saldo do mês" styleClass="small, muted"/>
                     <Label id="dashboard-balance" text="1.185,00 €" styleClass="metric-value"/>
-                    <Label text="Receitas − despesas" styleClass="caption"/>
+                    <Label text="Rendimentos − gastos" styleClass="caption"/>
                 </VBox>
                 <VBox id="savings-metric" GridPane.columnIndex="2" styleClass="card, metric">
                     <Label text="Taxa de poupança" styleClass="small, muted"/>
@@ -123,14 +123,14 @@
                         <VBox spacing="12" prefWidth="180" minWidth="0" HBox.hgrow="ALWAYS">
                             <HBox alignment="CENTER_LEFT" spacing="4">
                                 <ImageView fitWidth="16" fitHeight="16" preserveRatio="true"><Image url="@icons/receitas.png"/></ImageView>
-                                <Label text="Receitas" styleClass="caption"/>
+                                <Label text="Rendimentos" styleClass="caption"/>
                             </HBox>
                             <Label id="dashboard-income" text="2.400,00 €" minWidth="-Infinity"/>
                         </VBox>
                         <VBox spacing="12" prefWidth="180" minWidth="0" HBox.hgrow="ALWAYS">
                             <HBox alignment="CENTER_LEFT" spacing="4">
                                 <ImageView fitWidth="16" fitHeight="16" preserveRatio="true"><Image url="@icons/despesas.png"/></ImageView>
-                                <Label text="Despesas" styleClass="caption"/>
+                                <Label text="Gastos" styleClass="caption"/>
                             </HBox>
                             <Label id="dashboard-expenses" text="1.215,00 €" minWidth="-Infinity"/>
                         </VBox>

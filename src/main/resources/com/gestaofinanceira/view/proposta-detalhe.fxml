@@ -18,7 +18,7 @@
                     <Label text="Proposta equilibrada" styleClass="section-title"/>
                     <Label text="Criada por Sebastian · 18 de novembro de 2026" styleClass="caption, muted"/>
                     <HBox styleClass="data-row"><Label text="Rendimento anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €"/></HBox>
-                    <HBox styleClass="data-row"><Label text="Despesa anual prevista"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Gasto anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
                     <HBox styleClass="data-row"><Label text="Saldo anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 €" styleClass="positive"/></HBox>
                     <Label text="Valores da proposta de demonstração. As previsões mensais são calculadas a partir dos valores anuais." wrapText="true" styleClass="caption, muted"/>
                 </VBox>

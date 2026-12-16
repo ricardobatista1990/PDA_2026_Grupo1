@@ -72,10 +72,10 @@
                         <ColumnConstraints percentWidth="25"/><ColumnConstraints percentWidth="25"/><ColumnConstraints percentWidth="25"/><ColumnConstraints percentWidth="25"/>
                     </columnConstraints>
                     <HBox alignment="CENTER_LEFT" spacing="6">
-                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/income.png"/></ImageView><Label text="Receitas" styleClass="caption"/></HBox><Label text="4.800,00 €" styleClass="small"/></VBox>
+                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/income.png"/></ImageView><Label text="Rendimentos" styleClass="caption"/></HBox><Label text="4.800,00 €" styleClass="small"/></VBox>
                     </HBox>
                     <HBox GridPane.columnIndex="1" alignment="CENTER_LEFT" spacing="6">
-                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/expenses.png"/></ImageView><Label text="Despesas" styleClass="caption"/></HBox><Label text="3.260,00 €" styleClass="small"/></VBox>
+                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/expenses.png"/></ImageView><Label text="Gastos" styleClass="caption"/></HBox><Label text="3.260,00 €" styleClass="small"/></VBox>
                     </HBox>
                     <HBox GridPane.columnIndex="2" alignment="CENTER_LEFT" spacing="6">
                         <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/calendar-days.png"/></ImageView><Label text="Previsão · 30/11" styleClass="caption"/></HBox><Label text="5.752,94 €" styleClass="small"/></VBox>
