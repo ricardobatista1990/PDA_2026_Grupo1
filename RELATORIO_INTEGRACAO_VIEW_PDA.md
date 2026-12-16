@@ -44,7 +44,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 - Reutilizei o caminho em memória já implementado para as operações pessoais. Os dados vêm dos campos preenchidos pelo utilizador, dos catálogos consultados e dos cálculos do domínio. A View não cria identificadores persistidos nem atribui permissões para contornar os Services.
 - Usei uma tarefa JavaFX para acessos JDBC, processamento de PDF e exportação de ficheiros. Os resultados de operações que terminam depois de sair do ecrã deixam de atualizar essa View. As operações de conta bloqueiam temporariamente a navegação até a sessão ficar consistente.
 - O formato apresentado é CSV porque é o suporte real de `ExportarMovimentosService` e `ExportService`. Os valores mensais vêm da repartição da linha anual já definida no Model. O ficheiro PDF escolhido para leitura permanece no local de origem.
-- A única dependência de produção adicionada é Apache PDFBox. A extração do PDF fica em `LeitorPdfDigital` e a interpretação da fatura continua em `OcrService`. Os Models e DAOs foram preservados.
+- A única dependência de produção adicionada é Apache PDFBox. A extração do PDF fica em `LeitorPdfDigital` e a interpretação da fatura continua em `OcrService`. A integração reutiliza os Models e os DAOs do projeto. Os ajustes aos DAOs estão discriminados no inventário.
 - A View experimental original permanece na sua pasta e branch. A cópia da integração foi feita sobre `develop` e conserva os ficheiros locais que não constavam do remoto. A entrega está na worktree ligada à conversa para revisão GitFlow.
 
 ## Problemas encontrados e corrigidos
@@ -249,3 +249,23 @@ mvn -Pjdbc-isolado test
 - O percurso JavaFX em H2 confirmou a mensagem ao repetir um e-mail com maiúsculas e o login com a conta inicial. O teste JDBC confirmou que a tentativa repetida não deixou um agregado nem uma participação extra na base isolada.
 - O Maven exclui `db.properties` da cópia de recursos e do JAR. Num projeto temporário, coloquei um ficheiro de teste com o mesmo nome em `target/classes` e confirmei que ficou fora do JAR.
 - Na verificação mais recente da base configurada, o JDBC devolveu `08S01` porque o endereço não resolveu por DNS. O diagnóstico agora identifica esse caso sem imprimir o endereço nem as credenciais. A leitura tinha sido confirmada anteriormente com a VPN ligada. A disponibilidade da ligação atual e os testes de gravação em MySQL continuam pendentes.
+
+
+## Persistência após encerrar e abrir de novo
+
+Executei dois processos JavaFX sucessivos sobre a mesma base H2 em ficheiro, em modo MySQL e numa pasta de teste isolada. O primeiro registou a conta, gravou e editou dados nos ecrãs existentes e fechou a janela. O segundo arrancou no ecrã de entrada com os campos vazios, autenticou-se com o e-mail e a palavra-passe alterados e voltou a mostrar o movimento de 13,00 €, o rendimento de 2 400,00 €, os limiares 75/95 e a projeção mensal de 10,00 € da rubrica orçamentada a 120,00 € por ano. Ambas as execuções terminaram com sucesso. Evidência local em `target/verificacao-view/reinicio-jdbc-view.log`. A repetição com MySQL continua pendente.
+
+## Inventário do PR
+
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 24. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+
+| DAOs alterados | Razão |
+| --- | --- |
+| `AgregadoDaoImpl` | Consulta parametrizada da associação pessoal. |
+| `ConviteDaoImpl` | Atualização condicional de um convite ainda pendente. |
+| `MovimentoDaoImpl` | Consulta restrita a ocorrências recorrentes ocultas e elegíveis para reaparecer no arranque. |
+| `RubricaDaoImpl` | Leitura sob bloqueio antes de editar ou alterar o estado. |
+| `CodigoRecuperacaoDaoImpl` | Gravação de tentativas, invalidação e consumo do código. |
+| `TipoUtilizadorDaoImpl` e `UtilizadorDaoImpl` | Criação administrativa concorrente, bloqueios, atualização de credenciais, tratamento de e-mail duplicado e leitura do estado da conta. |
+
+O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal, corre `git diff --name-status e14b3273...HEAD` na branch do PR.
