@@ -48,7 +48,7 @@ public class TestarProcuraPorId {
 
         System.out.println("================================================");
         System.out.println(" TESTE DE PROCURAR POR ID - 32 DAOs");
-        System.out.println(" Base de dados: servidor da UA");
+        System.out.println(" Base de dados selecionada pela configuração JDBC");
         System.out.println(" Operacao: APENAS LEITURA");
         System.out.println("================================================");
 

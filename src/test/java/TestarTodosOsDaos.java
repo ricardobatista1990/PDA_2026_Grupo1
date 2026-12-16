@@ -42,7 +42,7 @@ public class TestarTodosOsDaos {
 
         System.out.println("======================================");
         System.out.println(" TESTE DE LEITURA DOS 32 DAOs");
-        System.out.println(" Base de dados: servidor da UA");
+        System.out.println(" Base de dados selecionada pela configuração JDBC");
         System.out.println("======================================");
 
         testar("CategoriaAjudaDaoImpl", new CategoriaAjudaDaoImpl());

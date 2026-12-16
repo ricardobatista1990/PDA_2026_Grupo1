@@ -371,6 +371,23 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void entradaDoMembroNaoArredondaParaOSegundoSeguinte() {
+        var gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", EMAIL, SENHA);
+        gestor.iniciarSessaoPersistida(EMAIL, SENHA);
+        var casa = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado();
+        var pessoa = autenticacao().registarContaPersistida("Membro", "membro@example.net", SENHA).getUtilizador();
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var estado = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        var membro = new Membro(pessoa, casa, papel, estado);
+        var instante = LocalDateTime.now().withNano(900_000_000);
+        membro.setDataEntrada(instante);
+        var dao = new MembroDaoImpl();
+        var id = dao.inserir(membro).getId();
+        assertEquals(instante.withNano(0), dao.procurarPorId(id).orElseThrow().getDataEntrada());
+    }
+
+    @Test
     void soOConvidadoPodeConsultarEResponderAUmaPropostaPendenteConfirmada() {
         var gestor = autenticacao();
         gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
