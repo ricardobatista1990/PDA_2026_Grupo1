@@ -16,8 +16,12 @@ import javafx.scene.layout.VBox;
 
 final class FornecedorView {
     record Dados(String nif, String nome, String cae) {
+        boolean vazio() {
+            return nif.isBlank() && nome.isBlank() && cae.isBlank();
+        }
+
         <T> T registar(RegistoFaturaService faturas, Long agregadoId, Function<Fornecedor, T> operacao) {
-            if (nif.isBlank() && nome.isBlank() && cae.isBlank()) return operacao.apply(null);
+            if (vazio()) return operacao.apply(null);
             return faturas.registarComFornecedor(agregadoId, nif, nome, cae, operacao);
         }
     }

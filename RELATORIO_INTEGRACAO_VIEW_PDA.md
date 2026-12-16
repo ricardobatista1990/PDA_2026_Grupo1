@@ -18,6 +18,12 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
 
+### Revisão do NIF lido na fatura
+
+- O serviço de leitura já distinguia o NIF do fornecedor do NIF do cliente. A revisão perdia o NIF e falhava ao aplicar uma leitura sem nome comercial. Corrigi o campo vazio e liguei o NIF ao formulário MySQL de novo movimento.
+- O fornecedor é opcional. A opção começa desmarcada e só aparece quando há um NIF de fornecedor identificado e os dados de fornecedor estão vazios. Depois de o aplicar, «Consultar NIF» pesquisa o catálogo MySQL. Os dados já preenchidos continuam intactos. A leitura permanece independente da associação do PDF.
+- Testei com PDFBox, os dois formulários JavaFX e o MySQL de ensaio. Um PDF com dois NIF permitiu aceitar ou ignorar o NIF do fornecedor. Confirmei a pesquisa sem correspondência. Repeti a leitura com fornecedor preenchido, PDF vazio e PDF apenas com NIF de cliente. O ensaio passou o resultado do leitor diretamente à revisão, sem usar o seletor de ficheiro. Não houve consulta externa.
+
 ### Gravação conjunta de rendimento e alertas
 
 - Em `ConfiguracaoAlertasDaoImpl.inserir`, uma inserção que não afete exatamente uma linha ou que não devolva a chave gerada passa a interromper a transação de preferências. O driver local devolveu a chave. Não reproduzi a ausência de chave no driver.

@@ -523,20 +523,34 @@ final class MovimentosController {
             valor.setEditable(false);
             texto(vista, "page-subtitle", "O total da despesa dividida mantém-se após a leitura.");
         }
-        fornecedor.setText(leitura.getNomeComercial());
+        fornecedor.setText(leitura.getNomeComercial() == null ? "" : leitura.getNomeComercial());
         estado.setText(leitura.isManual() ? "Sem texto legível. Consulta o PDF e introduz os dados manualmente."
                 : "Confirma os campos preenchidos. O nome lido é transferido para o nome comercial.");
+        String nif = leitura.getNif();
+        var usarNif = new CheckBox();
+        if (nif != null && conta.usaPersistencia() && rascunho.original() == null) {
+            if (rascunho.fornecedor().vazio()) {
+                usarNif.setId("ocr-use-nif");
+                usarNif.setText("Usar o NIF do fornecedor " + nif + " no registo");
+                usarNif.setWrapText(true);
+                ((VBox) fornecedor.getParent()).getChildren().add(usarNif);
+                estado.setText("Confere os dados. Se usares o NIF, escolhe «Consultar NIF» no formulário para procurar o fornecedor.");
+            } else {
+                estado.setText("NIF lido no PDF · " + nif + ". Mantêm-se os dados do fornecedor já preenchidos no formulário.");
+            }
+        }
         ControlosView.acao(botao(vista, "ocr-apply"), () -> {
             String dia = data.getEditor().getText();
             if (!dia.isBlank() && data.getConverter().fromString(dia) == null) {
                 estado.setText("Indica uma data válida.");
                 return;
             }
+            var dados = usarNif.isSelected() ? new FornecedorView.Dados(nif, "", "") : rascunho.fornecedor();
             rascunho = new Rascunho(rascunho.original(), rascunho.tipo(), rascunho.rubrica(),
                     descricao.getText(), valor.getText().isBlank() ? rascunho.valor() : valor.getText(),
                     fornecedor.getText().isBlank() ? rascunho.nomeComercial() : fornecedor.getText(),
                     dia.isBlank() ? rascunho.data() : dia, rascunho.necessaria(), rascunho.dividir(), rascunho.metodo(),
-                    rascunho.frequencia(), rascunho.fim(), rascunho.fornecedor(), rascunho.pdf());
+                    rascunho.frequencia(), rascunho.fim(), dados, rascunho.pdf());
             leitura = null;
             navegar.accept("registar-movimento");
         });
