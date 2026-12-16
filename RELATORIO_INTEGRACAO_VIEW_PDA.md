@@ -209,3 +209,15 @@ Corre `./TESTAR_PDA.command --verificar-bd` na raiz do repositório. O diagnóst
 - Na base MySQL configurada, a leitura encontrou um template ativo para cada tipo Convite, RecuperacaoPassword, Orcamento e Movimento. O de recuperação não contém `{codigo}`; o único template de orçamento não satisfaz os três eventos. São lacunas de configuração de conteúdo, sem necessidade de alterar o esquema.
 - Os 122 testes Maven passaram. Em H2, verifiquei a seleção por tipo e assunto, a exclusão de registos inativos, o preenchimento dos marcadores do orçamento na caixa de saída de teste e a rejeição de um template de recuperação sem o marcador obrigatório.
 - A entrega real continua dependente de canal e templates aprovados. A leitura da base partilhada não alterou templates nem enviou mensagens.
+
+
+## Testes JDBC reproduzíveis
+
+O perfil Maven de teste `jdbc-isolado` executa `PersistenciaJdbcIT` com H2 em modo MySQL. Cada caso usa uma base em memória com nome próprio e um esquema mínimo em `src/test/resources/persistencia-isolada.sql`. A configuração de testes é explícita e não usa `db.properties`.
+
+```sh
+mvn -Pjdbc-isolado test
+```
+
+- Os quatro casos passaram: registo atómico e novo login, bloqueio persistido após falhas no perfil, rollback da participação quando falha a aceitação de um convite e recuperação com preservação do bloqueio administrativo.
+- A suite normal continua a executar os 122 testes existentes sem o perfil. A escrita no MySQL real continua a exigir um ambiente de testes autorizado.

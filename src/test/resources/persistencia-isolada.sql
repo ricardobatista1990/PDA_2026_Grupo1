@@ -1,0 +1,54 @@
+CREATE TABLE tipo_utilizador (
+    id BIGINT PRIMARY KEY, designacao VARCHAR(25) NOT NULL,
+    descricao VARCHAR(255) NOT NULL, ativo BOOLEAN NOT NULL
+);
+CREATE TABLE papel_agregado (
+    id BIGINT PRIMARY KEY, designacao VARCHAR(50) NOT NULL, descricao VARCHAR(255) NOT NULL
+);
+CREATE TABLE estado_participacao (
+    id BIGINT PRIMARY KEY, designacao VARCHAR(50) NOT NULL, descricao VARCHAR(255) NOT NULL
+);
+CREATE TABLE agregado (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, nome VARCHAR(100) NOT NULL,
+    data_criacao TIMESTAMP NOT NULL, ativo BOOLEAN NOT NULL
+);
+CREATE TABLE utilizador (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    tipo_utilizador_id BIGINT NOT NULL REFERENCES tipo_utilizador(id),
+    agregado_pessoal_id BIGINT UNIQUE REFERENCES agregado(id),
+    nome VARCHAR(100) NOT NULL, email VARCHAR(255) NOT NULL UNIQUE,
+    nif VARCHAR(9), palavra_passe VARCHAR(255) NOT NULL,
+    data_registo TIMESTAMP NOT NULL, ultimo_login TIMESTAMP, tentativas_falhadas INT NOT NULL,
+    bloqueado BOOLEAN NOT NULL, data_bloqueio TIMESTAMP, ativo BOOLEAN NOT NULL,
+    bloqueio_administrativo BOOLEAN NOT NULL DEFAULT FALSE, bloqueio_temporario_ate TIMESTAMP
+);
+CREATE TABLE estado_convite (
+    id BIGINT PRIMARY KEY, designacao VARCHAR(50) NOT NULL,
+    descricao VARCHAR(255) NOT NULL, ativo BOOLEAN NOT NULL
+);
+CREATE TABLE convite (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, agregado_id BIGINT NOT NULL REFERENCES agregado(id),
+    tipo_utilizador_id BIGINT NOT NULL REFERENCES tipo_utilizador(id),
+    estado_convite_id BIGINT NOT NULL REFERENCES estado_convite(id),
+    email VARCHAR(255) NOT NULL, data_envio TIMESTAMP NOT NULL, data_resposta TIMESTAMP
+);
+CREATE TABLE membro (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, utilizador_id BIGINT NOT NULL REFERENCES utilizador(id),
+    agregado_id BIGINT NOT NULL REFERENCES agregado(id), papel_agregado_id BIGINT NOT NULL REFERENCES papel_agregado(id),
+    estado_participacao_id BIGINT NOT NULL REFERENCES estado_participacao(id),
+    convite_id BIGINT UNIQUE REFERENCES convite(id), tipo_trabalhador_id BIGINT,
+    rendimento_mensal DECIMAL(12,2), data_entrada TIMESTAMP NOT NULL, data_saida TIMESTAMP
+);
+CREATE TABLE codigo_recuperacao (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, utilizador_id BIGINT NOT NULL REFERENCES utilizador(id),
+    codigo VARCHAR(255) NOT NULL, data_expiracao TIMESTAMP NOT NULL,
+    usado BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL, tentativas_falhadas INT NOT NULL DEFAULT 0
+);
+INSERT INTO tipo_utilizador VALUES
+    (11, 'Adulto', 'Adulto', TRUE), (12, 'Crianca', 'Criança', TRUE), (13, 'Administrador', 'Administrador', TRUE);
+INSERT INTO papel_agregado VALUES (21, 'Gestor', 'Gestor'), (22, 'Membro', 'Membro'), (23, 'Crianca', 'Criança');
+INSERT INTO estado_participacao VALUES
+    (31, 'Ativa', 'Ativa'), (32, 'Saiu', 'Saiu'), (33, 'Removido', 'Removido'), (34, 'Pendente', 'Pendente');
+INSERT INTO estado_convite VALUES
+    (41, 'Pendente', 'Pendente', TRUE), (42, 'Aceite', 'Aceite', TRUE), (43, 'Recusado', 'Recusado', TRUE),
+    (44, 'Cancelado', 'Cancelado', TRUE), (45, 'Expirado', 'Expirado', TRUE);
