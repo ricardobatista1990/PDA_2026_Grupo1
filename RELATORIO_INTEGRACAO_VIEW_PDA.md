@@ -12,11 +12,17 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 20 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 21 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
+### Gestão do catálogo de rubricas
+
+- Em Definições, o administrador pode editar o nome de uma rubrica e ativá-la ou desativá-la. Reutilizei o formulário da View com o campo de tipo bloqueado durante a edição. As novas rubricas continuam a ser criadas ativas segundo a regra existente.
+- O método genérico de atualização escrevia a categoria derivada do tipo, mesmo ao alterar apenas o estado. Quando o tipo se mantém, o serviço usa `RubricaDaoImpl.atualizarNomeEEstado` e atualiza só `nome` e `ativo`. O Model, a estrutura SQL e a regra de criação mantêm-se. A transação valida o administrador e rejeita formulários desatualizados antes de escrever.
+- Na base local de ensaios, alterei o nome de Gás e desativei a rubrica pela interface. Uma conta de adulto deixou de a ver no catálogo e no formulário de movimentos. Voltei a entrar como administrador, repus o nome e reativei a rubrica. Confirmei por SQL que Habitação se manteve em todas as etapas. O teste JDBC cobre também os conflitos de edição e a tentativa de gravar um nome repetido em conjunto com uma desativação.
 
 ### Recuperação de crianças e convites recebidos
 
@@ -87,7 +93,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 | Recuperação e notificações | A recuperação de crianças pelo gestor foi validada. A recuperação por e-mail depende do canal de entrega e do marcador `{codigo}` no modelo aprovado. Os convites e avisos também dependem da entrega real. Não foram enviados e-mails. |
 | Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. O gestor pode consultar e cancelar convites pendentes. Falta o envio pelo ecrã. Validei a resposta de crianças e a seleção entre dois agregados. |
 | Propostas | Consulta, aceitação e recusa ligadas. Distribuições iguais, individuais e cópia do ano anterior validadas na interface. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
-| Administração | A ativação e edição de rubricas ficam por ligar. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. O UPDATE existente pode substituir categorias históricas mesmo numa alteração de estado. Confirmar a regra M06 com a equipa antes de expor a operação. |
+| Administração | A mudança de tipo de rubricas existentes aguarda decisão sobre M06. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. A edição do nome e do estado preserva ambas as colunas. |
 | Movimentos | Divisões iguais e por percentagem validadas. A equipa definiu estes dois métodos. A introdução por valor e a alteração de totais já divididos requerem decisão. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
 | Outras opções | Sem suporte aprovado para moeda, histórico de alertas ou pedidos de suporte. A exportação disponível é CSV. A exportação PDF continua pendente. |
 | Ambientes | MySQL local validado. Leitura da escola confirmada. Medir a latência dos ecrãs que ainda consultam o MySQL na thread do JavaFX. |
@@ -294,7 +300,7 @@ mvn -Pjdbc-isolado test
 
 - `CatalogoRubricasService` confirma a conta de Administrador sob bloqueio e grava na mesma transação. Uma desativação ou mudança de tipo concorrente não pode ocorrer entre essa confirmação e a gravação.
 - `RubricaDaoImpl` lê a rubrica sob bloqueio durante a edição e a alteração de estado. Assim, alterar o estado de uma rubrica a partir de uma seleção antiga preserva o nome e o tipo entretanto gravados.
-- O teste JDBC isolado confirmou criação, rejeição de nome repetido, edição, desativação lógica, rollback de uma criação e recusa de escrita após desativar a conta noutra ligação. Falta ligar as ações ao ecrã administrativo e validar a escrita num MySQL de testes.
+- O teste JDBC isolado confirmou criação, rejeição de nome repetido, edição, desativação lógica, rollback de uma criação e recusa de escrita após desativar a conta noutra ligação. A validação posterior pela interface consta da secção de gestão do catálogo.
 
 
 ## Ocorrências recorrentes ao reabrir a aplicação
@@ -334,7 +340,7 @@ O inventário completo, com os caminhos e alterações por ficheiro, está no Gi
 | `DespesaDivididaDaoImpl` | Consulta de parcelas pendentes por membro e agregado, com filtro de visibilidade do movimento. |
 | `MovimentoDaoImpl` | Consulta restrita a ocorrências recorrentes ocultas e elegíveis para reaparecer no arranque. |
 | `PerguntaFrequenteDaoImpl` | Leitura sob bloqueio antes de editar ou alterar a visibilidade. |
-| `RubricaDaoImpl` | Leitura sob bloqueio antes de editar ou alterar o estado. |
+| `RubricaDaoImpl` | Leitura sob bloqueio e atualização específica do nome e estado, preservando a categoria original. |
 | `CodigoRecuperacaoDaoImpl` | Gravação de tentativas, invalidação e consumo do código. |
 | `TipoUtilizadorDaoImpl` e `UtilizadorDaoImpl` | Criação administrativa concorrente, bloqueios, atualização de credenciais, tratamento de e-mail duplicado e leitura do estado da conta. |
 

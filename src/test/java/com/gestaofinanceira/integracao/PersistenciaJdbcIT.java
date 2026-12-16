@@ -220,6 +220,48 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void editarRubricaPreservaCategoriaOriginalERecusaFormularioDesatualizado() throws Exception {
+        var auth = autenticacao();
+        var gestao = GestaoContasService.paraMySql(auth);
+        gestao.criarPrimeiroAdministradorPersistido("Administrador", "admin@example.net", null, SENHA);
+        var admin = auth.iniciarSessaoPersistida("admin@example.net", SENHA);
+        var catalogo = new CatalogoRubricasService(auth);
+        var despesa = catalogo.getTiposCatalogo().stream()
+                .filter(tipo -> TipoRubrica.GASTO.equals(tipo.getDesignacao())).findFirst().orElseThrow();
+        var dao = new RubricaDaoImpl();
+
+        var original = catalogo.criar(admin, "Água", despesa);
+        try (var preparar = base.prepareStatement("UPDATE rubrica SET categoria = ? WHERE id = ?")) {
+            preparar.setString(1, "Habitação");
+            preparar.setLong(2, original.getId());
+            assertEquals(1, preparar.executeUpdate());
+        }
+        var desativada = catalogo.editarNomeEEstado(admin, original, "Água da rede", false);
+        assertFalse(desativada.isAtivo());
+        assertTrue(catalogo.listar(false).isEmpty());
+        assertThrows(IllegalStateException.class, () -> catalogo.editarNomeEEstado(admin, original, "Outra", true));
+        assertEquals("Água da rede", dao.procurarPorId(original.getId()).orElseThrow().getNome());
+        var reativada = catalogo.editarNomeEEstado(admin, desativada, "Água", true);
+        assertTrue(reativada.isAtivo());
+        assertEquals("Água", dao.listarAtivas().get(0).getNome());
+        catalogo.criar(admin, "Eletricidade", despesa);
+        assertThrows(IllegalArgumentException.class,
+                () -> catalogo.editarNomeEEstado(admin, reativada, "Eletricidade", false));
+        assertTrue(dao.procurarPorId(original.getId()).orElseThrow().isAtivo());
+        catalogo.alternarAtivo(admin, reativada);
+        catalogo.editar(admin, reativada, "Água da rede", despesa);
+        try (var consulta = base.prepareStatement("SELECT categoria, nome, ativo FROM rubrica WHERE id = ?")) {
+            consulta.setLong(1, original.getId());
+            try (var dados = consulta.executeQuery()) {
+                assertTrue(dados.next());
+                assertEquals("Habitação", dados.getString("categoria"));
+                assertEquals("Água da rede", dados.getString("nome"));
+                assertFalse(dados.getBoolean("ativo"));
+            }
+        }
+    }
+
+    @Test
     void rubricasPersistemEObedecemAoEstadoAtualDoAdministrador() throws Exception {
         var auth = autenticacao();
         var gestao = GestaoContasService.paraMySql(auth);

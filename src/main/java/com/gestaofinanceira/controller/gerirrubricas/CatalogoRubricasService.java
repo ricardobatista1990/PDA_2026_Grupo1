@@ -35,7 +35,7 @@ import com.gestaofinanceira.service.Sessao;
  *       atribui o id gerado pelo MySQL (AUTO_INCREMENT). O serviço nunca inventa identificadores.</li>
  *   <li><b>Isolamento:</b> tudo o que o serviço devolve são cópias novas. Alterar uma rubrica
  *       devolvida (por exemplo com {@code setNome}) não muda nada no catálogo: as alterações só
- *       entram pelos métodos {@link #criar}, {@link #editar} e {@link #alternarAtivo}, que exigem
+ *       entram pelos métodos {@link #criar}, {@link #editar}, {@link #editarNomeEEstado} e {@link #alternarAtivo}, que exigem
  *       um Administrador e validam os dados.</li>
  *   <li><b>Registo guardado:</b> {@code editar} e {@code alternarAtivo} usam a rubrica recebida
  *       apenas para saber o id. O registo é lido do {@code RubricaDao}, a alteração é feita numa
@@ -166,11 +166,19 @@ public class CatalogoRubricasService {
             Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela para editar.");
             TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(novoTipo);
 
-            Rubrica candidata = new Rubrica(guardada.getId(), novoNome, tipoDoCatalogo, guardada.isAtivo());
-            exigirNomeLivre(candidata.getNome(), guardada.getId());
+            return gravar(guardada, novoNome, tipoDoCatalogo, guardada.isAtivo());
+        });
+    }
 
-            gravar(candidata);
-            return copiar(candidata);
+    /** Guarda apenas os campos do formulário, sem alterar o tipo ou a categoria. */
+    public synchronized Rubrica editarNomeEEstado(Sessao sessao, Rubrica apresentada, String nome, boolean ativa) {
+        return gerirRubrica(sessao, "editar rubricas", () -> {
+            var guardada = exigirGuardada(apresentada, "Seleciona uma rubrica para editar.");
+            if (!guardada.getNome().equals(apresentada.getNome()) || guardada.isAtivo() != apresentada.isAtivo()
+                    || !guardada.getTipoRubrica().equals(apresentada.getTipoRubrica())) {
+                throw new IllegalStateException("A rubrica mudou. Atualiza a lista e volta a selecioná-la.");
+            }
+            return gravar(guardada, nome, guardada.getTipoRubrica(), ativa);
         });
     }
 
@@ -182,11 +190,7 @@ public class CatalogoRubricasService {
         return gerirRubrica(sessao, "alterar o estado de rubricas", () -> {
             Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela.");
 
-            Rubrica candidata = new Rubrica(guardada.getId(), guardada.getNome(), guardada.getTipoRubrica(),
-                    !guardada.isAtivo());
-
-            gravar(candidata);
-            return copiar(candidata);
+            return gravar(guardada, guardada.getNome(), guardada.getTipoRubrica(), !guardada.isAtivo());
         });
     }
 
@@ -279,10 +283,18 @@ public class CatalogoRubricasService {
         throw new IllegalArgumentException("O tipo de rubrica selecionado nao pertence ao catalogo.");
     }
 
-    private void gravar(Rubrica rubrica) {
-        if (!rubricaDao.atualizar(rubrica)) {
-            throw new IllegalStateException("A rubrica ja nao existe na base de dados. Atualiza a lista.");
+    private Rubrica gravar(Rubrica guardada, String nome, TipoRubrica tipo, boolean ativa) {
+        Rubrica rubrica = new Rubrica(guardada.getId(), nome, tipo, ativa);
+        if (!guardada.getNome().equals(rubrica.getNome())) {
+            exigirNomeLivre(rubrica.getNome(), guardada.getId());
         }
+        boolean mesmoTipo = guardada.getTipoRubrica().equals(tipo);
+        boolean atualizada = mesmoTipo && rubricaDao instanceof RubricaDaoImpl jdbc
+                ? jdbc.atualizarNomeEEstado(rubrica) : rubricaDao.atualizar(rubrica);
+        if (!atualizada) {
+            throw new IllegalStateException("A rubrica já não existe na base de dados. Atualiza a lista.");
+        }
+        return copiar(rubrica);
     }
 
     /** Compara como a coluna UNIQUE do MySQL (utf8mb4_0900_ai_ci): sem maiúsculas nem acentos. */

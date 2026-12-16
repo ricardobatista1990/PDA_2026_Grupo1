@@ -54,6 +54,20 @@ public class RubricaDaoImpl implements RubricaDao {
         }
     }
 
+    /** Preserva a categoria original da BD quando o tipo não muda. */
+    public boolean atualizarNomeEEstado(Rubrica rubrica) {
+        String sql = "UPDATE rubrica SET nome = ?, ativo = ? WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, rubrica.getNome());
+            ps.setBoolean(2, rubrica.isAtivo());
+            ps.setLong(3, rubrica.getId());
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao guardar o nome e o estado da rubrica.", e);
+        }
+    }
+
     @Override
     public Optional<Rubrica> procurarPorId(Long id) {
         return procurarPorId(id, BASE_SELECT + "WHERE r.id = ?");

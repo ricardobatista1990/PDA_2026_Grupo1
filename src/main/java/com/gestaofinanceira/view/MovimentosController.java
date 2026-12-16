@@ -943,11 +943,11 @@ final class MovimentosController {
     }
 
     void ligarCatalogo(BorderPane vista) {
-        texto(vista, "page-subtitle", "Consulta das rubricas ativas");
         var lista = (VBox) vista.lookup("#rubric-list");
         lista.getChildren().removeIf(node -> node.getStyleClass().contains("data-row"));
         var formulario = (VBox) vista.lookup("#rubric-create");
         boolean gerir = conta.usaPersistencia() && conta.administrador();
+        texto(vista, "page-subtitle", gerir ? "Gestão de rubricas · MySQL" : "Consulta das rubricas ativas");
         if (!gerir) {
             formulario.getChildren().setAll(ControlosView.mensagem("Gerir o catálogo requer uma conta persistida de Administrador."));
         }
@@ -955,16 +955,23 @@ final class MovimentosController {
         var carregar = new Button("Atualizar rubricas");
         carregar.getStyleClass().add("outline-button");
         lista.getChildren().addAll(carregar, estado);
-        if (gerir) prepararNovaRubrica(vista, formulario, carregar);
+        if (gerir) prepararRubrica(vista, formulario, carregar);
         ControlosView.acao(carregar, () -> {
             lista.getChildren().removeIf(node -> node.getStyleClass().contains("data-row"));
-            ControlosView.executar(vista, carregar, estado, () -> catalogo().listar(false), rubricas -> {
+            ControlosView.executar(vista, carregar, estado, () -> catalogo().listar(gerir), rubricas -> {
                 if (rubricas.isEmpty()) {
                     estado.setText("Nenhuma rubrica ativa encontrada.");
                 }
                 for (Rubrica rubrica : rubricas) {
-                    var linha = new HBox(10, new Label(rubrica.getNome()),
-                            ControlosView.mensagem(rubrica.getTipoRubrica().getDesignacao()));
+                    var linha = new javafx.scene.layout.FlowPane(10, 6);
+                    var situacao = new Label(rubrica.isAtivo() ? "Ativa" : "Inativa");
+                    situacao.getStyleClass().add(rubrica.isAtivo() ? "positive" : "muted");
+                    linha.getChildren().addAll(new Label(rubrica.getNome()),
+                            ControlosView.mensagem(rubrica.getTipoRubrica().getDesignacao()), situacao);
+                    if (gerir) {
+                        linha.getChildren().add(ControlosView.botao("Editar", () ->
+                                selecionarRubrica(formulario, rubrica)));
+                    }
                     linha.getStyleClass().add("data-row");
                     lista.getChildren().add(linha);
                 }
@@ -973,7 +980,26 @@ final class MovimentosController {
         carregar.fire();
     }
 
-    private void prepararNovaRubrica(BorderPane vista, VBox formulario, Button carregar) {
+    private void selecionarRubrica(VBox formulario, Rubrica rubrica) {
+        boolean editar = rubrica != null;
+        formulario.setUserData(rubrica);
+        var nome = (TextField) formulario.lookup(".text-field");
+        nome.setText(editar ? rubrica.getNome() : "");
+        var tipo = (ComboBox<?>) formulario.lookup("#rubric-type");
+        tipo.setDisable(editar);
+        if (editar) tipo.getSelectionModel().select(tipo.getItems().indexOf(rubrica.getTipoRubrica().getDesignacao()));
+        else tipo.getSelectionModel().clearSelection();
+        var ativa = (CheckBox) formulario.lookup(".check-box");
+        ativa.setSelected(!editar || rubrica.isAtivo());
+        ativa.setDisable(!editar);
+        ((Label) formulario.lookup(".section-title")).setText(editar ? "Editar rubrica" : "Nova rubrica");
+        ((Button) formulario.lookup("#rubric-save")).setText(editar ? "Guardar alterações" : "Guardar rubrica");
+        formulario.lookup("#rubric-cancel").setVisible(editar);
+        ((Label) formulario.lookup("#rubric-status")).setText("");
+        if (editar) nome.requestFocus();
+    }
+
+    private void prepararRubrica(BorderPane vista, VBox formulario, Button carregar) {
         var servico = catalogo();
         var sessao = conta.sessao().orElseThrow();
         var nome = (TextField) formulario.lookup(".text-field");
@@ -982,10 +1008,16 @@ final class MovimentosController {
         tipo.getSelectionModel().clearSelection();
         tipo.setValue(null);
         tipo.setPromptText("Escolher tipo");
-        formulario.lookup(".check-box").setDisable(true);
+        var ativa = (CheckBox) formulario.lookup(".check-box");
         var guardar = (Button) formulario.lookup(".button");
+        guardar.setId("rubric-save");
+        var cancelar = ControlosView.botao("Cancelar", () -> selecionarRubrica(formulario, null));
+        cancelar.setId("rubric-cancel");
+        cancelar.managedProperty().bind(cancelar.visibleProperty());
         var estado = ControlosView.mensagem("");
-        formulario.getChildren().add(estado);
+        estado.setId("rubric-status");
+        formulario.getChildren().addAll(cancelar, estado);
+        selecionarRubrica(formulario, null);
         ControlosView.acao(guardar, () -> {
             var escolhido = servico.getTiposCatalogo().stream()
                     .filter(t -> t.getDesignacao().equals(tipo.getValue())).findFirst();
@@ -994,9 +1026,12 @@ final class MovimentosController {
                 return;
             }
             String texto = nome.getText();
-            ControlosView.executarConta(vista, guardar, estado,
-                    () -> servico.criar(sessao, texto, escolhido.get()), nova -> {
-                nome.clear();
+            boolean ativo = ativa.isSelected();
+            var original = (Rubrica) formulario.getUserData();
+            ControlosView.executarConta(vista, guardar, estado, () -> original == null
+                    ? servico.criar(sessao, texto, escolhido.get())
+                    : servico.editarNomeEEstado(sessao, original, texto, ativo), nova -> {
+                selecionarRubrica(formulario, null);
                 estado.setText("Rubrica guardada · " + nova.getNome());
                 carregar.fire();
             });
