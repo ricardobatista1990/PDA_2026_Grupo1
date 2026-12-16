@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -104,6 +105,12 @@ public final class OrcamentoService {
         return consultarOrcamentos(membro, orcamentoDao.listarPorAgregado(agregadoId));
     }
 
+    /** O gestor pode recuperar o rascunho desativado que ainda ocupa o ano no MySQL. */
+    public Optional<OrcamentoAnual> consultarParaGestao(Long agregadoId, int ano) {
+        exigirParticipacao(agregadoId, true);
+        return orcamentoDao.procurarPorAgregadoEAno(agregadoId, ano);
+    }
+
     public List<LinhaOrcamento> consultarDetalhe(Long orcamentoId) {
         OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, false);
         Membro membro = exigirParticipacao(orcamento.getAgregado().getId(), false);
@@ -141,6 +148,24 @@ public final class OrcamentoService {
             }
             return null;
         });
+    }
+
+    public void reativarOrcamentoGuardado(Long orcamentoId) {
+        alterarOrcamento(orcamentoId, orcamento -> {
+            reativarRascunho(orcamento);
+            if (!orcamentoDao.atualizar(orcamento)) {
+                throw new DaoException("O orçamento deixou de existir.");
+            }
+            return null;
+        });
+    }
+
+    public void reativarRascunho(OrcamentoAnual orcamento) {
+        Objects.requireNonNull(orcamento, "O orçamento é obrigatório.");
+        if (orcamento.isAtivo() || orcamento.isConfirmado()) {
+            throw new IllegalStateException("Só podes reativar um rascunho desativado.");
+        }
+        orcamento.ativar();
     }
 
     /** Todas as alterações bloqueiam o agregado antes do orçamento, tal como o fecho anual. */

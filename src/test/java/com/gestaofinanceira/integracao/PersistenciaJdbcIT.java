@@ -415,6 +415,50 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void rascunhoDesativadoConservaAnoELinhasEApenasOGestorPodeReativar() {
+        var auth = autenticacao();
+        auth.registarContaPersistida("Conta de teste", EMAIL, SENHA);
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var agregado = AgregadoService.paraMySql(auth).criarAgregadoPersistido("Casa").getAgregado();
+        var servico = new OrcamentoService(auth);
+        var plano = servico.criarOrcamento(agregado.getId(), 2026);
+        var valor = new BigDecimal("120.00");
+        var linha = servico.adicionarLinha(plano.getId(), inserirRubricaDespesa().getId(), valor);
+        servico.eliminarOrcamentoGuardado(plano.getId());
+        assertTrue(servico.consultarOrcamentos(agregado.getId()).isEmpty());
+        var inativo = servico.consultarParaGestao(agregado.getId(), 2026).orElseThrow();
+        assertFalse(inativo.isAtivo());
+        assertEquals(plano.getId(), inativo.getId());
+        assertThrows(IllegalStateException.class, () -> servico.criarOrcamento(agregado.getId(), 2026));
+
+        var outra = autenticacao();
+        outra.registarContaPersistida("Outra conta", "outra@example.net", SENHA);
+        var pessoa = outra.iniciarSessaoPersistida("outra@example.net", SENHA).getUtilizador();
+        var externo = new OrcamentoService(outra);
+        assertThrows(SecurityException.class, () -> externo.consultarParaGestao(agregado.getId(), 2026));
+        assertThrows(SecurityException.class, () -> externo.reativarOrcamentoGuardado(plano.getId()));
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var ativa = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        new MembroDaoImpl().inserir(new Membro(pessoa, agregado, papel, ativa));
+        var membro = new OrcamentoService(outra);
+        assertTrue(membro.consultarOrcamentos(agregado.getId()).isEmpty());
+        assertThrows(SecurityException.class, () -> membro.consultarParaGestao(agregado.getId(), 2026));
+        assertThrows(SecurityException.class, () -> membro.reativarOrcamentoGuardado(plano.getId()));
+
+        servico.reativarOrcamentoGuardado(plano.getId());
+        assertEquals(1, membro.consultarOrcamentos(agregado.getId()).size());
+        assertThrows(SecurityException.class, () -> membro.eliminarOrcamentoGuardado(plano.getId()));
+        var linhas = servico.consultarDetalhe(plano.getId());
+        assertEquals(1, linhas.size());
+        assertEquals(linha.getId(), linhas.get(0).getId());
+        assertEquals(valor, linhas.get(0).getValorPrevisto());
+        assertThrows(IllegalStateException.class, () -> servico.reativarOrcamentoGuardado(plano.getId()));
+        servico.confirmarOrcamento(plano.getId());
+        assertThrows(IllegalStateException.class, () -> servico.eliminarOrcamentoGuardado(plano.getId()));
+        assertTrue(servico.consultarParaGestao(agregado.getId(), 2026).orElseThrow().isAtivo());
+    }
+
+    @Test
     void reaberturaImediataNaoFicaAntesDoFechoGuardadoEmSegundos() {
         var auth = autenticacao();
         var id = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado().getId();

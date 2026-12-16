@@ -158,12 +158,22 @@ final class OrcamentosController {
         var editor = (VBox) vista.lookup("#budget-detail-lines");
         var projecao = (GridPane) vista.lookup("#annual-month-projection");
         var estado = ControlosView.mensagem("");
-        var plano = planoSelecionado();
-        texto(vista, "budget-projection-info", "A projeção divide o valor anual pelos 12 meses segundo a regra do orçamento.");
-        botao(vista, "go-orcamento-exportar").setDisable(plano == null || consultarLinhas(plano).isEmpty());
-
         boolean gerir = movimentos.gestorAtual();
+        var plano = gerir ? planoParaGestao() : planoSelecionado();
+        texto(vista, "budget-projection-info", "A projeção divide o valor anual pelos 12 meses segundo a regra do orçamento.");
+        var exportar = botao(vista, "go-orcamento-exportar");
+        exportar.setDisable(true);
         if (!gerir) estado.setText("Só o gestor do agregado pode alterar o orçamento.");
+        if (plano != null && !plano.isAtivo()) {
+            resumo.getChildren().setAll(titulo("Orçamento anual · " + plano.getAno()),
+                    ControlosView.mensagem("Este orçamento está desativado."));
+            editor.getChildren().setAll(titulo("Rubricas"), estado);
+            if (gerir && !plano.isConfirmado()) {
+                editor.getChildren().add(acaoRascunho(vista, plano, estado, navegar));
+            }
+            atualizarProjecao(vista, projecao, null);
+            return;
+        }
         if (plano == null) {
             var criar = botao("Criar orçamento para " + periodo.getYear(), "action-button", () -> guardar(estado, () -> {
                 if (movimentos.usaPersistencia()) {
@@ -183,6 +193,7 @@ final class OrcamentosController {
         }
 
         var doAno = consultarLinhas(plano);
+        exportar.setDisable(doAno.isEmpty());
         var totais = orcamentos.calcularResumo(doAno);
         resumo.getChildren().setAll(titulo("Resumo anual · " + plano.getAno()),
                 linha("Receitas previstas", moeda(totais.totalRendimentos())),
@@ -206,6 +217,34 @@ final class OrcamentosController {
             return;
         }
         montarEditor(vista, editor, plano, doAno, selecionada, estado, navegar);
+    }
+
+    private OrcamentoAnual planoParaGestao() {
+        var agregado = movimentos.membro().getAgregado();
+        if (movimentos.usaPersistencia()) {
+            return orcamentosPersistidos().consultarParaGestao(agregado.getId(), periodo.getYear()).orElse(null);
+        }
+        return planos.stream().filter(p -> p.getAgregado() == agregado && p.getAno() == periodo.getYear())
+                .findFirst().orElse(null);
+    }
+
+    private Button acaoRascunho(BorderPane vista, OrcamentoAnual plano, Label estado, Consumer<String> navegar) {
+        boolean desativar = plano.isAtivo();
+        String texto = desativar ? "Desativar rascunho" : "Reativar rascunho";
+        String pergunta = desativar ? "Desativar o orçamento de " + plano.getAno()
+                + "? As linhas ficam guardadas e podes reativar o rascunho neste ecrã."
+                : "Reativar o orçamento de " + plano.getAno() + " com as linhas guardadas?";
+        var botao = ControlosView.confirmar(vista, estado, texto, pergunta, () -> {
+            if (movimentos.usaPersistencia()) {
+                if (desativar) orcamentosPersistidos().eliminarOrcamentoGuardado(plano.getId());
+                else orcamentosPersistidos().reativarOrcamentoGuardado(plano.getId());
+            } else {
+                if (desativar) orcamentos.eliminarOrcamento(plano);
+                else orcamentos.reativarRascunho(plano);
+            }
+        }, () -> navegar.accept("orcamento-detalhe"));
+        botao.setId(desativar ? "budget-deactivate" : "budget-reactivate");
+        return botao;
     }
 
     private void montarEditor(BorderPane vista, VBox editor, OrcamentoAnual plano, List<LinhaOrcamento> doAno,
@@ -280,7 +319,8 @@ final class OrcamentosController {
         for (Button operacao : List.of(alterar, retirar, confirmar)) {
             operacao.setDisable(doAno.isEmpty());
         }
-        var acoes = new FlowPane(8, 8, carregar, adicionar, alterar, retirar, confirmar);
+        var acoes = new FlowPane(8, 8, carregar, adicionar, alterar, retirar, confirmar,
+                acaoRascunho(vista, plano, estado, navegar));
         acoes.getStyleClass().add("responsive-actions");
         editor.getChildren().addAll(rubricas, valores, acoes);
         ViewInputRules.configureNumberInput(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, true);
