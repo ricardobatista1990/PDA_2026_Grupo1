@@ -1,5 +1,19 @@
 package com.gestaofinanceira.service.gerirConvites;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
+import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
+import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
+import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.convite.EstadoConvite;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.service.ConviteService;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.model.agregado.Agregado;
@@ -45,6 +59,8 @@ import java.util.List;
 public class AgregadoService {
 
     private final ConviteService conviteService;
+    private final AuthService autenticacao;
+    private final com.gestaofinanceira.service.AgregadoService agregados;
     private final PermissoesConvite permissoes;
     private final EmailConvite email;
     private final CatalogoConvites catalogo;
@@ -63,6 +79,13 @@ public class AgregadoService {
                            EmailConvite.EnvioEmail envioEmail,
                            TemplateNotificacao templateConvite, CatalogoConvites catalogo,
                            Clock relogio) {
+        this(conviteService, authService, agregadoService,
+                new EmailConvite(envioEmail, templateConvite), catalogo, relogio);
+    }
+
+    private AgregadoService(ConviteService conviteService, AuthService authService,
+                            com.gestaofinanceira.service.AgregadoService agregadoService,
+                            EmailConvite email, CatalogoConvites catalogo, Clock relogio) {
         if (conviteService == null || authService == null || agregadoService == null) {
             throw new IllegalArgumentException(
                     "Os serviços de convites, autenticação e agregados são obrigatórios.");
@@ -75,9 +98,155 @@ public class AgregadoService {
         }
         this.conviteService = conviteService;
         this.permissoes = new PermissoesConvite(conviteService, authService, agregadoService);
-        this.email = new EmailConvite(envioEmail, templateConvite);
+        this.autenticacao = authService;
+        this.agregados = agregadoService;
+        this.email = email;
         this.catalogo = catalogo;
         this.relogio = relogio;
+    }
+
+    /** Configura consulta e respostas JDBC com os catálogos existentes. */
+    public static AgregadoService paraMySql(AuthService autenticacao) {
+        var tipos = new TipoUtilizadorDaoImpl();
+        var papeis = new PapelAgregadoDaoImpl();
+        var participacoes = new EstadoParticipacaoDaoImpl();
+        var estados = new EstadoConviteDaoImpl();
+        var catalogo = new CatalogoConvites(
+                tipos.procurarPorDesignacao(TipoUtilizador.DESIGNACAO_ADULTO).orElseThrow(),
+                tipos.procurarPorDesignacao(TipoUtilizador.DESIGNACAO_CRIANCA).orElseThrow(),
+                papeis.procurarPorDesignacao(PapelAgregado.MEMBRO).orElseThrow(),
+                papeis.procurarPorDesignacao(PapelAgregado.CRIANCA).orElseThrow(),
+                participacoes.procurarPorDesignacao(EstadoParticipacao.DESIGNACAO_PENDENTE).orElseThrow(),
+                participacoes.procurarPorDesignacao(EstadoParticipacao.DESIGNACAO_ATIVA).orElseThrow(),
+                participacoes.procurarPorDesignacao(EstadoParticipacao.DESIGNACAO_SAIU).orElseThrow(),
+                estados.procurarPorDesignacao(EstadoConvite.PENDENTE).orElseThrow(),
+                estados.procurarPorDesignacao(EstadoConvite.ACEITE).orElseThrow(),
+                estados.procurarPorDesignacao(EstadoConvite.RECUSADO).orElseThrow(),
+                estados.procurarPorDesignacao(EstadoConvite.CANCELADO).orElseThrow());
+        var expirado = estados.procurarPorDesignacao(EstadoConvite.EXPIRADO).orElseThrow();
+        return new AgregadoService(new ConviteService(expirado), autenticacao,
+                com.gestaofinanceira.service.AgregadoService.paraMySql(autenticacao),
+                null, catalogo, Clock.systemDefaultZone());
+    }
+
+    public List<Convite> listarConvitesPendentesPersistidos() {
+        var conta = exigirContaPersistida();
+        return new ConviteDaoImpl().listarPendentesPorEmail(conta.getEmail()).stream()
+                .filter(convite -> conta.getTipoUtilizador().getId().equals(convite.getTipoUtilizadorId()))
+                .filter(convite -> {
+                    conviteService.consultarEstado(convite);
+                    return PermissoesConvite.isPendente(convite);
+                }).toList();
+    }
+
+    public void responderConvitePersistido(Long conviteId, boolean aceita) {
+        alterarConvitePersistido(conviteId, aceita ? catalogo.getConviteAceite() : catalogo.getConviteRecusado());
+    }
+
+    public void cancelarConvitePersistido(Long conviteId) {
+        alterarConvitePersistido(conviteId, catalogo.getConviteCancelado());
+    }
+
+    private void alterarConvitePersistido(Long conviteId, EstadoConvite destino) {
+        var convites = new ConviteDaoImpl();
+        var membrosDao = new MembroDaoImpl();
+        Long agregadoId = convites.procurarPorId(conviteId)
+                .orElseThrow(() -> new IllegalArgumentException("O convite está indisponível.")).getAgregadoId();
+        String estado = DatabaseConnection.inTransaction(() -> {
+            var agregado = new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+            var conta = exigirContaPersistida();
+            var convite = convites.procurarPorId(conviteId)
+                    .orElseThrow(() -> new IllegalArgumentException("O convite está indisponível."));
+            var membros = membrosDao.listarPorAgregado(agregadoId);
+            boolean cancelar = EstadoConvite.CANCELADO.equals(destino.getDesignacao());
+            if (cancelar) {
+                var gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
+                if (!conta.getId().equals(gestor.getUtilizador().getId())) {
+                    throw new SecurityException("Apenas o gestor ativo pode cancelar o convite.");
+                }
+            } else {
+                PermissoesConvite.validarDestinatario(convite, conta, agregado, membros);
+            }
+
+            var anterior = convite.getEstado().getDesignacao();
+            var atual = conviteService.consultarEstado(convite).getDesignacao();
+            if (!EstadoConvite.PENDENTE.equals(atual)) {
+                if (!anterior.equals(atual)) {
+                    guardarEstadoConvite(convites, convite);
+                }
+                return atual;
+            }
+
+            if (EstadoConvite.ACEITE.equals(destino.getDesignacao())) {
+                var membro = prepararAceitacao(convite, conta, agregado, membros);
+                conviteService.responder(convite, destino);
+                if (membro.getId() == null) {
+                    membrosDao.inserir(membro);
+                    if (membro.getId() == null) {
+                        throw new DaoException("O MySQL não devolveu o ID da participação.");
+                    }
+                } else {
+                    membro.setEstadoParticipacao(catalogo.getParticipacaoAtiva());
+                    guardarMembro(membrosDao, membro);
+                }
+            } else {
+                var agora = LocalDateTime.now(relogio);
+                if (isConviteCrianca(convite)) {
+                    exigirPodeEncerrar(convite, membros, agora);
+                }
+                if (cancelar) {
+                    conviteService.cancelar(convite, destino);
+                } else {
+                    conviteService.responder(convite, destino);
+                }
+                if (isConviteCrianca(convite)) {
+                    var membro = membroDoConvite(convite, membros);
+                    if (membro != null) {
+                        boolean contaAtiva = membro.getUtilizador().isAtivo();
+                        encerrarCrianca(convite, membros, agora);
+                        guardarMembro(membrosDao, membro);
+                        if (contaAtiva && !new UtilizadorDaoImpl().eliminar(membro.getUtilizador().getId())) {
+                            throw new DaoException("Não foi possível desativar a conta da criança.");
+                        }
+                    }
+                }
+            }
+            guardarEstadoConvite(convites, convite);
+            return null;
+        });
+        if (estado != null) {
+            throw new IllegalStateException("O convite já está encerrado (" + estado + ").");
+        }
+    }
+
+    private static void guardarEstadoConvite(ConviteDaoImpl dao, Convite convite) {
+        if (!dao.atualizarPendente(convite)) {
+            throw new IllegalStateException("O convite deixou de estar pendente.");
+        }
+    }
+
+    private static void guardarMembro(MembroDaoImpl dao, Membro membro) {
+        if (!dao.atualizar(membro)) {
+            throw new DaoException("A participação deixou de existir.");
+        }
+    }
+
+    private Utilizador exigirContaPersistida() {
+        var conta = autenticacao.obterSessaoAtiva().orElseThrow(
+                () -> new SecurityException("Inicia sessão para consultar ou responder a convites.")).getUtilizador();
+        if (conta.getId() == null) {
+            throw new SecurityException("É necessária uma conta guardada.");
+        }
+        return new UtilizadorDaoImpl().procurarPorId(conta.getId()).filter(Utilizador::podeManterSessao)
+                .orElseThrow(() -> new SecurityException("A conta está indisponível."));
+    }
+
+    private EmailConvite exigirEmail() {
+        if (email == null) {
+            throw new IllegalStateException("A criação requer um serviço e um template de envio de convites.");
+        }
+        return email;
     }
 
     // ================================================================ UC43 · adulto
@@ -102,7 +271,7 @@ public class AgregadoService {
         AlteracoesPendentes alteracoes = new AlteracoesPendentes();
         try {
             alteracoes.acrescentar(convites, convite);
-            email.enviar(convite, gestor);
+            exigirEmail().enviar(convite, gestor);
         } catch (RuntimeException e) {
             alteracoes.desfazer();
             throw e;
@@ -146,7 +315,7 @@ public class AgregadoService {
             alteracoes.acrescentar(utilizadores, crianca);
             alteracoes.acrescentar(convites, convite);
             alteracoes.acrescentar(membros, membro);
-            email.enviar(convite, gestor);
+            exigirEmail().enviar(convite, gestor);
         } catch (RuntimeException e) {
             alteracoes.desfazer();
             throw e;
@@ -167,30 +336,12 @@ public class AgregadoService {
         // 1) Validar tudo (nada muda se falhar)
         permissoes.validarResposta(convite, convidado, agregado, membros);
         exigirPendente(convite);
-        Membro existente = membroDoConvite(convite, membros);
-
+        Membro membro = prepararAceitacao(convite, convidado, agregado, membros);
         if (isConviteCrianca(convite)) {
-            if (existente == null) {
-                throw new IllegalStateException("Não foi encontrado o membro da criança associado a este convite.");
-            }
-            if (existente.getDataSaida() != null) {
-                throw new IllegalStateException("A participação da criança já foi encerrada.");
-            }
-            // 2) Alterar: o convite (já confirmado Pendente) e depois o membro (já não pode falhar)
             conviteService.responder(convite, catalogo.getConviteAceite());
-            existente.setEstadoParticipacao(catalogo.getParticipacaoAtiva());
-            return existente;
+            membro.setEstadoParticipacao(catalogo.getParticipacaoAtiva());
+            return membro;
         }
-
-        if (existente != null) {
-            throw new IllegalStateException("Este convite já deu origem a um membro.");
-        }
-        if (!agregado.isAtivo()) {
-            throw new IllegalStateException("O agregado já não está ativo.");
-        }
-        LocalDateTime agora = LocalDateTime.now(relogio);
-        Membro membro = new Membro(null, convidado, agregado, catalogo.getPapelMembro(),
-                catalogo.getParticipacaoPendente(), convite, null, null, agora, null);
 
         // 2) Guardar o membro e só depois marcar o convite como Aceite. Se falhar, o membro sai.
         AlteracoesPendentes alteracoes = new AlteracoesPendentes();
@@ -202,6 +353,31 @@ public class AgregadoService {
             throw e;
         }
         return membro;
+    }
+
+    private Membro prepararAceitacao(Convite convite, Utilizador convidado, Agregado agregado, List<Membro> membros) {
+        Membro existente = membroDoConvite(convite, membros);
+
+        if (isConviteCrianca(convite)) {
+            if (existente == null) {
+                throw new IllegalStateException("Não foi encontrado o membro da criança associado a este convite.");
+            }
+            if (existente.getDataSaida() != null) {
+                throw new IllegalStateException("A participação da criança já foi encerrada.");
+            }
+            return existente;
+        }
+
+        if (existente != null) {
+            throw new IllegalStateException("Este convite já deu origem a um membro.");
+        }
+        if (!agregado.isAtivo()) {
+            throw new IllegalStateException("O agregado já não está ativo.");
+        }
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        return new Membro(null, convidado, agregado, catalogo.getPapelMembro(),
+                catalogo.getParticipacaoPendente(), convite, null, null, agora, null);
+
     }
 
     // ================================================================ UC44 · recusar

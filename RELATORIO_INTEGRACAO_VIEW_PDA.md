@@ -29,7 +29,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 | Área | Dependência |
 | --- | --- |
 | Recuperação de acesso e conta administrativa | A recuperação mantém o armazenamento em memória por decisão da equipa. A gestão administrativa de contas não foi ligada porque os papéis, bloqueios administrativos e fluxo de autorização continuam pendentes de validação funcional. |
-| Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar, sair e remover membros. Falta ligar estas ações aos ecrãs. Convites, encerramento do agregado e divisão requerem integração adicional. A coordenação entre gravação e envio de convites continua por decidir. |
+| Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, encerramento do agregado, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
 | Propostas e respostas ao orçamento | Orçamentos pessoais estão persistidos. As propostas partilhadas ainda dependem do fluxo de participação e respostas pendente. No fecho anual, o Service calcula valores do ano seguinte quando aplicável; a View não aplica uma proposta automaticamente. |
 | Administração e edição de rubricas | A escrita no catálogo e a administração de utilizadores requerem uma sessão persistida de Administrador e os respetivos percursos de autorização. A View mantém a leitura do catálogo e não apresenta ações de escrita indisponíveis. |
 | Partilha, recorrências, fornecedor associado, anexo e justificações | A versão funcional trata movimentos simples. Os controlos adicionais dependem da identidade e do contexto persistidos. A equipa ainda precisa de fechar o regime de armazenamento dos PDFs. O leitor de PDFs digitalizados e o transporte do ficheiro entre computadores também continuam pendentes. |
@@ -114,3 +114,11 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 - Saída e remoção bloqueiam o agregado durante a transação e mantêm a participação histórica com o estado e a data de saída. A desativação da conta de criança, quando aplicável à remoção, faz parte da mesma transação.
 - `AgregadoDaoImpl` consulta a associação pessoal com um parâmetro JDBC. O esquema e os ficheiros da View desta etapa continuam como estavam.
 - A suite Maven passou os 122 testes. O percurso JDBC em H2 confirmou criação, leitura, rejeição de consulta sem participação e de remoção sem permissão, saída e remoção com histórico. A ligação dos ecrãs e a verificação de escrita em MySQL ainda estão pendentes.
+
+
+## Respostas a convites e cancelamento em JDBC
+
+- O serviço de gestão de convites usa os catálogos e DAOs existentes para consultar convites pendentes do destinatário e gravar aceitação, recusa ou cancelamento. Quando se tenta responder ou cancelar após o fim do prazo, grava a expiração.
+- A aceitação de um adulto grava a participação pendente de proposta de orçamento. A lógica da criança reutiliza a participação existente e mantém as regras de ativação ou desativação da conta. A resposta e as alterações relacionadas pertencem à mesma transação. O DAO atualiza apenas convites que ainda estão pendentes.
+- A suite Maven passou os 122 testes. O percurso JDBC em H2 confirmou a aceitação de adulto, rejeição de outro destinatário e da segunda resposta, expiração, cancelamento e rollback do membro quando falha a escrita do convite. A recusa e o percurso da criança não foram exercitados nesta validação JDBC.
+- A lista omite convites fora do prazo. A expiração é gravada quando há uma tentativa de resposta ou cancelamento. A criação e o envio continuam dependentes da decisão de recuperação de falhas de entrega. A ligação dos ecrãs e a escrita num MySQL de testes ainda estão pendentes.
