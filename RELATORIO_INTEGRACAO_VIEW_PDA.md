@@ -12,11 +12,18 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 23 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 24 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
+### Consultas de movimentos no MySQL
+
+- A consulta do histórico abria ligações independentes para obter os dados relacionados de cada movimento. ConsultaMovimentoService passou a usar uma única ligação através de DatabaseConnection.inTransaction. MovimentoDaoImpl reutiliza as referências por ID apenas dentro de uma leitura. Uma consulta seguinte volta a obter os dados atuais.
+- Os filtros de agregado, visibilidade, datas inclusivas, autor, fornecedor, rubrica e necessidade reduzem as linhas lidas no MySQL. O serviço continua a validar o histórico das participações e a aplicar os filtros, incluindo a pesquisa e o tipo. Os indicadores mensais pedem apenas o mês selecionado e o gráfico pede os seis meses apresentados.
+- Na base local de testes, medi cinco consultas antes e cinco depois, com os mesmos oito movimentos. A mediana do tempo do serviço passou de 30 para 6 ms. As diferenças nos contadores globais Connections e Com_select passaram de 41 e 82 para 1 e 17 por consulta. Comparei IDs, datas, valores, rubricas, autores e fornecedores. O CSV filtrado ficou idêntico ao da versão anterior. Estes números dependem dos dados de teste e da ligação local.
+- Numa passagem no JavaFX local, a navegação até ao orçamento demorou 87 ms, até à análise 64 ms e até ao histórico 56 ms. Comparei as despesas do painel, do orçamento e da análise, a mudança para um mês sem gastos e os seis pontos do gráfico. O teste JDBC cobre intervalos com uma única data, a atualização do nome da rubrica entre leituras e a exclusão de um movimento oculto na sugestão do fornecedor.
 
 ### Desativação e reativação do orçamento
 
@@ -114,7 +121,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 | Administração | A mudança de tipo de rubricas existentes aguarda decisão sobre M06. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. A edição do nome e do estado preserva ambas as colunas. |
 | Movimentos | Divisões iguais e por percentagem validadas. A equipa definiu estes dois métodos. A introdução por valor e a alteração de totais já divididos requerem decisão. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
 | Outras opções | Sem suporte aprovado para moeda, histórico de alertas ou pedidos de suporte. A exportação disponível é CSV. A exportação PDF continua pendente. |
-| Ambientes | MySQL local validado. Leitura da escola confirmada. Medir a latência dos ecrãs que ainda consultam o MySQL na thread do JavaFX. |
+| Ambientes | MySQL local validado. Leitura da escola confirmada. Falta medir pela VPN a latência dos ecrãs que ainda consultam o MySQL na thread do JavaFX. |
 
 ## Alterações e deduções
 
@@ -356,7 +363,7 @@ O inventário completo, com os caminhos e alterações por ficheiro, está no Gi
 | `ConviteDaoImpl` | Atualização condicional de um convite ainda pendente. |
 | `MembroDaoImpl` | Proteção contra gravações sobre participações encerradas e gravação do estado sem alterar preferências. |
 | `DespesaDivididaDaoImpl` | Consulta de parcelas pendentes por membro e agregado, com filtro de visibilidade do movimento. |
-| `MovimentoDaoImpl` | Consulta restrita a ocorrências recorrentes ocultas e elegíveis para reaparecer no arranque. |
+| `MovimentoDaoImpl` | Consulta de recorrências ocultas elegíveis no arranque, filtros do histórico e reutilização das referências dentro de cada lista. |
 | `PerguntaFrequenteDaoImpl` | Leitura sob bloqueio antes de editar ou alterar a visibilidade. |
 | `RubricaDaoImpl` | Leitura sob bloqueio e atualização específica do nome e estado, preservando a categoria original. |
 | `CodigoRecuperacaoDaoImpl` | Gravação de tentativas, invalidação e consumo do código. |

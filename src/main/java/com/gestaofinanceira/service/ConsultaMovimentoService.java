@@ -1,5 +1,6 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
@@ -38,23 +39,32 @@ public class ConsultaMovimentoService {
 
     public List<Movimento> consultar(Long agregadoId, LocalDate inicio, LocalDate fim, Rubrica rubrica,
             Fornecedor fornecedor, Utilizador autor, String tipo, Boolean necessario, String pesquisa) {
-        Membro membro = procurarParticipacao(agregadoId);
-        List<Membro> participacoes = membroDao.listarPorAgregado(agregadoId);
-        List<Movimento> movimentos;
-        if (inicio != null && fim != null) {
-            if (inicio.isAfter(fim)) {
-                throw new IllegalArgumentException("O início não pode ser posterior ao fim.");
-            }
-            movimentos = movimentoDao.listarPorAgregadoEPeriodo(agregadoId, inicio, fim);
-        } else {
-            movimentos = movimentoDao.listarPorAgregado(agregadoId);
+        return DatabaseConnection.inTransaction(() -> consultarHistorico(procurarParticipacao(agregadoId),
+                inicio, fim, rubrica, fornecedor, autor, tipo, necessario, pesquisa));
+    }
+
+    private List<Movimento> consultarHistorico(Membro membro, LocalDate inicio, LocalDate fim, Rubrica rubrica,
+            Fornecedor fornecedor, Utilizador autor, String tipo, Boolean necessario, String pesquisa) {
+        if (inicio != null && fim != null && inicio.isAfter(fim)) {
+            throw new IllegalArgumentException("O início não pode ser posterior ao fim.");
         }
+        Long agregadoId = membro.getAgregado().getId();
+        List<Membro> participacoes = membroDao.listarPorAgregado(agregadoId);
+        var movimentos = movimentoDao.listarParaHistorico(agregadoId, inicio, fim,
+                rubrica == null ? null : rubrica.getId(), fornecedor == null ? null : fornecedor.getId(),
+                autor == null ? null : autor.getId(), necessario);
         return consultar(membro, participacoes, movimentos, inicio, fim, rubrica, fornecedor,
                 autor, tipo, necessario, pesquisa);
     }
 
     public Optional<Fornecedor> consultarFornecedor(Long agregadoId, String nif) {
-        procurarParticipacao(agregadoId);
+        return DatabaseConnection.inTransaction(() -> {
+            procurarParticipacao(agregadoId);
+            return procurarFornecedorAtivo(nif);
+        });
+    }
+
+    private Optional<Fornecedor> procurarFornecedorAtivo(String nif) {
         String limpo = com.gestaofinanceira.service.validarnif.NifService.limpar(nif);
         if (limpo == null) throw new IllegalArgumentException("Indica o NIF do fornecedor.");
         return new FornecedorDaoImpl().procurarPorNif(limpo).filter(Fornecedor::isAtivo);
@@ -62,14 +72,13 @@ public class ConsultaMovimentoService {
 
     /** Procura a última classificação de um fornecedor dentro do histórico autorizado. */
     public Optional<Movimento> consultarUltimoMovimentoDoFornecedor(Long agregadoId, String nif) {
-        Membro membro = procurarParticipacao(agregadoId);
-        var fornecedor = new FornecedorDaoImpl().procurarPorNif(nif).filter(Fornecedor::isAtivo);
-        if (fornecedor.isEmpty()) {
-            return Optional.empty();
-        }
-        List<Movimento> movimentos = movimentoDao.listarPorAgregado(agregadoId);
-        return consultar(membro, membroDao.listarPorAgregado(agregadoId), movimentos, null, null, null,
-                fornecedor.get(), null, null, null, null).stream().findFirst();
+        return DatabaseConnection.inTransaction(() -> {
+            Membro membro = procurarParticipacao(agregadoId);
+            var fornecedor = procurarFornecedorAtivo(nif);
+            if (fornecedor.isEmpty()) return Optional.empty();
+            return consultarHistorico(membro, null, null, null, fornecedor.get(), null, null, null, null)
+                    .stream().findFirst();
+        });
     }
 
     /** Carrega um movimento guardado com as mesmas regras de acesso do histórico. */
@@ -94,7 +103,7 @@ public class ConsultaMovimentoService {
 
     /** A mesma autorização do histórico precede a leitura dos dados associados. */
     public InformacaoMovimento consultarInformacao(Long agregadoId, Long movimentoId) {
-        return com.gestaofinanceira.dao.DatabaseConnection.inTransaction(() -> {
+        return DatabaseConnection.inTransaction(() -> {
             var justificacoes = consultarJustificacoes(agregadoId, movimentoId);
             var id = autenticacao.obterSessaoAtiva().orElseThrow().getUtilizador().getId();
             var partes = new com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl()

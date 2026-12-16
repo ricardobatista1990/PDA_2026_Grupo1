@@ -542,6 +542,44 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void historicoAceitaUmSoLimiteDeDataEReleAsReferenciasNaConsultaSeguinte() {
+        var auth = autenticacao();
+        var agregado = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var rubrica = inserirRubricaDespesa();
+        var loja = new FornecedorDaoImpl().inserir(new Fornecedor("123456789", "Loja de teste", "47111"));
+        var data = LocalDate.of(2026, 3, 5);
+        var registo = new MovimentoService(auth);
+        var antiga = registo.registarMovimento(agregado, rubrica, BigDecimal.TEN,
+                data.minusDays(1), "Anterior", null, true, loja);
+        var recente = registo.registarMovimento(agregado, rubrica, BigDecimal.ONE,
+                data, "Recente", null, false, loja);
+        var consulta = new ConsultaMovimentoService(auth);
+        var id = agregado.getId();
+        var desde = consulta.consultar(id, data, null, null, null, null, null, false, null);
+        assertEquals(1, desde.size());
+        assertEquals(recente.getId(), desde.get(0).getId());
+        var ate = consulta.consultar(id, null, data.minusDays(1), null, null, null, null, null, null);
+        assertEquals(1, ate.size());
+        assertEquals(antiga.getId(), ate.get(0).getId());
+        assertEquals(recente.getId(), consulta.consultarUltimoMovimentoDoFornecedor(id, loja.getNif())
+                .orElseThrow().getId());
+
+        rubrica.setNome("Compras");
+        assertTrue(new RubricaDaoImpl().atualizarNomeEEstado(rubrica));
+        recente.setVisivel(false);
+        var dao = new MovimentoDaoImpl();
+        assertTrue(dao.atualizar(recente));
+        assertEquals(2, dao.listarPorAgregado(id).size());
+        var visiveis = consulta.consultar(id, null, null, null, null, null, null, null, null);
+        assertEquals(1, visiveis.size());
+        assertEquals("Compras", visiveis.get(0).getRubrica().getNome());
+        assertEquals("Alimentação", ate.get(0).getRubrica().getNome());
+        assertEquals(antiga.getId(), consulta.consultarUltimoMovimentoDoFornecedor(id, loja.getNif())
+                .orElseThrow().getId());
+    }
+
+    @Test
     void historicoEExportacaoPartilhamOsMovimentosFiltrados(@TempDir Path pasta) throws Exception {
         var auth = autenticacao();
         var agregado = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();

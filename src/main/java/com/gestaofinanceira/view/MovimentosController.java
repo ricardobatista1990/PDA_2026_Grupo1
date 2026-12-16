@@ -696,7 +696,8 @@ final class MovimentosController {
 
     Indicadores indicadores(YearMonth periodo, List<LinhaOrcamento> linhas) {
         Membro participacao = membro();
-        var lista = consultar(participacao, conta.autenticacao().listarMembros(), new FiltroMovimentos());
+        var filtro = new FiltroMovimentos().periodo(periodo.atDay(1), periodo.atEndOfMonth());
+        var lista = consultar(participacao, conta.autenticacao().listarMembros(), filtro);
         return analise.doMes(participacao.getAgregado(), periodo, lista, linhas);
     }
 
@@ -749,10 +750,11 @@ final class MovimentosController {
 
     void ligarAnalise(BorderPane vista, List<LinhaOrcamento> linhasOrcamento, Consumer<String> navegar) {
         Membro participacao = membro();
-        var lista = consultar(participacao, conta.autenticacao().listarMembros(), new FiltroMovimentos());
         var agregado = participacao.getAgregado();
         LocalDate hoje = LocalDate.now();
         YearMonth mes = YearMonth.from(hoje);
+        var filtro = new FiltroMovimentos().periodo(mes.minusMonths(5).atDay(1), mes.atEndOfMonth());
+        var lista = consultar(participacao, conta.autenticacao().listarMembros(), filtro);
         var totais = analise.doMes(agregado, mes, lista, linhasOrcamento);
         boolean temOrcamento = linhasOrcamento.stream().anyMatch(linha -> linha.getOrcamentoAnual().getAno() == mes.getYear());
         texto(vista, "page-subtitle", mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", PORTUGAL)) + " · " + agregado.getNome());
