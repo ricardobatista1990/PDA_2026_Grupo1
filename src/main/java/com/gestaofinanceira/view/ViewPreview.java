@@ -336,6 +336,7 @@ public final class ViewPreview extends Application {
             case "settings" -> {
                 setLabelText(vista, "#page-subtitle", "Conta e opções de gestão");
                 ligarPreferencias(vista);
+                conta.ligarDesativacao(vista, navegar);
                 ControlosView.acao((Button) vista.lookup("#logout"), () -> {
                     propostas.limpar();
                     conta.autenticacao().terminarSessao();

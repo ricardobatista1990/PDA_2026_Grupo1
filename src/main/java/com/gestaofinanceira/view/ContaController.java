@@ -7,7 +7,11 @@ import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.Sessao;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
+import javafx.scene.layout.VBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
@@ -61,6 +65,7 @@ final class ContaController {
     }
 
     private String emailRegistado;
+    private boolean contaDesativada;
 
     AuthService autenticacao() {
         if (autenticacao == null) {
@@ -90,6 +95,10 @@ final class ContaController {
         Label estado = (Label) vista.lookup("#login-status");
         if (persistencia) {
             estado.setText("Modo MySQL · entra com uma conta guardada na base configurada.");
+        }
+        if (contaDesativada) {
+            estado.setText("Conta desativada. A sessão foi encerrada.");
+            contaDesativada = false;
         }
         if (emailRegistado != null) {
             email.setText(emailRegistado);
@@ -190,6 +199,41 @@ final class ContaController {
                 nif.setText(atualizado.getNif());
                 estado.setText(persistencia ? "Perfil atualizado no MySQL." : "Perfil atualizado nesta execução.");
             });
+        });
+    }
+
+    void ligarDesativacao(BorderPane vista, Consumer<String> navegar) {
+        var painel = (VBox) vista.lookup(".settings-risk");
+        var botao = (Button) painel.lookup(".danger-button");
+        botao.setId("account-deactivate");
+        var estado = ControlosView.mensagem("");
+        estado.setId("account-deactivate-status");
+        painel.getChildren().add(estado);
+        if (!persistencia || administrador()) {
+            estado.setText(administrador() ? "Um administrador não pode desativar a própria conta."
+                    : "A desativação requer uma conta guardada no MySQL.");
+            return;
+        }
+
+        ControlosView.acao(botao, () -> {
+            var confirmar = new ButtonType("Desativar conta", ButtonBar.ButtonData.OK_DONE);
+            var cancelar = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
+            var aviso = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Perdes o acesso e as tuas participações ativas e pendentes serão encerradas. "
+                    + "O histórico financeiro será preservado. Reativar a conta não repõe as participações.",
+                    cancelar, confirmar);
+            aviso.initOwner(vista.getScene().getWindow());
+            aviso.setTitle("Desativar conta");
+            aviso.setHeaderText("Desativar a conta de " + sessao().orElseThrow().getUtilizador().getEmail() + "?");
+            ((Button) aviso.getDialogPane().lookupButton(confirmar)).setDefaultButton(false);
+            ((Button) aviso.getDialogPane().lookupButton(cancelar)).setDefaultButton(true);
+            if (aviso.showAndWait().orElse(cancelar) != confirmar) return;
+            ControlosView.executarConta(vista, botao, estado, () -> autenticacao().eliminarContaPersistida(true),
+                    conta -> {
+                        membroPersistido = null;
+                        contaDesativada = true;
+                        navegar.accept("entrar");
+                    });
         });
     }
 

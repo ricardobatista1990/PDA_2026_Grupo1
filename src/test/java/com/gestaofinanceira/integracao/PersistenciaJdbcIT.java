@@ -147,6 +147,77 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void desativacaoDaContaPreservaHistoricoERecusaOUnicoGestorPartilhado() {
+        var auth = autenticacao();
+        var pessoal = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        var pessoa = auth.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador();
+        var movimento = new MovimentoService(auth).registarMovimento(pessoal, inserirRubricaDespesa(),
+                BigDecimal.TEN, LocalDate.now(), "Compra", null, true);
+        var grupos = AgregadoService.paraMySql(auth);
+        var casa = grupos.criarAgregadoPersistido("Casa").getAgregado();
+        var membros = new MembroDaoImpl();
+        var contas = new UtilizadorDaoImpl();
+        assertThrows(IllegalStateException.class, () -> auth.eliminarContaPersistida(false));
+        var recusa = assertThrows(IllegalStateException.class, () -> auth.eliminarContaPersistida(true));
+        assertTrue(recusa.getMessage().contains("único gestor"));
+        assertTrue(auth.temSessaoAtiva());
+        assertTrue(contas.procurarPorId(pessoa.getId()).orElseThrow().isAtivo());
+        assertTrue(membros.listarPorUtilizador(pessoa.getId()).stream().allMatch(Membro::isAtivo));
+
+        grupos.eliminarAgregadoPersistido(casa.getId());
+        var gestor = membros.listarPorAgregado(casa.getId()).get(0);
+        auth.eliminarContaPersistida(true);
+        assertFalse(auth.temSessaoAtiva());
+        assertFalse(contas.procurarPorId(pessoa.getId()).orElseThrow().isAtivo());
+        assertEquals("Removido", membros.listarPorAgregado(pessoal.getId()).get(0)
+                .getEstadoParticipacao().getDesignacao());
+        assertEquals("Removido", membros.procurarPorId(gestor.getId()).orElseThrow()
+                .getEstadoParticipacao().getDesignacao());
+        assertTrue(new AgregadoDaoImpl().procurarPorId(pessoal.getId()).orElseThrow().isAtivo());
+        assertTrue(new MovimentoDaoImpl().procurarPorId(movimento.getId()).orElseThrow().isAtivo());
+        assertThrows(IllegalStateException.class, () -> autenticacao().iniciarSessaoPersistida(EMAIL, SENHA));
+    }
+
+    @Test
+    void desativacaoEncerraPendentesSemReescreverUmaSaidaAnterior() {
+        var gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
+        gestor.iniciarSessaoPersistida("gestor@example.net", SENHA);
+        var grupos = AgregadoService.paraMySql(gestor);
+        var anterior = grupos.criarAgregadoPersistido("Anterior").getAgregado();
+        var nova = grupos.criarAgregadoPersistido("Nova").getAgregado();
+        var auth = autenticacao();
+        auth.registarContaPersistida("Membro", EMAIL, SENHA);
+        var pessoa = auth.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador();
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var estados = new EstadoParticipacaoDaoImpl();
+        var membros = new MembroDaoImpl();
+        var ativa = membros.inserir(new Membro(pessoa, anterior, papel,
+                estados.procurarPorDesignacao("Ativa").orElseThrow()));
+        AgregadoService.paraMySql(auth).sairDoAgregadoPersistido(anterior.getId());
+        var saida = membros.procurarPorId(ativa.getId()).orElseThrow().getDataSaida();
+        assertNotNull(saida);
+        var pendente = membros.inserir(new Membro(pessoa, nova, papel,
+                estados.procurarPorDesignacao("Pendente").orElseThrow()));
+        auth.eliminarContaPersistida(true);
+        var historico = membros.procurarPorId(ativa.getId()).orElseThrow();
+        assertEquals("Saiu", historico.getEstadoParticipacao().getDesignacao());
+        assertEquals(saida, historico.getDataSaida());
+        assertEquals("Removido", membros.procurarPorId(pendente.getId()).orElseThrow()
+                .getEstadoParticipacao().getDesignacao());
+    }
+
+    @Test
+    void administradorNaoPodeDesativarAPropriaContaPelasDefinicoes() {
+        var auth = autenticacao();
+        GestaoContasService.paraMySql(auth).criarPrimeiroAdministradorPersistido("Admin", EMAIL, null, SENHA);
+        var pessoa = auth.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador();
+        assertThrows(IllegalStateException.class, () -> auth.eliminarContaPersistida(true));
+        assertTrue(auth.temSessaoAtiva());
+        assertTrue(new UtilizadorDaoImpl().procurarPorId(pessoa.getId()).orElseThrow().isAtivo());
+    }
+
+    @Test
     void soOConvidadoPodeConsultarEAceitarUmaPropostaPendenteConfirmada() {
         var gestor = autenticacao();
         gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);

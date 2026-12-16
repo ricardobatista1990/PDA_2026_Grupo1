@@ -12,11 +12,18 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
-- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 24 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
+- JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 27 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
+### Desativação da própria conta
+
+- Liguei o botão existente em Definições ao método eliminarContaPersistida de AuthService, conforme [D02b · UC06](https://trello.com/c/OhsLlCPt). O caminho pelo Perfil também chega a este botão. A confirmação identifica a conta e explica a perda de acesso e o encerramento das participações. Cancelar é a opção predefinida. A aplicação regressa à entrada com uma mensagem de confirmação após o commit.
+- Mantive a restrição de GestaoContasService que impede um administrador de desativar a própria conta. O botão fica indisponível e o serviço volta a verificar o papel na conta bloqueada para escrita, caso este tenha mudado desde o login. Uma reativação administrativa não recupera participações, conforme decisão da equipa. A nova associação de uma conta sem participação pessoal ativa continua por definir.
+- Na base MySQL local, validei o cancelamento e a confirmação pelo Perfil e Definições. Confirmei a conta inativa, a participação marcada como Removido e o agregado pessoal e movimento preservados. Após reiniciar, a entrada foi recusada. Outra conta, única gestora de um agregado partilhado ativo, manteve as duas participações e a sessão após a recusa. Testei ainda o botão desativado na conta administrativa.
+- Nos testes JDBC, corrigi a suposição de que encerrar o agregado registava uma saída individual. Validei separadamente a preservação da data de uma participação já encerrada como Saiu, o encerramento das pendentes e ativas e as recusas sem confirmação, por gestor único e por administrador.
 
 ### Ajuda pública e catálogos pela VPN
 
@@ -107,7 +114,7 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 
 | Ecrãs ou componentes | Ligações e comportamento | Validação |
 | --- | --- | --- |
-| Entrada, conta e perfil | Registo transacional, login, tentativas falhadas, perfil e palavra-passe usam MySQL por padrão; `--memoria` mantém o modo temporário. | Registo, duplicado, bloqueio, nova sessão, alteração de perfil e novo login foram verificados em JDBC isolado e na interface JavaFX. Não foi criada conta na base partilhada. |
+| Entrada, conta e perfil | Registo transacional, login, tentativas falhadas, perfil, palavra-passe e desativação da própria conta usam MySQL por padrão. `--memoria` mantém o modo temporário. | Registo, duplicado, bloqueio, nova sessão, alteração de perfil e novo login foram verificados em JDBC isolado e na interface JavaFX. Não foi criada conta na base partilhada. |
 | Dashboard, atividade e análise | Atividade do histórico, ganhos, despesas, saldo e taxa de poupança calculados pelos Services. Análise mensal, gráfico de seis meses, previsão e estado de execução das rubricas. | Verifiquei o painel vazio, indicadores com um movimento, gráfico e valores de orçamento na análise. Comparei o dashboard em tamanhos normal e compacto. |
 | Movimentos, formulário e detalhe | Pesquisa por descrição ou nome comercial, filtros por período, datas, rubrica, autor, fornecedor, tipo e necessidade, detalhes, registo simples de receitas e despesas, edição e desativação lógica. Usa os Services e recarrega a conta persistida. | Criação, abertura, edição, desativação após confirmação, filtros e reentrada foram confirmados no JavaFX isolado. |
 | Exportação de movimentos | `ExportarMovimentosService` produz CSV do filtro atual. O utilizador escolhe o destino e vê o resultado da gravação. | Destino escolhido e conteúdo validado no macOS. A montagem e a gravação são delegadas ao serviço. |
@@ -177,12 +184,32 @@ O registo consulta os catálogos do servidor configurado. Fornece as variáveis 
 3. Retomar com a equipa as decisões que continuam pendentes: recuperação, agregados e convites partilhados, propostas, armazenamento/acesso a PDFs, limites de recorrência, templates e canais de envio.
 4. Obter a revisão cruzada do PR #62 pelo GitFlow acordado. Validar em particular a paridade visual e os seletores de ficheiros nos outros sistemas operativos da equipa.
 
-## Inventário da última fase e correções
+## Inventário e correções
 
 - Criei `AgregadosController`, `PropostasController`, `DivisaoView` e `AdministracaoController`. Adaptei `ViewPreview`, `ControlosView`, `ContaController`, `MovimentosController`, `OrcamentosController` e `AjudaController`. Mantive os FXML e CSS. Os controlos de listas e formulários são preenchidos em Java com os registos disponíveis.
 - `PropostaOrcamentoService` lista as propostas pendentes da própria conta e reutiliza a resposta transacional. `ConsultaMovimentoService` obtém os dados do detalhe. `PersistenciaJdbcIT` cobre o isolamento das propostas, a segunda resposta e a precisão do fecho.
 - O login exigia uma participação pessoal também para administradores. O tipo da sessão passa a determinar a entrada. Quando só há um agregado partilhado ativo, a interface seleciona-o. Havendo vários, aguarda uma escolha explícita. As preferências dizem respeito à participação selecionada.
 - O MySQL arredondava um fecho com 876 ms para o segundo seguinte. Reproduzi a rejeição de uma reabertura 10 ms depois. `FechoMensalDaoImpl` passou a enviar segundos inteiros, em conformidade com DATETIME do dump. A repetição imediata, o teste JDBC e o percurso JavaFX passaram sem alterar o esquema.
+
+### Inventário do PR
+
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 95 ficheiros e altera 33. Os 71 recursos acrescentados incluem 28 FXML, um CSS, sete ficheiros de fontes e 35 ícones da View trazidos de `codigo-view`. Há 19 ficheiros Java novos e 32 alterados em `src/main/java`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+
+| DAOs alterados | Razão |
+| --- | --- |
+| `AgregadoDaoImpl` | Consulta parametrizada da associação pessoal. |
+| `ConviteDaoImpl` | Atualização condicional de um convite ainda pendente. |
+| `FechoMensalDaoImpl` | Precisão temporal do fecho e da reabertura alinhada com DATETIME do dump. |
+| `MembroDaoImpl` | Proteção contra gravações sobre participações encerradas e gravação do estado sem alterar preferências. |
+| `DespesaDivididaDaoImpl` | Consulta de parcelas pendentes por membro e agregado, com filtro de visibilidade do movimento. |
+| `MovimentoDaoImpl` | Consulta de recorrências ocultas elegíveis no arranque, filtros do histórico e reutilização das referências dentro de cada lista. |
+| `PerguntaFrequenteDaoImpl` | Leitura sob bloqueio antes de editar ou alterar a visibilidade e utilização do catálogo de categorias da mesma consulta. |
+| `RubricaDaoImpl` | Leitura sob bloqueio e atualização específica do nome e estado, preservando a categoria original. |
+| `CodigoRecuperacaoDaoImpl` | Gravação de tentativas, invalidação e consumo do código. |
+| `TipoUtilizadorDaoImpl` e `UtilizadorDaoImpl` | Criação administrativa concorrente, bloqueios, atualização de credenciais, tratamento de e-mail duplicado e leitura do estado da conta. |
+
+O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal, corre `git diff --name-status e14b3273...HEAD` na branch do PR.
+
 
 ## Histórico das fases anteriores
 
@@ -360,25 +387,6 @@ mvn -Pjdbc-isolado test
 ## Persistência após encerrar e abrir de novo
 
 Executei dois processos JavaFX sucessivos sobre a mesma base H2 em ficheiro, em modo MySQL e numa pasta de teste isolada. O primeiro registou a conta, gravou e editou dados nos ecrãs existentes e fechou a janela. O segundo arrancou no ecrã de entrada com os campos vazios, autenticou-se com o e-mail e a palavra-passe alterados e voltou a mostrar o movimento de 13,00 €, o rendimento de 2 400,00 €, os limiares 75/95 e a projeção mensal de 10,00 € da rubrica orçamentada a 120,00 € por ano. Ambas as execuções terminaram com sucesso. Evidência local em `target/verificacao-view/reinicio-jdbc-view.log`. A repetição com MySQL continua pendente.
-
-## Inventário do PR
-
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 29. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
-
-| DAOs alterados | Razão |
-| --- | --- |
-| `AgregadoDaoImpl` | Consulta parametrizada da associação pessoal. |
-| `ConviteDaoImpl` | Atualização condicional de um convite ainda pendente. |
-| `MembroDaoImpl` | Proteção contra gravações sobre participações encerradas e gravação do estado sem alterar preferências. |
-| `DespesaDivididaDaoImpl` | Consulta de parcelas pendentes por membro e agregado, com filtro de visibilidade do movimento. |
-| `MovimentoDaoImpl` | Consulta de recorrências ocultas elegíveis no arranque, filtros do histórico e reutilização das referências dentro de cada lista. |
-| `PerguntaFrequenteDaoImpl` | Leitura sob bloqueio antes de editar ou alterar a visibilidade e utilização do catálogo de categorias da mesma consulta. |
-| `RubricaDaoImpl` | Leitura sob bloqueio e atualização específica do nome e estado, preservando a categoria original. |
-| `CodigoRecuperacaoDaoImpl` | Gravação de tentativas, invalidação e consumo do código. |
-| `TipoUtilizadorDaoImpl` e `UtilizadorDaoImpl` | Criação administrativa concorrente, bloqueios, atualização de credenciais, tratamento de e-mail duplicado e leitura do estado da conta. |
-
-O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal, corre `git diff --name-status e14b3273...HEAD` na branch do PR.
-
 
 ## Alertas calculados no registo de despesas
 

@@ -807,6 +807,11 @@ public final class AuthService {
             if (conta == null || contaBloqueadaAdministrativamente(conta) || !conta.utilizador().podeManterSessao()) {
                 throw new SecurityException("A conta está indisponível.");
             }
+            // O papel pode ter mudado desde o login. Aplica a restrição também à conta relida.
+            if (TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(
+                    conta.utilizador().getTipoUtilizador().getDesignacao())) {
+                throw new IllegalStateException("O administrador não pode desativar a própria conta.");
+            }
             agregados.encerrarParticipacoesPersistidas(id, agora, ids);
             if (!new UtilizadorDaoImpl().eliminar(id)) {
                 throw new DaoException("Não foi possível desativar a conta.");
