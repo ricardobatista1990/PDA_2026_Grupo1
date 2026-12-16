@@ -64,6 +64,10 @@ CREATE TABLE orcamento_anual (
     ano INT NOT NULL, data_confirmacao TIMESTAMP, data_fecho TIMESTAMP, ativo BOOLEAN NOT NULL,
     UNIQUE (agregado_id, ano)
 );
+CREATE TABLE objetivo_poupanca (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, orcamento_anual_id BIGINT NOT NULL REFERENCES orcamento_anual(id),
+    descricao VARCHAR(255) NOT NULL, valor_alvo DECIMAL(12,2) NOT NULL, prazo DATE NOT NULL, ativo BOOLEAN NOT NULL
+);
 CREATE TABLE linha_orcamento (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, orcamento_anual_id BIGINT NOT NULL REFERENCES orcamento_anual(id),
     rubrica_id BIGINT NOT NULL REFERENCES rubrica(id), valor_previsto DECIMAL(12,2) NOT NULL,

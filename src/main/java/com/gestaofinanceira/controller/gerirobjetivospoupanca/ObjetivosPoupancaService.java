@@ -10,10 +10,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import com.gestaofinanceira.controller.gerirobjetivospoupanca.FonteParticipacoes.Participacao;
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDao;
 import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
@@ -226,6 +229,16 @@ public class ObjetivosPoupancaService {
             BigDecimal valorAlvo,
             LocalDate prazo
     ) {
+        if (orcamentoDao == null) {
+            return criarInterno(sessao, orcamento, descricao, valorAlvo, prazo);
+        }
+        validarSessao(sessao, "criar objetivos de poupanca");
+        OrcamentoAnual guardado = exigirOrcamentoExistente(orcamento);
+        return gravarComBloqueios(List.of(guardado), () -> criarInterno(sessao, guardado, descricao, valorAlvo, prazo));
+    }
+
+    private ObjetivoPoupanca criarInterno(Sessao sessao, OrcamentoAnual orcamento, String descricao,
+                                          BigDecimal valorAlvo, LocalDate prazo) {
         List<Participacao> atuais = participacoesAtuais(sessao, "criar objetivos de poupanca");
         OrcamentoAnual orcamentoInterno = exigirOrcamentoValido(orcamento);
         exigirGestor(atuais, orcamentoInterno.getAgregado(), "criar objetivos de poupanca");
@@ -263,9 +276,20 @@ public class ObjetivosPoupancaService {
             BigDecimal novoValorAlvo,
             LocalDate novoPrazo
     ) {
-        List<Participacao> atuais = participacoesAtuais(sessao, "editar objetivos de poupanca");
-        ObjetivoPoupanca atual = exigirObjetivoExistente(objetivo);
+        String acao = "editar objetivos de poupanca";
+        validarSessao(sessao, acao);
+        if (orcamentoDao == null) {
+            editarInterno(sessao, exigirObjetivoExistente(objetivo), novoOrcamento, novaDescricao, novoValorAlvo, novoPrazo);
+            return;
+        }
+        OrcamentoAnual destino = exigirOrcamentoExistente(novoOrcamento);
+        alterarObjetivoGuardado(objetivo, List.of(destino), atual ->
+                editarInterno(sessao, atual, destino, novaDescricao, novoValorAlvo, novoPrazo));
+    }
 
+    private void editarInterno(Sessao sessao, ObjetivoPoupanca atual, OrcamentoAnual novoOrcamento,
+                               String novaDescricao, BigDecimal novoValorAlvo, LocalDate novoPrazo) {
+        List<Participacao> atuais = participacoesAtuais(sessao, "editar objetivos de poupanca");
         OrcamentoAnual orcamentoAtual = exigirOrcamentoExistente(atual.getOrcamentoAnual());
         exigirGestor(atuais, orcamentoAtual.getAgregado(), "editar objetivos de poupanca");
 
@@ -291,9 +315,17 @@ public class ObjetivosPoupancaService {
 
     /** Ativa/desativa um objetivo (UC38). Só o Gestor. */
     public synchronized void alternarAtivo(Sessao sessao, ObjetivoPoupanca objetivo) {
-        List<Participacao> atuais = participacoesAtuais(sessao, "alterar o estado de objetivos de poupanca");
-        ObjetivoPoupanca atual = exigirObjetivoExistente(objetivo);
+        String acao = "alterar o estado de objetivos de poupanca";
+        validarSessao(sessao, acao);
+        if (orcamentoDao == null) {
+            alternarAtivoInterno(sessao, exigirObjetivoExistente(objetivo));
+            return;
+        }
+        alterarObjetivoGuardado(objetivo, List.of(), atual -> alternarAtivoInterno(sessao, atual));
+    }
 
+    private void alternarAtivoInterno(Sessao sessao, ObjetivoPoupanca atual) {
+        List<Participacao> atuais = participacoesAtuais(sessao, "alterar o estado de objetivos de poupanca");
         OrcamentoAnual orcamento = exigirOrcamentoExistente(atual.getOrcamentoAnual());
         exigirGestor(atuais, orcamento.getAgregado(), "alterar o estado de objetivos de poupanca");
 
@@ -306,6 +338,40 @@ public class ObjetivosPoupancaService {
                 !atual.isAtivo()
         );
         guardarAlteracao(candidato);
+    }
+
+    private void alterarObjetivoGuardado(ObjetivoPoupanca objetivo, List<OrcamentoAnual> destinos,
+                                        Consumer<ObjetivoPoupanca> gravar) {
+        ObjetivoPoupanca anterior = exigirObjetivoExistente(objetivo);
+        OrcamentoAnual origem = anterior.getOrcamentoAnual();
+        List<OrcamentoAnual> aBloquear = new ArrayList<>(destinos);
+        aBloquear.add(origem);
+        gravarComBloqueios(aBloquear, () -> {
+            ObjetivoPoupanca atual = exigirObjetivoExistente(anterior);
+            if (!origem.getId().equals(atual.getOrcamentoAnual().getId())) {
+                throw new IllegalStateException("O objetivo mudou de orçamento. Atualiza a lista e tenta novamente.");
+            }
+            gravar.accept(atual);
+            return null;
+        });
+    }
+
+    /** Segue a ordem dos fechos e das edições de orçamento. */
+    private <T> T gravarComBloqueios(List<OrcamentoAnual> planos, Supplier<T> gravar) {
+        return DatabaseConnection.inTransaction(() -> {
+            var agregadoDao = new AgregadoDaoImpl();
+            var idsAgregados = planos.stream().map(plano -> plano.getAgregado().getId()).distinct().sorted().toList();
+            for (Long id : idsAgregados) {
+                agregadoDao.procurarParaAlterar(id)
+                        .orElseThrow(() -> new IllegalStateException("O agregado deixou de existir."));
+            }
+            var idsOrcamentos = planos.stream().map(OrcamentoAnual::getId).distinct().sorted().toList();
+            for (Long id : idsOrcamentos) {
+                orcamentoDao.procurarParaAlterar(id)
+                        .orElseThrow(() -> new IllegalStateException("O orçamento deixou de existir."));
+            }
+            return gravar.get();
+        });
     }
 
     /**

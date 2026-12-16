@@ -3,11 +3,13 @@ package com.gestaofinanceira.integracao;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService;
 import com.gestaofinanceira.controller.alertas.Alerta;
 import com.gestaofinanceira.controller.fecho.FechoService;
+import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaService;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
 import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl;
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDaoImpl;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
@@ -510,6 +512,47 @@ class PersistenciaJdbcIT {
         assertEquals("autor@example.net", parcelaAutor.getUtilizador().getEmail());
         assertEquals(total, parcelaAutor.getValor());
         assertEquals(new BigDecimal("100.00"), parcelaAutor.getPercentagem());
+    }
+
+    @Test
+    void objetivosAguardamOAgregadoEPassamParaOutroOrcamentoEmConjunto() throws Exception {
+        var auth = autenticacao();
+        var pessoal = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
+        var sessao = auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var partilhado = AgregadoService.paraMySql(auth).criarAgregadoPersistido("Casa").getAgregado();
+        var orcamentos = new OrcamentoService(auth);
+        var prazo = LocalDate.now().plusMonths(3);
+        var origem = orcamentos.criarOrcamento(pessoal.getId(), prazo.getYear());
+        var destino = orcamentos.criarOrcamento(partilhado.getId(), prazo.getYear());
+        var objetivos = new ObjetivosPoupancaService(auth);
+        var dao = new ObjetivoPoupancaDaoImpl();
+        var guardado = objetivos.criar(sessao, origem, "Fundo inicial", new BigDecimal("200.00"), prazo);
+        try (var configurar = base.createStatement()) {
+            configurar.execute("SET DEFAULT_LOCK_TIMEOUT 250");
+        }
+        base.setAutoCommit(false);
+        try (var bloquear = base.prepareStatement("SELECT id FROM agregado WHERE id = ? FOR UPDATE")) {
+            bloquear.setLong(1, partilhado.getId());
+            try (var resultado = bloquear.executeQuery()) {
+                assertTrue(resultado.next());
+            }
+            var falha = assertThrows(DaoException.class, () ->
+                    objetivos.editar(sessao, guardado, destino, "Fundo partilhado", new BigDecimal("300.00"), prazo));
+            assertEquals(50200, assertInstanceOf(SQLException.class, falha.getCause()).getErrorCode());
+        } finally {
+            base.rollback();
+            base.setAutoCommit(true);
+        }
+        assertEquals(origem.getId(), dao.procurarPorId(guardado.getId()).orElseThrow().getOrcamentoAnual().getId());
+        assertTrue(dao.listarPorOrcamento(destino.getId()).isEmpty());
+
+        objetivos.editar(sessao, guardado, destino, "Fundo partilhado", new BigDecimal("300.00"), prazo);
+        objetivos.alternarAtivo(sessao, guardado);
+        var relido = dao.procurarPorId(guardado.getId()).orElseThrow();
+        assertEquals(destino.getId(), relido.getOrcamentoAnual().getId());
+        assertEquals("Fundo partilhado", relido.getDescricao());
+        assertEquals(new BigDecimal("300.00"), relido.getValorAlvo());
+        assertFalse(relido.isAtivo());
     }
 
     @Test

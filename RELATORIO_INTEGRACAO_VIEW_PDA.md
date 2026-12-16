@@ -219,7 +219,7 @@ O perfil Maven de teste `jdbc-isolado` executa `PersistenciaJdbcIT` com H2 em mo
 mvn -Pjdbc-isolado test
 ```
 
-- Os treze casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento, fecho anual, alertas no registo de despesas, preferências após encerramento da participação, gestão de FAQs, consulta de parcelas pendentes e recusas concorrentes.
+- Os catorze casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento, fecho anual, alertas no registo de despesas, preferências após encerramento da participação, gestão de FAQs, consulta de parcelas pendentes, recusas concorrentes e alterações de objetivos entre orçamentos.
 - A suite normal continua a executar os 122 testes existentes sem o perfil. A escrita no MySQL real continua a exigir um ambiente de testes autorizado.
 
 
@@ -257,7 +257,7 @@ Executei dois processos JavaFX sucessivos sobre a mesma base H2 em ficheiro, em 
 
 ## Inventário do PR
 
-O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 28. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
+O inventário completo, com os caminhos e alterações por ficheiro, está no GitHub. Em relação à base `e14b3273`, a branch acrescenta 88 ficheiros e altera 29. Os 71 recursos acrescentados incluem a estrutura e os recursos gráficos da View trazidos de `codigo-view`. O restante inclui código Java, os testes JDBC isolados, o lançador e a documentação. [Ficheiros do PR #62](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/62/files)
 
 | DAOs alterados | Razão |
 | --- | --- |
@@ -299,3 +299,9 @@ O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal,
 - `DespesaDivididaService.listarParcelasPendentes` usa a conta autenticada e uma participação ativa no agregado. O DAO filtra as parcelas pendentes e o serviço aplica as regras do histórico de movimentos. A resposta contém o movimento, a descrição, a data, a percentagem e o valor, sem expor dados de outras contas.
 - Em JDBC isolado, confirmei a consulta pelo destinatário, a ausência de parcelas de outro agregado e de movimentos ocultos, a recusa da consulta sem participação e o desaparecimento da parcela da lista após resposta. Duas recusas concorrentes imputaram ao autor os 100,01 € da despesa com a percentagem total de 100%.
 - A ligação ao ecrã, as notificações aos intervenientes e a validação de gravações num MySQL de testes continuam pendentes. [Cartão D16](https://trello.com/c/kpjzpeM2)
+
+
+## Gravação de objetivos de poupança
+
+- As gravações de objetivos seguem a mesma ordem de bloqueios que os fechos e as alterações de orçamento. Uma mudança de orçamento bloqueia a origem e o destino e confirma que o objetivo ainda pertence à origem antes de gravar.
+- O teste JDBC isolado confirmou que uma alteração aguarda o desbloqueio do agregado de destino. Após uma tentativa que excedeu esse prazo, o objetivo continuou no orçamento de origem. Ao repetir, a mudança e a desativação foram gravadas e relidas. O percurso JavaFX confirmou a criação e a leitura das metas.
