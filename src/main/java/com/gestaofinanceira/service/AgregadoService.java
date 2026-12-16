@@ -9,6 +9,7 @@ import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.membro.TipoTrabalhadorDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.ValidacaoId;
 import com.gestaofinanceira.model.agregado.Agregado;
@@ -169,6 +170,10 @@ public final class AgregadoService {
 
     /** Configura os catálogos JDBC sem depender de identificadores fixos. */
     public static AgregadoService paraMySql(AuthService autenticacao) {
+        return DatabaseConnection.inTransaction(() -> carregarCatalogos(autenticacao));
+    }
+
+    private static AgregadoService carregarCatalogos(AuthService autenticacao) {
         var papeis = new com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl();
         return new AgregadoService(autenticacao,
                 papeis.procurarPorDesignacao(PapelAgregado.GESTOR).orElseThrow(
@@ -397,17 +402,33 @@ public final class AgregadoService {
         }
     }
 
+    public record Preferencias(ConfiguracaoAlertas alertas, List<TipoTrabalhador> tipos) {}
+
+    /** Lê as preferências atuais da participação selecionada, incluindo os campos opcionais. */
+    public Preferencias consultarPreferenciasPersistidas(Long agregadoId, Long membroId) {
+        return DatabaseConnection.inTransaction(() -> {
+            var membro = participacaoDaConta(new MembroDaoImpl(), agregadoId, membroId);
+            var alertas = new ConfiguracaoAlertasDaoImpl().procurarPorMembro(membroId)
+                    .orElseGet(() -> new ConfiguracaoAlertas(membro));
+            return new Preferencias(alertas, new TipoTrabalhadorDaoImpl().listarTodos());
+        });
+    }
+
+    private Membro participacaoDaConta(MembroDaoImpl membros, Long agregadoId, Long membroId) {
+        var conta = exigirContaPersistida();
+        return membros.procurarAtivoPorUtilizadorEAgregado(conta.getId(), agregadoId)
+                .filter(atual -> atual.getId().equals(membroId) && atual.getAgregado().isAtivo())
+                .orElseThrow(() -> new SecurityException("A participação deixou de estar disponível."));
+    }
+
     /** Relê a participação dentro da transação para não repor o estado antigo do formulário. */
     public void guardarPreferenciasPersistidas(Long agregadoId, Long membroId, TipoTrabalhador tipo,
                                               BigDecimal rendimento, int aviso, int excesso, boolean ativo) {
         DatabaseConnection.inTransaction(() -> {
             new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
                     .orElseThrow(() -> new IllegalStateException("O agregado está indisponível."));
-            var conta = exigirContaPersistida();
             var membros = new MembroDaoImpl();
-            var membro = membros.procurarAtivoPorUtilizadorEAgregado(conta.getId(), agregadoId)
-                    .filter(atual -> atual.getId().equals(membroId))
-                    .orElseThrow(() -> new SecurityException("A participação deixou de estar disponível."));
+            var membro = participacaoDaConta(membros, agregadoId, membroId);
             var alertas = new ConfiguracaoAlertasDaoImpl();
             var configuracao = alertas.procurarPorMembro(membroId).orElseGet(() -> new ConfiguracaoAlertas(membro));
             configuracao.definirLimiares(aviso, excesso);

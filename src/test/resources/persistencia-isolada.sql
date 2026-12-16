@@ -32,11 +32,14 @@ CREATE TABLE convite (
     estado_convite_id BIGINT NOT NULL REFERENCES estado_convite(id),
     email VARCHAR(255) NOT NULL, data_envio TIMESTAMP NOT NULL, data_resposta TIMESTAMP
 );
+CREATE TABLE tipo_trabalhador (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, designacao VARCHAR(100) NOT NULL UNIQUE, descricao VARCHAR(255) NOT NULL
+);
 CREATE TABLE membro (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, utilizador_id BIGINT NOT NULL REFERENCES utilizador(id),
     agregado_id BIGINT NOT NULL REFERENCES agregado(id), papel_agregado_id BIGINT NOT NULL REFERENCES papel_agregado(id),
     estado_participacao_id BIGINT NOT NULL REFERENCES estado_participacao(id),
-    convite_id BIGINT UNIQUE REFERENCES convite(id), tipo_trabalhador_id BIGINT,
+    convite_id BIGINT UNIQUE REFERENCES convite(id), tipo_trabalhador_id BIGINT REFERENCES tipo_trabalhador(id),
     rendimento_mensal DECIMAL(12,2), data_entrada TIMESTAMP NOT NULL, data_saida TIMESTAMP
 );
 CREATE TABLE codigo_recuperacao (

@@ -25,6 +25,8 @@ import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.membro.TipoTrabalhadorDaoImpl;
+import com.gestaofinanceira.model.membro.TipoTrabalhador;
 import com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
@@ -738,6 +740,36 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void preferenciasReleemOsCamposOpcionaisSemMisturarParticipacoes() {
+        var auth = autenticacao();
+        auth.registarContaPersistida("Titular", EMAIL, SENHA);
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var servico = AgregadoService.paraMySql(auth);
+        var pessoal = auth.consultarParticipacaoPessoalPersistida();
+        var pessoalId = pessoal.getAgregado().getId();
+        var grupo = servico.criarAgregadoPersistido("Casa").getMembroGestor();
+        var grupoId = grupo.getAgregado().getId();
+        var tipo = new TipoTrabalhadorDaoImpl().inserir(new TipoTrabalhador("Independente", "Teste de preferências"));
+        var inicial = servico.consultarPreferenciasPersistidas(pessoalId, pessoal.getId());
+        assertNull(inicial.alertas().getMembro().getTipoTrabalhador());
+        assertEquals(tipo.getId(), inicial.tipos().get(0).getId());
+        var valor = new BigDecimal("1400.00");
+        servico.guardarPreferenciasPersistidas(grupoId, grupo.getId(), tipo, valor, 75, 110, false);
+        var dados = servico.consultarPreferenciasPersistidas(grupoId, grupo.getId()).alertas();
+        assertEquals(valor, dados.getMembro().getRendimentoMensal());
+        assertEquals(tipo.getId(), dados.getMembro().getTipoTrabalhador().getId());
+        assertFalse(dados.isAtivo());
+        assertEquals(75, dados.getLimiarAviso());
+        assertThrows(SecurityException.class, () -> servico.consultarPreferenciasPersistidas(grupoId, pessoal.getId()));
+        assertNull(servico.consultarPreferenciasPersistidas(pessoalId, pessoal.getId()).alertas().getMembro().getRendimentoMensal());
+
+        servico.guardarPreferenciasPersistidas(grupoId, grupo.getId(), null, null, 80, 100, true);
+        var limpo = servico.consultarPreferenciasPersistidas(grupoId, grupo.getId()).alertas().getMembro();
+        assertNull(limpo.getTipoTrabalhador());
+        assertNull(limpo.getRendimentoMensal());
+    }
+
+    @Test
     void preferenciasGuardamOsDoisLimiaresApenasNaParticipacaoDaSessao() {
         var auth = autenticacao();
         var agregado = auth.registarContaPersistida("Titular", EMAIL, SENHA).getAgregado();
@@ -754,6 +786,7 @@ class PersistenciaJdbcIT {
         outro.registarContaPersistida("Outro", "outro@example.net", SENHA);
         outro.iniciarSessaoPersistida("outro@example.net", SENHA);
         var externo = AgregadoService.paraMySql(outro);
+        assertThrows(SecurityException.class, () -> externo.consultarPreferenciasPersistidas(agregado.getId(), membro.getId()));
         assertThrows(SecurityException.class, () -> externo.guardarPreferenciasPersistidas(
                 agregado.getId(), membro.getId(), null, null, 50, 90, false));
         assertEquals(valor, auth.consultarParticipacaoPessoalPersistida().getRendimentoMensal());
