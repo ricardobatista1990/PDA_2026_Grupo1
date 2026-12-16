@@ -48,7 +48,9 @@ import com.gestaofinanceira.service.DespesaDivididaService;
 import com.gestaofinanceira.service.GestaoContasService;
 import com.gestaofinanceira.service.MovimentoService;
 import com.gestaofinanceira.service.ConsultaMovimentoService;
+import com.gestaofinanceira.service.exportarExecucao.ExportarExecucaoService;
 import com.gestaofinanceira.service.exportarMovimentos.ExportarMovimentosService;
+import com.gestaofinanceira.service.exportarExecucao.ExportarExecucaoService;
 import com.gestaofinanceira.service.exportarMovimentos.FiltroMovimentos;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
@@ -610,6 +612,30 @@ class PersistenciaJdbcIT {
         assertEquals(150, dao.procurarPorMembro(membro.getId()).orElseThrow().getLimiarExcesso());
         servico.guardarPreferenciasPersistidas(agregado.getId(), membro.getId(), null, valor, 70, 95, false);
         assertFalse(dao.procurarPorMembro(membro.getId()).orElseThrow().isAtivo());
+    }
+
+    @Test
+    void execucaoExportaOsTotaisDoAnoEAsDozeParcelasMensais() {
+        var auth = autenticacao();
+        var agregado = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var rubrica = inserirRubricaDespesa();
+        var planos = new OrcamentoService(auth);
+        var plano = planos.criarOrcamento(agregado.getId(), 2026);
+        planos.adicionarLinha(plano.getId(), rubrica.getId(), new BigDecimal("120.00"));
+        new MovimentoService(auth).registarMovimento(agregado, rubrica, BigDecimal.TEN,
+                LocalDate.of(2026, 3, 5), "Compra", null, true, null);
+
+        var servico = ExportarExecucaoService.comMySql(auth);
+        var anual = servico.exportar(plano.getId(), false);
+        assertEquals(1, anual.getLinhas());
+        assertEquals(0, BigDecimal.TEN.compareTo(anual.getTotaisDoAno().gastos()));
+        assertEquals(0, new BigDecimal("120").compareTo(anual.getTotaisDoAno().gastosOrcamentados()));
+        var mensal = servico.exportar(plano.getId(), true);
+        assertEquals(12, mensal.getLinhas());
+        assertEquals(13, mensal.getConteudo().lines().count());
+        assertThrows(SecurityException.class,
+                () -> ExportarExecucaoService.comMySql(autenticacao()).exportar(plano.getId(), false));
     }
 
     @Test

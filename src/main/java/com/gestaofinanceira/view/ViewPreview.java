@@ -327,7 +327,7 @@ public final class ViewPreview extends Application {
                 }
             }
             case "dashboard" -> movimentos.ligarPainel(vista, navegar, orcamentos.linhasPessoais());
-            case "analysis" -> movimentos.ligarAnalise(vista, orcamentos.linhasPessoais(), navegar);
+            case "analysis" -> orcamentos.ligarAnalise(vista, navegar);
             case "goals" -> movimentos.ligarPoupanca(vista, orcamentos.linhasPessoais());
             case "budget" -> orcamentos.ligarResumo(vista);
             case "orcamento-detalhe" -> orcamentos.ligarDetalhe(vista, navegar);
