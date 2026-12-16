@@ -133,10 +133,23 @@ public class AgregadoService {
         var conta = exigirContaPersistida(false);
         return new ConviteDaoImpl().listarPendentesPorEmail(conta.getEmail()).stream()
                 .filter(convite -> conta.getTipoUtilizador().getId().equals(convite.getTipoUtilizadorId()))
-                .filter(convite -> {
-                    conviteService.consultarEstado(convite);
-                    return PermissoesConvite.isPendente(convite);
-                }).toList();
+                .filter(this::pendenteNoPrazo).toList();
+    }
+
+    public List<Convite> listarConvitesEnviadosPendentesPersistidos(Long agregadoId) {
+        var conta = exigirContaPersistida(false);
+        var gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
+        if (!conta.getId().equals(gestor.getUtilizador().getId())) {
+            throw new SecurityException("Apenas o gestor ativo pode consultar os convites enviados.");
+        }
+        return new ConviteDaoImpl().listarPorAgregado(agregadoId).stream()
+                .filter(this::pendenteNoPrazo).toList();
+    }
+
+    private boolean pendenteNoPrazo(Convite convite) {
+        if (!PermissoesConvite.isPendente(convite)) return false;
+        conviteService.consultarEstado(convite);
+        return PermissoesConvite.isPendente(convite);
     }
 
     public void responderConvitePersistido(Long conviteId, boolean aceita) {
@@ -507,7 +520,7 @@ public class AgregadoService {
         return null;
     }
 
-    private boolean isConviteCrianca(Convite convite) {
+    public boolean isConviteCrianca(Convite convite) {
         return catalogo.getTipoCrianca().getId().equals(convite.getTipoUtilizadorId());
     }
 

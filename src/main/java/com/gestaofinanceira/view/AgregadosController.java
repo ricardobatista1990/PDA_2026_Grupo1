@@ -147,6 +147,17 @@ final class AgregadosController {
                             () -> respostas.responderConvitePersistido(convite.getId(), false), recarregar));
             convites.getChildren().add(acoes);
         }
+        if (atual != null && atual.getGestorAtivo().getId().equals(movimentos.partilhado().getId())) {
+            var enviados = respostas.listarConvitesEnviadosPendentesPersistidos(atual.getAgregado().getId());
+            for (var convite : enviados) {
+                String email = convite.getEmail();
+                convites.getChildren().add(mensagem("Enviado a " + email + " · " + convite.getDataEnvio().toLocalDate()));
+                String aviso = respostas.isConviteCrianca(convite) ? " A conta da criança será desativada." : "";
+                convites.getChildren().add(confirmar(vista, estado, "Cancelar convite",
+                        "Cancelar o convite enviado a " + email + "?" + aviso,
+                        () -> respostas.cancelarConvitePersistido(convite.getId()), recarregar));
+            }
+        }
         convites.getChildren().add(mensagem("O envio de convites ainda não está configurado."));
     }
 

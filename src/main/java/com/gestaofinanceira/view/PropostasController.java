@@ -13,6 +13,7 @@ import javafx.scene.layout.VBox;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -94,39 +95,64 @@ final class PropostasController {
         }
         var rubricas = movimentos.catalogo().listar(false);
         for (var plano : orcamentos.planosPessoais()) {
-            if (!plano.isEditavel() || !plano.isAtivo()) continue;
+            if (plano.isConfirmado() || !plano.isEditavel() || !plano.isAtivo()) continue;
             var ano = new Label(plano.getAgregado().getNome() + " · " + plano.getAno());
             ano.getStyleClass().add("section-title");
             var percentagem = new TextField();
             percentagem.setPromptText("Percentagem do rendimento a distribuir");
+            var individual = new CheckBox("Indicar uma percentagem por rubrica");
+            var escolhas = new LinkedHashMap<CheckBox, TextField>();
             var opcoes = new FlowPane(12, 8);
             for (var rubrica : rubricas) {
                 if (!TipoRubrica.GASTO.equals(rubrica.getTipoRubrica().getDesignacao())) continue;
                 var opcao = new CheckBox(rubrica.getNome());
                 opcao.setUserData(rubrica.getId());
-                opcoes.getChildren().add(opcao);
+                var parcela = new TextField();
+                parcela.setPrefColumnCount(5);
+                parcela.setPromptText("%");
+                parcela.setAccessibleText("Percentagem de " + rubrica.getNome());
+                parcela.visibleProperty().bind(individual.selectedProperty());
+                parcela.managedProperty().bind(parcela.visibleProperty());
+                parcela.disableProperty().bind(opcao.selectedProperty().not());
+                escolhas.put(opcao, parcela);
+                opcoes.getChildren().add(new javafx.scene.layout.HBox(6, opcao, parcela));
             }
-            Runnable voltar = () -> navegar.accept("budget");
+            Runnable voltar = () -> {
+                orcamentos.selecionarAno(plano.getAno());
+                navegar.accept("budget");
+            };
             var gerar = new javafx.scene.control.Button("Distribuir em partes iguais");
             gerar.getStyleClass().add("action-button");
+            individual.selectedProperty().addListener((obs, anterior, ativo) ->
+                    gerar.setText(ativo ? "Distribuir por rubrica" : "Distribuir em partes iguais"));
             acao(gerar, () -> {
                 var ids = new ArrayList<Long>();
-                for (var no : opcoes.getChildren()) {
-                    if (((CheckBox) no).isSelected()) ids.add((Long) no.getUserData());
-                }
+                var parcelas = new LinkedHashMap<Long, BigDecimal>();
+                boolean porRubrica = individual.isSelected();
                 try {
-                    var valor = new BigDecimal(percentagem.getText().strip().replace(',', '.'));
-                    executarConta(vista, gerar, estado,
-                            () -> servico.guardarPropostaEmPartesIguais(plano.getId(), valor, ids), resultado -> voltar.run());
+                    var valor = lerPercentagem(percentagem);
+                    for (var opcao : escolhas.keySet()) {
+                        if (!opcao.isSelected()) continue;
+                        Long id = (Long) opcao.getUserData();
+                        if (porRubrica) parcelas.put(id, lerPercentagem(escolhas.get(opcao)));
+                        else ids.add(id);
+                    }
+                    executarConta(vista, gerar, estado, () -> porRubrica
+                            ? servico.guardarPropostaPorRubrica(plano.getId(), valor, parcelas)
+                            : servico.guardarPropostaEmPartesIguais(plano.getId(), valor, ids), resultado -> voltar.run());
                 } catch (NumberFormatException erro) {
                     estado.setText("Indica uma percentagem válida.");
                 }
             });
             cartao.getChildren().addAll(ano, confirmar(vista, estado, "Usar ano anterior",
                     "Copiar as linhas do ano anterior para " + plano.getAno() + "?",
-                    () -> servico.guardarPropostaPeloAnoAnterior(plano.getId()), voltar), percentagem, opcoes, gerar);
+                    () -> servico.guardarPropostaPeloAnoAnterior(plano.getId()), voltar), percentagem, individual, opcoes, gerar);
         }
         if (cartao.getChildren().isEmpty()) cartao.getChildren().add(mensagem("Cria primeiro um orçamento em preparação."));
         cartao.getChildren().add(botao("Abrir orçamento", () -> navegar.accept("budget")));
+    }
+
+    private BigDecimal lerPercentagem(TextField campo) {
+        return new BigDecimal(campo.getText().strip().replace(',', '.'));
     }
 }

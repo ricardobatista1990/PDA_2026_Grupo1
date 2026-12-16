@@ -70,6 +70,10 @@ final class OrcamentosController {
         return orcamentos.consultarOrcamentos(movimentos.membro(), planos);
     }
 
+    void selecionarAno(int ano) {
+        periodo = periodo.withYear(ano);
+    }
+
     private OrcamentoAnual planoSelecionado() {
         return planosPessoais().stream().filter(p -> p.getAno() == periodo.getYear()).findFirst().orElse(null);
     }

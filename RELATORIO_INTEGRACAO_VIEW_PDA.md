@@ -10,13 +10,20 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 ## Validação atual em MySQL 8.4.13
 
-Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. O último diagnóstico da escola falhou na resolução do endereço (08S01). Não houve escrita na instância partilhada.
+Com autorização para ligar os controlos em Java e usar MySQL local, instalei o servidor com Homebrew, sem o configurar para arrancar com o macOS. Importei o dump de 16/12 em duas bases isoladas acessíveis apenas pelo computador local. A base de ensaios recebeu os dados das verificações. A segunda ficou preparada para teste manual com 21 rubricas ativas, sem contas nem movimentos. O ficheiro de configuração da escola não foi alterado. Após uma falha de DNS, o último diagnóstico da escola confirmou a ligação JDBC, SELECT 1 e 21 rubricas ativas. Não houve escrita na instância partilhada.
 
 - JDK 17.0.21.1 e Maven 3.10.2. Passaram 122 testes em `mvn -o -B -ntp package` e 17 em `mvn -o -B -ntp -Pjdbc-isolado test`. A verificação `./TESTAR_PDA.command --check` carregou 25 ecrãs em três tamanhos. O modo de pré-visualização não valida gravações.
 - Um ensaio temporário separado em JavaFX com MySQL passou 30 verificações na primeira execução e cinco numa segunda JVM. Incluiu registo, duplicado, login, perfil e palavra-passe, movimento, alteração, desativação, pesquisa, análise, orçamento e projeção, metas, fecho e reabertura e preferências. A segunda execução exigiu novo login e recuperou os dados. Estes ensaios manuais e temporários não fazem parte das duas suites Maven.
 - No percurso partilhado, o serviço criou o agregado. Preparei um convite de teste pelo DAO e um orçamento confirmado pelo serviço. Na interface, o convidado aceitou o convite, reviu as linhas e aceitou a proposta. Confirmei a lista dos membros e a separação de movimentos pessoais e partilhados. Dividi duas despesas de 20 € em partes iguais entre duas contas. O outro membro aceitou uma parcela de 10 € e recusou a outra. A consulta SQL confirmou os estados Aprovada e Rejeitada e a imputação de 20 € ao autor no segundo caso.
 - O administrador sem agregado pessoal entrou, consultou contas, criou uma rubrica e publicou uma FAQ no MySQL local. A pesquisa, o bloqueio e a gestão do estado das contas, a edição e a alteração de visibilidade de FAQs estão ligados. Nem todas as combinações foram exercitadas pela interface.
 - O registo simples usa o alerta calculado na transação. O detalhe lê a existência de divisão, o nome do PDF e as justificações após validar o acesso. Corrigi a indicação errada de despesa não partilhada e confirmei o valor no JavaFX. O alerta apresentado no registo não constitui histórico.
+
+### Administração, convites e propostas em JavaFX com MySQL local
+
+- Em Utilizadores e permissões, criei outra conta de administrador, editei o nome, alterei o perfil para Adulto e confirmei o login dessa conta. A gestão de perfis usa o catálogo pelo nome e o serviço existente. A lista mantém o NIF fora das linhas de pesquisa.
+- O gestor cancelou pela View um convite de adulto preparado pelo DAO. Confirmei o estado Cancelado no MySQL. O teste JDBC de convites passou a verificar que outro membro ativo não pode listar nem cancelar os convites enviados.
+- Num orçamento de 1 000 € em preparação para 2027, o serviço rejeitou 35,5% para um limite de 30%. A correção para 14,5% e 15,5% gravou 145 € e 155 €. Outra distribuição de 10% em partes iguais gravou duas linhas de 50 €. Verifiquei os valores por SQL.
+- A View oferecia propostas para 2026 já confirmado e abria esse ano depois de guardar 2027. Alinhei o filtro com a condição do serviço e passei a abrir o ano da proposta. Confirmei ambos os comportamentos ao repetir o percurso.
 
 ## Movimentos, séries e documentos
 
@@ -48,12 +55,12 @@ Com autorização para ligar os controlos em Java e usar MySQL local, instalei o
 | Área | Dependência |
 | --- | --- |
 | Recuperação e notificações | Faltam o canal de entrega e os modelos aprovados para recuperação, convites e avisos. Não foram enviados e-mails. |
-| Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. Envio e cancelamento pelo ecrã continuam pendentes. Validar também os percursos com criança e múltiplos agregados. |
-| Propostas | Consulta, aceitação e recusa ligadas. A geração pelo ano anterior e por percentagem em partes iguais usa o orçamento em preparação e requer mais testes pela interface. Falta a distribuição por percentagens individuais. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
-| Administração | Faltam criação, alteração de tipo e edição de outras contas na View. A ativação e edição de rubricas ficam por ligar. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. O UPDATE existente pode substituir categorias históricas mesmo numa alteração de estado. Confirmar a regra M06 com a equipa antes de expor a operação. |
+| Membros e convites | Criação e seleção de agregado, consulta, saída, encerramento, remoção e respostas a convites ligadas. O gestor pode consultar e cancelar convites pendentes. Falta o envio pelo ecrã. Validar também os percursos com criança e múltiplos agregados. |
+| Propostas | Consulta, aceitação e recusa ligadas. Distribuições iguais e individuais validadas. Falta exercitar a cópia do ano anterior na interface. A equipa deve decidir como representar sugestões e eliminação sem uma tabela própria, conforme [D09](https://trello.com/c/4QxOTJTx). |
+| Administração | A ativação e edição de rubricas ficam por ligar. O dump guarda categorias como Habitação, enquanto o Model deriva a categoria do tipo. O UPDATE existente pode substituir categorias históricas mesmo numa alteração de estado. Confirmar a regra M06 com a equipa antes de expor a operação. |
 | Movimentos | Divisão igual validada, divisão por percentagem ligada e por valor pendente. A série e a divisão são percursos separados. O armazenamento partilhado de anexos, o modo de cálculo mensal e anual, os limites de recorrência e o tratamento de digitalizações aguardam decisão. [D16](https://trello.com/c/kpjzpeM2) |
 | Outras opções | Sem suporte aprovado para moeda, histórico de alertas ou pedidos de suporte. A exportação disponível é CSV. A exportação PDF continua pendente. |
-| Ambientes | MySQL local validado. Repetir a verificação de leitura da escola com DNS e VPN disponíveis. Medir a latência dos ecrãs que ainda consultam o MySQL na thread do JavaFX. |
+| Ambientes | MySQL local validado. Leitura da escola confirmada. Medir a latência dos ecrãs que ainda consultam o MySQL na thread do JavaFX. |
 
 ## Alterações e deduções
 
@@ -278,7 +285,7 @@ mvn -Pjdbc-isolado test
 - `UtilizadorDaoImpl` distingue e-mail duplicado de falha de ligação ou de gravação. A View existente apresenta o motivo da recusa. O DAO exige a chave gerada pela inserção da conta antes de continuar a transação do registo.
 - O percurso JavaFX em H2 confirmou a mensagem ao repetir um e-mail com maiúsculas e o login com a conta inicial. O teste JDBC confirmou que a tentativa repetida não deixou um agregado nem uma participação extra na base isolada.
 - O Maven exclui `db.properties` da cópia de recursos e do JAR. Num projeto temporário, coloquei um ficheiro de teste com o mesmo nome em `target/classes` e confirmei que ficou fora do JAR.
-- Na verificação mais recente da base configurada, o JDBC devolveu `08S01` porque o endereço não resolveu por DNS. O diagnóstico agora identifica esse caso sem imprimir o endereço nem as credenciais. A leitura tinha sido confirmada anteriormente com a VPN ligada. A disponibilidade da ligação atual e os testes de gravação em MySQL continuam pendentes.
+- Numa verificação anterior da base configurada, o JDBC devolveu `08S01` porque o endereço não resolveu por DNS. O diagnóstico agora identifica esse caso sem imprimir o endereço nem as credenciais. A leitura tinha sido confirmada anteriormente com a VPN ligada. A ligação foi restabelecida. Os testes de escrita decorreram apenas no MySQL local.
 
 
 ## Persistência após encerrar e abrir de novo

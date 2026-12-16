@@ -198,6 +198,18 @@ class PersistenciaJdbcIT {
         servico.responderConvitePersistido(convite.getId(), true);
         assertEquals("Aceite", dao.procurarPorId(convite.getId()).orElseThrow().getEstado().getDesignacao());
         assertEquals(2, new MembroDaoImpl().listarPorAgregado(agregado.getId()).size());
+
+        var enviados = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor);
+        var outro = dao.inserir(new Convite(agregado.getId(), tipo, pendente, "outro@example.net",
+                LocalDateTime.now().minusMinutes(1)));
+        assertThrows(SecurityException.class, () -> servico.listarConvitesEnviadosPendentesPersistidos(agregado.getId()));
+        assertThrows(SecurityException.class, () -> servico.cancelarConvitePersistido(outro.getId()));
+        var lista = enviados.listarConvitesEnviadosPendentesPersistidos(agregado.getId());
+        assertEquals(1, lista.size());
+        assertEquals(outro.getId(), lista.get(0).getId());
+        enviados.cancelarConvitePersistido(outro.getId());
+        assertTrue(enviados.listarConvitesEnviadosPendentesPersistidos(agregado.getId()).isEmpty());
+        assertEquals("Cancelado", dao.procurarPorId(outro.getId()).orElseThrow().getEstado().getDesignacao());
     }
 
     @Test
