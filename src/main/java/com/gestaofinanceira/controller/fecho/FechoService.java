@@ -336,6 +336,11 @@ public class FechoService {
         return resultado;
     }
 
+    /** O fecho anual exige todos os meses, incluindo os que ainda não começaram. */
+    public List<YearMonth> mesesPorFecharNoAno(Agregado agregado, int ano, List<FechoMensal> fechos) {
+        return mesesPorFechar(agregado, YearMonth.of(ano, 1), LocalDate.of(ano + 1, 1, 1), fechos);
+    }
+
     /**
      * Ao abrir a aplicação com o fecho em atraso (AUTO-04, RF-REC-03): mostra as despesas
      * recorrentes até ao mês atual. Não fecha meses: isso é sempre o Gestor que faz.
@@ -383,14 +388,7 @@ public class FechoService {
             throw new IllegalArgumentException("A data de fecho não pode ser anterior à de confirmação.");
         }
         Agregado agregado = orcamento.getAgregado();
-        List<YearMonth> faltam = new ArrayList<>();
-        for (int m = 1; m <= 12; m++) {
-            YearMonth mes = YearMonth.of(orcamento.getAno(), m);
-            FechoMensal f = procurarFecho(agregado, mes, fechos);
-            if (f == null || !f.isBloqueado()) {
-                faltam.add(mes);
-            }
-        }
+        var faltam = mesesPorFecharNoAno(agregado, orcamento.getAno(), fechos);
         if (!faltam.isEmpty()) {
             throw new IllegalStateException("Faltam fechar " + faltam.size() + " mês(es), a começar em "
                     + texto(faltam.get(0)) + ".");

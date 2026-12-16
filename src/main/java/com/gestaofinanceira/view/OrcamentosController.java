@@ -324,6 +324,11 @@ final class OrcamentosController {
         meses.setAccessibleText("Ano e mês do fecho");
         var mensal = ControlosView.mensagem("");
         var anual = ControlosView.mensagem("");
+        anual.setId("close-year-status");
+        var proximo = new Button();
+        proximo.setId("close-next-month");
+        proximo.getStyleClass().add("outline-button");
+        proximo.managedProperty().bind(proximo.visibleProperty());
         var fechar = new Button("Fechar mês");
         fechar.setId("close-month");
         fechar.getStyleClass().add("action-button");
@@ -336,28 +341,38 @@ final class OrcamentosController {
         Button rever = botao(vista, "go-orcamento-detalhe");
         fecharMes.getChildren().setAll(titulo("Fecho mensal"), meses, mensal, fechar);
         reabrirMes.getChildren().setAll(titulo("Reabrir período"), ControlosView.mensagem("Usa o mês selecionado."), reabrir);
-        fecharAno.getChildren().setAll(titulo("Fecho anual"), anual, rever, anualBotao);
+        fecharAno.getChildren().setAll(titulo("Fecho anual"), anual, proximo, rever, anualBotao);
         Runnable atualizar = () -> {
             periodo = meses.getValue();
-            boolean bloqueado = movimentos.fechosPessoais().stream().anyMatch(registo ->
-                    registo.getAno() == periodo.getYear() && registo.getMes() == periodo.getMonthValue()
-                            && registo.isBloqueado());
+            var faltam = fecho.mesesPorFecharNoAno(agregado, periodo.getYear(), movimentos.fechosPessoais());
+            boolean bloqueado = !faltam.contains(periodo);
             var plano = planoSelecionado();
             boolean anoFechado = plano != null && plano.isFechado();
             var mes = movimentos.indicadores(periodo, consultarLinhas(plano));
             mensal.setText((bloqueado ? "Fechado" : "Aberto") + " · receitas " + moeda(mes.ganhos())
                     + " · despesas " + moeda(mes.gastos()) + " · saldo " + moeda(mes.saldo()));
-            anual.setText(plano == null ? "Sem orçamento anual" : estadoPlano(plano));
+            String situacao = plano == null ? "Sem orçamento anual" : estadoPlano(plano);
+            anual.setText(periodo.getYear() + " · " + situacao + " · " + (12 - faltam.size()) + "/12 meses fechados");
+            proximo.setVisible(false);
+            if (gerir && !anoFechado && !faltam.isEmpty()) {
+                var primeiro = faltam.get(0);
+                if (!primeiro.isAfter(atual) && !primeiro.equals(periodo)) {
+                    proximo.setText("Ir para " + primeiro.getMonth().getDisplayName(TextStyle.FULL, PORTUGAL));
+                    proximo.setOnAction(e -> meses.setValue(primeiro));
+                    proximo.setVisible(true);
+                }
+            }
             fechar.setDisable(!gerir || bloqueado || anoFechado);
             reabrir.setDisable(!gerir || !bloqueado || anoFechado);
-            anualBotao.setDisable(!gerir || plano == null || !plano.isConfirmado() || anoFechado);
+            anualBotao.setDisable(!gerir || plano == null || !plano.isConfirmado() || anoFechado || !faltam.isEmpty());
         };
         ControlosView.acao(fechar, () -> guardar(estado, () -> {
             if (confirmar(vista, "Fechar o mês " + periodo + "?")) {
                 if (movimentos.usaPersistencia()) {
                     var resultado = fechoPersistido().fecharMes(agregado.getId(), periodo, LocalDateTime.now());
                     estado.setText("Mês fechado e guardado no MySQL · "
-                            + resultado.movimentosAssociados().size() + " movimentos associados.");
+                            + resultado.movimentosAssociados().size() + " movimentos associados · "
+                            + resultado.excessosPorJustificar().size() + " excessos por justificar.");
                     atualizar.run();
                     return;
                 }
@@ -386,7 +401,7 @@ final class OrcamentosController {
             }
         }));
         ControlosView.acao(anualBotao, () -> guardar(estado, () -> {
-            if (confirmar(vista, "Fechar o ano " + periodo.getYear() + "?")) {
+            if (confirmar(vista, "Fechar o ano " + periodo.getYear() + "? Depois do fecho anual já não podes reabrir os meses.")) {
                 if (movimentos.usaPersistencia()) {
                     var resultado = fechoPersistido().fecharAno(agregado.getId(), periodo.getYear(), LocalDateTime.now());
                     estado.setText("Ano fechado no MySQL · saldo " + moeda(resultado.visaoAnual().saldo())

@@ -452,7 +452,18 @@ class PersistenciaJdbcIT {
         assertNull(dao.procurarPorId(orcamento.getId()).orElseThrow().getDataFecho());
 
         var dezembro = YearMonth.of(ano, 12);
+        var registos = new FechoMensalDaoImpl();
+        assertEquals(List.of(dezembro), fechos.mesesPorFecharNoAno(orcamento.getAgregado(), ano,
+                registos.listarPorAgregado(agregadoId)));
         fechos.fecharMes(agregadoId, dezembro, agora);
+        var junho = YearMonth.of(ano, 6);
+        fechos.reabrirMes(agregadoId, junho, agora);
+        assertEquals(List.of(junho), fechos.mesesPorFecharNoAno(orcamento.getAgregado(), ano,
+                registos.listarPorAgregado(agregadoId)));
+        assertThrows(IllegalStateException.class, () -> fechos.fecharAno(agregadoId, ano, agora));
+        fechos.fecharMes(agregadoId, junho, agora);
+        assertTrue(fechos.mesesPorFecharNoAno(orcamento.getAgregado(), ano,
+                registos.listarPorAgregado(agregadoId)).isEmpty());
         var concluido = fechos.fecharAno(agregadoId, ano, agora);
         assertEquals(agora, dao.procurarPorId(orcamento.getId()).orElseThrow().getDataFecho());
         assertTrue(concluido.temProposta());
