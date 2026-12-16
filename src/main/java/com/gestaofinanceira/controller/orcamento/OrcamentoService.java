@@ -145,6 +145,11 @@ public final class OrcamentoService {
         });
     }
 
+    /** Autoriza o gestor e bloqueia o orçamento para preparar as linhas da proposta. */
+    OrcamentoAnual carregarParaPrepararProposta(Long id) {
+        return carregarOrcamento(id, true);
+    }
+
     private OrcamentoAnual carregarOrcamento(Long id, boolean paraEscrever) {
         exigirAutenticacao();
         Objects.requireNonNull(id, "Indica o orçamento.");

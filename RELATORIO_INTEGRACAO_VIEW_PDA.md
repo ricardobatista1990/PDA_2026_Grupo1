@@ -30,7 +30,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 | --- | --- |
 | Recuperação de acesso e conta administrativa | O serviço de recuperação grava códigos HMAC e tentativas no esquema do dump de 16/12. A recuperação de criança pelo gestor grava no JDBC. Faltam entrega real e ligação ao ecrã. As operações de gestão administrativa já têm percurso JDBC no serviço, por ligar à View. |
 | Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar e encerrar agregados, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
-| Propostas e respostas ao orçamento | Orçamentos pessoais estão persistidos. As propostas partilhadas ainda dependem do fluxo de participação e respostas pendente. No fecho anual, o Service calcula valores do ano seguinte quando aplicável; a View não aplica uma proposta automaticamente. |
+| Propostas e respostas ao orçamento | O serviço grava as linhas propostas no orçamento em preparação e permite ao convidado consultar e responder ao orçamento confirmado. Falta a ligação aos ecrãs. No fecho anual, o serviço calcula os valores seguintes quando aplicável. |
 | Administração e edição de rubricas | A escrita no catálogo e a administração de utilizadores requerem uma sessão persistida de Administrador e os respetivos percursos de autorização. A View mantém a leitura do catálogo e não apresenta ações de escrita indisponíveis. |
 | Partilha, recorrências, fornecedor associado, anexo e justificações | A versão funcional trata movimentos simples. Os controlos adicionais dependem da identidade e do contexto persistidos. A equipa ainda precisa de fechar o regime de armazenamento dos PDFs. O leitor de PDFs digitalizados e o transporte do ficheiro entre computadores também continuam pendentes. |
 | Preferências restantes, alertas e suporte | A moeda não tem campo no esquema; os limiares por membro são guardados, mas o histórico de alertas e pedidos de suporte não tem armazenamento aprovado. A configuração local de SMTP/NIF pode ser verificada; o envio requer canal, credenciais e templates aprovados. |
@@ -176,3 +176,12 @@ Corre `./TESTAR_PDA.command --verificar-bd` na raiz do repositório. O diagnóst
 - A falha de ligação foi exercitada num endereço local sem servidor, com configuração de teste. A saída mostrou SQLState e código e omitiu a palavra-passe de teste.
 - `mvn package` passou os 122 testes. A inspeção do JAR confirmou a classe de diagnóstico e a ausência de `db.properties`.
 - O diagnóstico comprova a ligação e as leituras descritas. Falta a validação de gravações e permissões de escrita num MySQL de testes.
+
+
+## Geração e resposta a propostas de orçamento
+
+- `PropostaOrcamentoService` carrega o orçamento em preparação, as linhas existentes e as rubricas pelos DAOs. A proposta usa as tabelas de orçamento atuais. A cópia do ano anterior, a divisão em partes iguais e a distribuição por rubrica reutilizam os cálculos existentes.
+- A geração bloqueia o agregado e o orçamento durante a gravação, confirma a permissão de gestor pelo serviço de orçamento e persiste todas as novas linhas na mesma transação. Não confirma automaticamente o orçamento.
+- O membro pendente autenticado pode ler a proposta confirmada do seu agregado e só ele pode aceitá-la ou recusá-la. A recusa grava `Rejeitada` sem preencher a data de saída.
+- A suite Maven passou os 122 testes. Em H2, confirmei os três modos, a releitura dos valores, o rollback da primeira linha quando falha a segunda, a consulta pelo convidado, a recusa de acesso por outro utilizador e as duas respostas.
+- Ainda faltam a ligação dos ecrãs de proposta, a notificação real e a validação de gravações num MySQL de testes.
