@@ -2,6 +2,8 @@ package com.gestaofinanceira.diagnostico;
 
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.config.IntegracoesConfig;
+import com.gestaofinanceira.service.CatalogoNotificacoes;
 import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
 
 import java.net.UnknownHostException;
@@ -22,7 +24,7 @@ public final class VerificarBaseDados {
     public static String verificarModeloRecuperacao() {
         try {
             DatabaseConnection.inTransaction(RecuperacaoPasswordService::carregarTemplateGuardado);
-            return "Modelo de recuperação válido. O envio SMTP não foi testado.";
+            return "Modelo de recuperação válido.";
         } catch (IllegalArgumentException erro) {
             return "O modelo de recuperação precisa do marcador {codigo}.";
         } catch (IllegalStateException erro) {
@@ -30,6 +32,22 @@ public final class VerificarBaseDados {
         } catch (DaoException erro) {
             return "Não foi possível consultar o modelo de recuperação no MySQL.";
         }
+    }
+
+    public static String verificarNotificacoes() {
+        String convite;
+        try {
+            DatabaseConnection.inTransaction(() -> new CatalogoNotificacoes()
+                    .exigirTemplateUnico(CatalogoNotificacoes.TIPO_CONVITE));
+            convite = "Modelo de convite válido.";
+        } catch (IllegalStateException erro) {
+            convite = "É necessário um único modelo de convite ativo.";
+        } catch (DaoException erro) {
+            convite = "Não foi possível consultar o modelo de convite.";
+        }
+        String chave = RecuperacaoPasswordService.temSegredoConfigurado()
+                ? "Chave HMAC configurada." : "RECUPERACAO_OTP_HMAC_SECRET em falta ou inválida.";
+        return verificarModeloRecuperacao() + " " + chave + " " + convite;
     }
 
     public static void main(String[] args) {
@@ -59,7 +77,13 @@ public final class VerificarBaseDados {
 
             long rubricas = consultarNumero(ligacao, "SELECT COUNT(*) FROM rubrica WHERE ativo = TRUE");
             System.out.println("Rubricas ativas: " + rubricas);
-            System.out.println(verificarModeloRecuperacao());
+            System.out.println(verificarNotificacoes());
+            try {
+                IntegracoesConfig.carregarEmail();
+                System.out.println("Configuração SMTP local válida. O envio não foi testado.");
+            } catch (IllegalStateException | IllegalArgumentException erro) {
+                System.out.println("Configuração SMTP local incompleta ou inválida. O envio não foi testado.");
+            }
             if (rubricas == 0) {
                 System.out.println("A base precisa de rubricas ativas para testar movimentos e linhas de orçamento.");
             }

@@ -515,6 +515,16 @@ public class RecuperacaoPasswordService {
         }
     }
 
+    /** Usa a validação do serviço sem criar pedidos nem devolver o segredo. */
+    public static boolean temSegredoConfigurado() {
+        try {
+            criarChaveHmac(obterSegredoHmacConfigurado());
+            return true;
+        } catch (IllegalStateException | IllegalArgumentException erro) {
+            return false;
+        }
+    }
+
     private static String obterSegredoHmacConfigurado() {
         String segredo = System.getProperty(PROPRIEDADE_SEGREDO_HMAC);
         if (segredo == null || segredo.isBlank()) segredo = System.getenv(VARIAVEL_SEGREDO_HMAC);

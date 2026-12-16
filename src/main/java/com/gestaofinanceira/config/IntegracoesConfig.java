@@ -6,6 +6,9 @@ import com.gestaofinanceira.model.integracao.MetodoAutenticacao;
 import com.gestaofinanceira.model.integracao.MetodoEncriptacao;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -67,7 +70,7 @@ public final class IntegracoesConfig {
             nifValido = false;
         }
         try {
-            criarConfiguracaoEmail(leitor);
+            validarEnvio(criarConfiguracaoEmail(leitor));
         } catch (IllegalArgumentException | IllegalStateException erro) {
             smtpValido = false;
         }
@@ -108,7 +111,28 @@ public final class IntegracoesConfig {
     }
 
     public static ConfiguracaoServicoEmail carregarEmail() {
-        return criarConfiguracaoEmail(ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties()));
+        var email = criarConfiguracaoEmail(ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties()));
+        validarEnvio(email);
+        return email;
+    }
+
+    /** Requisitos do transporte SMTP da aplicação, sem abrir ligação ao servidor. */
+    private static void validarEnvio(ConfiguracaoServicoEmail email) {
+        if (email.getMetodoEncriptacao() == MetodoEncriptacao.NENHUMA) {
+            throw new IllegalStateException("Configura STARTTLS ou SSL/TLS para enviar e-mail.");
+        }
+        if (email.getMetodoAutenticacao() == MetodoAutenticacao.CRAM_MD5) {
+            throw new IllegalStateException("Configura LOGIN, PLAIN ou XOAUTH2 para enviar e-mail.");
+        }
+        try {
+            var remetente = new InternetAddress(email.getUtilizador(), true);
+            remetente.validate();
+            if (remetente.isGroup() || !email.getUtilizador().equals(remetente.getAddress())) {
+                throw new IllegalArgumentException("Usa o endereço de e-mail do remetente como utilizador SMTP.");
+            }
+        } catch (AddressException erro) {
+            throw new IllegalArgumentException("Indica um endereço de e-mail válido como utilizador SMTP.");
+        }
     }
 
     private static ConfiguracaoServicoEmail criarConfiguracaoEmail(LeitorConfiguracao leitor) {

@@ -368,7 +368,8 @@ public final class ViewPreview extends Application {
         ajuda.managedProperty().bind(ajuda.textProperty().isNotEmpty());
         ((VBox) estado.getParent()).getChildren().add(ajuda);
         var smtp = ligarServicoLocal(vista, "SMTP", ajuda,
-                "Indica servidor, porta, autenticação, STARTTLS ou SSL/TLS, e-mail do remetente e palavra-passe. A recuperação também requer RECUPERACAO_OTP_HMAC_SECRET.");
+                "Indica servidor, porta, autenticação (LOGIN, PLAIN ou XOAUTH2), STARTTLS ou SSL/TLS, "
+                        + "e-mail do remetente e palavra-passe. A recuperação também requer RECUPERACAO_OTP_HMAC_SECRET no ambiente.");
         var nif = ligarServicoLocal(vista, "NIF", ajuda,
                 "Indica o endereço da API nif.pt, a chave e o limite de pedidos. O segredo é opcional.");
         boolean verificarModelo = conta.usaPersistencia() && conta.administrador();
@@ -382,7 +383,7 @@ public final class ViewPreview extends Application {
                 } catch (IllegalStateException erro) {
                     return new EstadoIntegracoes(null, "Não foi possível ler o ficheiro local de integrações.");
                 }
-                String modelo = verificarModelo ? VerificarBaseDados.verificarModeloRecuperacao() : "";
+                String modelo = verificarModelo ? VerificarBaseDados.verificarNotificacoes() : "";
                 return new EstadoIntegracoes(local, modelo);
             }, resultado -> {
                 if (resultado.local() == null) {
