@@ -2,6 +2,8 @@ package com.gestaofinanceira.service.recuperarPassword;
 
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.service.NotificacaoService;
@@ -370,6 +372,62 @@ public class RecuperacaoPasswordService {
      * @throws IllegalStateException    se o gestor não for Gestor ativo do mesmo agregado ou o utilizador não for criança
      */
     public Utilizador redefinirPeloGestor(Membro gestor, Membro crianca, String novaPalavraPasse) {
+        Utilizador utilizador = validarRecuperacaoPeloGestor(gestor, crianca);
+        utilizador.setPalavraPasse(AuthService.criarHashPalavraPasse(novaPalavraPasse));
+        utilizador.reiniciarTentativasFalhadas();
+        if (utilizador.isBloqueado()) {
+            utilizador.desbloquear();
+        }
+        return utilizador;
+    }
+
+    /** Confirma a autorização atual do gestor e grava o novo hash da criança. */
+    public Utilizador redefinirPeloGestorPersistido(AuthService autenticacao, Long agregadoId, Long criancaId,
+                                                     String novaPalavraPasse) {
+        var gestorId = autenticacao.obterSessaoAtiva()
+                .orElseThrow(() -> new SecurityException("Inicia sessão como gestor do agregado."))
+                .getUtilizador().getId();
+        if (gestorId == null || agregadoId == null || criancaId == null) {
+            throw new IllegalArgumentException("São necessários o gestor, o agregado e a criança guardados.");
+        }
+        return DatabaseConnection.inTransaction(() -> {
+            new AgregadoDaoImpl().procurarParaAlterar(agregadoId)
+                    .filter(com.gestaofinanceira.model.agregado.Agregado::isAtivo)
+                    .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+
+            var contas = new UtilizadorDaoImpl();
+            long primeiro = Math.min(gestorId, criancaId);
+            long segundo = Math.max(gestorId, criancaId);
+            if (!contas.bloquearParaAlterar(primeiro) || (segundo != primeiro && !contas.bloquearParaAlterar(segundo))) {
+                throw new SecurityException("O gestor ou a criança estão indisponíveis.");
+            }
+
+            var membros = new MembroDaoImpl();
+            var gestor = membros.procurarAtivoPorUtilizadorEAgregado(gestorId, agregadoId)
+                    .orElseThrow(() -> new SecurityException("Só o gestor ativo pode redefinir esta palavra-passe."));
+            var contaGestor = gestor.getUtilizador();
+            if (!contaGestor.podeManterSessao()
+                    || !TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(contaGestor.getTipoUtilizador().getDesignacao())
+                    || !PapelAgregado.GESTOR.equalsIgnoreCase(gestor.getPapelAgregado().getDesignacao())) {
+                throw new SecurityException("Só o gestor adulto ativo pode redefinir esta palavra-passe.");
+            }
+            var crianca = membros.procurarAtivoPorUtilizadorEAgregado(criancaId, agregadoId)
+                    .orElseThrow(() -> new IllegalArgumentException("A criança não tem participação ativa no agregado."));
+            var conta = validarRecuperacaoPeloGestor(gestor, crianca);
+            if (!conta.isAtivo() || !conta.getTipoUtilizador().isAtivo()
+                    || !PapelAgregado.CRIANCA.equalsIgnoreCase(crianca.getPapelAgregado().getDesignacao())) {
+                throw new IllegalStateException("A conta de criança está indisponível.");
+            }
+
+            var hash = AuthService.criarHashPalavraPasse(novaPalavraPasse);
+            if (!contas.redefinirPalavraPasse(conta.getId(), hash)) {
+                throw new DaoException("Não foi possível gravar a nova palavra-passe da criança.");
+            }
+            return contas.procurarPorId(conta.getId()).orElseThrow();
+        });
+    }
+
+    private static Utilizador validarRecuperacaoPeloGestor(Membro gestor, Membro crianca) {
         if (gestor == null || crianca == null) {
             throw new IllegalArgumentException("O gestor e a criança são obrigatórios.");
         }
@@ -388,11 +446,6 @@ public class RecuperacaoPasswordService {
         Utilizador utilizador = crianca.getUtilizador();
         if (utilizador == null || !isCrianca(utilizador)) {
             throw new IllegalStateException("Este caminho só serve para contas de criança.");
-        }
-        utilizador.setPalavraPasse(AuthService.criarHashPalavraPasse(novaPalavraPasse));
-        utilizador.reiniciarTentativasFalhadas();
-        if (utilizador.isBloqueado()) {
-            utilizador.desbloquear();
         }
         return utilizador;
     }

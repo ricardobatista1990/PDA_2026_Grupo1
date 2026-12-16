@@ -28,7 +28,7 @@ A View foi transportada de `codigo-view` para uma branch de integração baseada
 
 | Área | Dependência |
 | --- | --- |
-| Recuperação de acesso e conta administrativa | O serviço de recuperação grava códigos HMAC e tentativas no esquema do dump de 16/12. Faltam entrega real, recuperação de criança pelo gestor e ligação ao ecrã. As operações de gestão administrativa já têm percurso JDBC no serviço, por ligar à View. |
+| Recuperação de acesso e conta administrativa | O serviço de recuperação grava códigos HMAC e tentativas no esquema do dump de 16/12. A recuperação de criança pelo gestor grava no JDBC. Faltam entrega real e ligação ao ecrã. As operações de gestão administrativa já têm percurso JDBC no serviço, por ligar à View. |
 | Agregado partilhado, membros, convites e divisão | O serviço JDBC permite criar, consultar e encerrar agregados, sair e remover membros. Falta ligar estas ações aos ecrãs. O serviço de convites consulta os pendentes e grava respostas e cancelamentos. Criação e envio, divisão e ligação dos convites aos ecrãs ainda requerem integração. |
 | Propostas e respostas ao orçamento | Orçamentos pessoais estão persistidos. As propostas partilhadas ainda dependem do fluxo de participação e respostas pendente. No fecho anual, o Service calcula valores do ano seguinte quando aplicável; a View não aplica uma proposta automaticamente. |
 | Administração e edição de rubricas | A escrita no catálogo e a administração de utilizadores requerem uma sessão persistida de Administrador e os respetivos percursos de autorização. A View mantém a leitura do catálogo e não apresenta ações de escrita indisponíveis. |
@@ -120,7 +120,7 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 
 - O serviço de gestão de convites usa os catálogos e DAOs existentes para consultar convites pendentes do destinatário e gravar aceitação, recusa ou cancelamento. Quando se tenta responder ou cancelar após o fim do prazo, grava a expiração.
 - A aceitação de um adulto grava a participação pendente de proposta de orçamento. A lógica da criança reutiliza a participação existente e mantém as regras de ativação ou desativação da conta. A resposta e as alterações relacionadas pertencem à mesma transação. O DAO atualiza apenas convites que ainda estão pendentes.
-- A suite Maven passou os 122 testes. O percurso JDBC em H2 confirmou a aceitação de adulto, rejeição de outro destinatário e da segunda resposta, expiração, cancelamento e rollback do membro quando falha a escrita do convite. A recusa e o percurso da criança não foram exercitados nesta validação JDBC.
+- A suite Maven passou os 122 testes. O percurso JDBC em H2 confirmou a aceitação de adulto, rejeição de outro destinatário e da segunda resposta, expiração, cancelamento e rollback do membro quando falha a escrita do convite. A validação posterior de contas de criança cobre a aceitação e a recusa.
 - A lista omite convites fora do prazo. A expiração é gravada quando há uma tentativa de resposta ou cancelamento. A criação e o envio continuam dependentes da decisão de recuperação de falhas de entrega. A ligação dos ecrãs e a escrita num MySQL de testes ainda estão pendentes.
 
 
@@ -157,4 +157,12 @@ Foram verificados em JDBC isolado o cadastro atómico, rollback por e-mail repet
 - O código e a palavra-passe são alterados na mesma transação com a conta bloqueada por registo. O reset limpa tentativas e o bloqueio temporário identificado. Preserva bloqueios administrativos e bloqueios antigos sem classificação para evitar contornar uma decisão administrativa.
 - O pedido guarda o código, chama o serviço de notificações e invalida pedidos anteriores na mesma transação. Uma exceção na notificação reverte o pedido e preserva o anterior. Depois de uma entrega real, uma falha de commit ainda pode exigir um novo pedido. O projeto ainda usa uma caixa de saída em memória e o envio real depende do canal aprovado.
 - Os 122 testes Maven passaram. Em H2, confirmei HMAC sem OTP na tabela, rollback com falha simulada na notificação, cinco falhas persistidas entre instâncias, uso único, preservação do bloqueio administrativo e entrada com a nova palavra-passe após desbloqueio.
-- A recuperação de crianças pelo gestor, a entrega real, a ligação ao ecrã e a verificação de escrita com o dump num MySQL de testes ainda estão pendentes.
+- A entrega real, a ligação ao ecrã e a verificação de escrita com o dump num MySQL de testes ainda estão pendentes.
+
+
+## Recuperação de criança e validação de respostas a convites
+
+- `RecuperacaoPasswordService` identifica o gestor pela sessão, bloqueia o agregado e as contas e consulta as duas participações ativas na base. O gestor tem de ser Adulto e exercer o papel Gestor. O alvo tem de ser uma criança do mesmo agregado. A operação grava apenas o novo hash e o estado de autenticação permitido pelo fluxo.
+- O serviço de convites termina a sessão da criança após confirmar a recusa que desativou a sua conta.
+- Os 122 testes Maven passaram. Em H2, verifiquei aceitação com ativação da participação existente, recusa com encerramento da participação, desativação da conta e término da sessão. Verifiquei também a recusa da recuperação por uma conta alheia ao agregado, a recusa de pedir OTP para a criança e o login com a palavra-passe redefinida pelo gestor.
+- A ligação de ambas as operações aos ecrãs e a verificação em MySQL de testes continuam pendentes.

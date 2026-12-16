@@ -152,7 +152,7 @@ public class AgregadoService {
         var membrosDao = new MembroDaoImpl();
         Long agregadoId = convites.procurarPorId(conviteId)
                 .orElseThrow(() -> new IllegalArgumentException("O convite está indisponível.")).getAgregadoId();
-        String estado = DatabaseConnection.inTransaction(() -> {
+        var resultado = DatabaseConnection.inTransaction(() -> {
             var agregado = new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
                     .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
             var conta = exigirContaPersistida(true);
@@ -175,9 +175,10 @@ public class AgregadoService {
                 if (!anterior.equals(atual)) {
                     guardarEstadoConvite(convites, convite);
                 }
-                return atual;
+                return new ResultadoConvite(atual, false);
             }
 
+            boolean encerrarSessao = false;
             if (EstadoConvite.ACEITE.equals(destino.getDesignacao())) {
                 var membro = prepararAceitacao(convite, conta, agregado, membros);
                 conviteService.responder(convite, destino);
@@ -205,6 +206,7 @@ public class AgregadoService {
                     if (membro != null) {
                         boolean contaAtiva = membro.getUtilizador().isAtivo();
                         encerrarCrianca(convite, membros, agora);
+                        encerrarSessao = !cancelar && conta.getId().equals(membro.getUtilizador().getId());
                         guardarMembro(membrosDao, membro);
                         if (contaAtiva && !new UtilizadorDaoImpl().eliminar(membro.getUtilizador().getId())) {
                             throw new DaoException("Não foi possível desativar a conta da criança.");
@@ -213,11 +215,17 @@ public class AgregadoService {
                 }
             }
             guardarEstadoConvite(convites, convite);
-            return null;
+            return new ResultadoConvite(null, encerrarSessao);
         });
-        if (estado != null) {
-            throw new IllegalStateException("O convite já está encerrado (" + estado + ").");
+        if (resultado.estadoEncerrado() != null) {
+            throw new IllegalStateException("O convite já está encerrado (" + resultado.estadoEncerrado() + ").");
         }
+        if (resultado.encerrarSessao() && autenticacao.temSessaoAtiva()) {
+            autenticacao.terminarSessao();
+        }
+    }
+
+    private record ResultadoConvite(String estadoEncerrado, boolean encerrarSessao) {
     }
 
     private static void guardarEstadoConvite(ConviteDaoImpl dao, Convite convite) {
