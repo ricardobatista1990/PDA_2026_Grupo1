@@ -299,10 +299,10 @@ public class CodigoRecuperacao implements EntidadeIdentificavel {
     }
 
     /**
-     * Verifica se o código já ultrapassou a data de expiração num determinado instante.
+     * Verifica se o código já atingiu a data de expiração num determinado instante.
      *
      * @param instante instante de referência
-     * @return {@code true} se {@code instante} for posterior à data de expiração
+     * @return {@code true} se {@code instante} for igual ou posterior à data de expiração
      * @throws IllegalArgumentException se {@code instante} for nulo
      * @throws IllegalStateException    se a data de expiração não estiver definida
      */
@@ -313,7 +313,7 @@ public class CodigoRecuperacao implements EntidadeIdentificavel {
         if (this.dataExpiracao == null) {
             throw new IllegalStateException("A data de expiração não está definida.");
         }
-        return instante.isAfter(this.dataExpiracao);
+        return !instante.isBefore(this.dataExpiracao);
     }
 
     /**

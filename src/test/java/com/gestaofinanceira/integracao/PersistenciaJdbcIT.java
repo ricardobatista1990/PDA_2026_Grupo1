@@ -1517,6 +1517,38 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void codigoExpiraNoLimiteEPermiteNovoPedidoNoutraInstancia() {
+        var conta = autenticacao().registarContaPersistida("Conta de teste", EMAIL, SENHA).getUtilizador();
+        var configuracao = new ConfiguracaoServicoEmail();
+        configuracao.setAtivo(true);
+        var notificacao = new NotificacaoService(configuracao);
+        var template = new TemplateNotificacao(new TipoNotificacao("Recuperação", "Teste isolado"), "Teste", "{codigo}");
+        byte[] chave = new byte[32];
+        new SecureRandom().nextBytes(chave);
+        var segredo = Base64.getEncoder().encodeToString(chave);
+        var inicio = Clock.tickSeconds(java.time.ZoneId.systemDefault());
+        var emissor = new RecuperacaoPasswordService(notificacao, template, new ArmazenamentoCodigosEmMemoria(),
+                15, inicio, segredo);
+        var pedido = emissor.pedirRecuperacaoPersistida(EMAIL);
+        String codigo = notificacao.getUltimoEmail().getConteudo();
+        var limite = Clock.fixed(pedido.getDataExpiracao().atZone(inicio.getZone()).toInstant(), inicio.getZone());
+        var recetor = new RecuperacaoPasswordService(notificacao, template, new ArmazenamentoCodigosEmMemoria(),
+                15, limite, segredo);
+        assertNull(recetor.validarCodigoPersistido(EMAIL, codigo));
+        assertThrows(IllegalArgumentException.class,
+                () -> recetor.redefinirPalavraPassePersistida(EMAIL, codigo, SENHA_NOVA, SENHA_NOVA));
+        assertEquals(conta.getId(), autenticacao().iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador().getId());
+
+        recetor.pedirRecuperacaoPersistida(EMAIL);
+        String novo = notificacao.getUltimoEmail().getConteudo();
+        var outraInstancia = new RecuperacaoPasswordService(notificacao, template, new ArmazenamentoCodigosEmMemoria(),
+                15, limite, segredo);
+        outraInstancia.redefinirPalavraPassePersistida(EMAIL, novo, SENHA_NOVA, SENHA_NOVA);
+        assertNull(recetor.validarCodigoPersistido(EMAIL, novo));
+        assertEquals(conta.getId(), autenticacao().iniciarSessaoPersistida(EMAIL, SENHA_NOVA).getUtilizador().getId());
+    }
+
+    @Test
     void recuperarContaPreservaBloqueioAdministrativoEConsomeCodigo() {
         var auth = autenticacao();
         var conta = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getUtilizador();
