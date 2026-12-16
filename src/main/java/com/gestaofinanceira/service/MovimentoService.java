@@ -1,5 +1,7 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.controller.alertas.Alerta;
+import com.gestaofinanceira.controller.alertas.AlertaService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.movimentos.DespesaRecorrenteDaoImpl;
@@ -7,6 +9,8 @@ import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
 import com.gestaofinanceira.model.movimentos.Periodicidade;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
+import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
 import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDao;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
@@ -39,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.Objects;
+import java.util.Optional;
 
 // Serviço responsável pelo registo, alteração e eliminação de movimentos financeiros
 public class MovimentoService {
@@ -143,6 +148,31 @@ public class MovimentoService {
                 descricao, nomeComercial, necessario);
         movimento.setFornecedor(fornecedor);
         return movimento;
+    }
+
+    /** Grava o movimento e calcula o aviso de execução no contexto da mesma transação (UC20). */
+    public MovimentoComAlerta registarMovimentoComAlerta(Agregado agregado, Rubrica rubrica, BigDecimal valor,
+            LocalDate dataDocumento, String descricao, String nomeComercial, boolean necessario, Fornecedor fornecedor) {
+        exigirPersistencia();
+        return DatabaseConnection.inTransaction(() -> {
+            Movimento movimento = registarMovimento(agregado, rubrica, valor, dataDocumento,
+                    descricao, nomeComercial, necessario, fornecedor);
+            Long agregadoId = movimento.getAgregado().getId();
+            Membro membro = procurarMembroAutenticado(movimento.getAgregado());
+            var configuracoes = new ConfiguracaoAlertasDaoImpl().procurarPorMembro(membro.getId()).stream().toList();
+            var linhasDao = new LinhaOrcamentoDaoImpl();
+            var linhas = orcamentoDao.procurarPorAgregadoEAno(agregadoId, dataDocumento.getYear())
+                    .map(orcamento -> linhasDao.listarPorOrcamento(orcamento.getId())).orElseGet(List::of);
+            YearMonth mes = YearMonth.from(dataDocumento);
+            var historico = new ConsultaMovimentoService(authService).consultar(agregadoId,
+                    mes.atDay(1), mes.atEndOfMonth(), movimento.getRubrica(), null, null, null, null, null);
+            var alertas = new AlertaService();
+            return new MovimentoComAlerta(movimento, alertas.avaliarMovimento(movimento, historico,
+                    linhas, alertas.configuracaoDoMembro(membro, configuracoes)));
+        });
+    }
+
+    public record MovimentoComAlerta(Movimento movimento, Optional<Alerta> alerta) {
     }
 
     /** A preparação do fornecedor corre depois de validar o movimento e dentro da mesma transação. */

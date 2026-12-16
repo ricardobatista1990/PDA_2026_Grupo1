@@ -219,7 +219,7 @@ O perfil Maven de teste `jdbc-isolado` executa `PersistenciaJdbcIT` com H2 em mo
 mvn -Pjdbc-isolado test
 ```
 
-- Os oito casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento e fecho anual.
+- Os nove casos passaram. Cobrem registo e login, tentativas no perfil, aceitação de convite, recuperação, rubricas, atualização de recorrências, concorrência no orçamento, fecho anual e alertas no registo de despesas.
 - A suite normal continua a executar os 122 testes existentes sem o perfil. A escrita no MySQL real continua a exigir um ambiente de testes autorizado.
 
 
@@ -269,3 +269,10 @@ O inventário completo, com os caminhos e alterações por ficheiro, está no Gi
 | `TipoUtilizadorDaoImpl` e `UtilizadorDaoImpl` | Criação administrativa concorrente, bloqueios, atualização de credenciais, tratamento de e-mail duplicado e leitura do estado da conta. |
 
 O esquema versionado mantém-se. Para obter a listagem de ficheiros no terminal, corre `git diff --name-status e14b3273...HEAD` na branch do PR.
+
+
+## Alertas calculados no registo de despesas
+
+- `MovimentoService.registarMovimentoComAlerta` guarda a despesa e devolve o aviso calculado na mesma transação. A avaliação usa o histórico autorizado do mês e da rubrica, as linhas do orçamento anual e os limiares da participação guardados na base. O cálculo continua em `AlertaService`, segundo a regra existente do UC20.
+- O teste JDBC isolado confirmou o aviso no primeiro limiar, o excesso no segundo, a ausência de repetição depois de atingir o excesso, a exclusão de movimentos de outro mês e o caso de despesa sem orçamento.
+- A operação está disponível para ligação ao formulário. A consulta e o detalhe dos alertas atuais (UC31 e UC32), os avisos de receitas ou recorrências em falta e a distribuição de notificações continuam pendentes.

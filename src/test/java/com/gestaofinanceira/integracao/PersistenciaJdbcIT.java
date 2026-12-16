@@ -1,5 +1,6 @@
 package com.gestaofinanceira.integracao;
 
+import com.gestaofinanceira.controller.alertas.Alerta;
 import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
@@ -8,6 +9,7 @@ import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
+import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
 import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
@@ -21,6 +23,7 @@ import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.integracao.ConfiguracaoServicoEmail;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
@@ -295,6 +298,43 @@ class PersistenciaJdbcIT {
         assertEquals(valor, concluido.linhasPropostas().get(0).getValorPrevisto());
         assertTrue(dao.procurarPorAgregadoEAno(agregadoId, ano + 1).isEmpty());
         assertThrows(IllegalStateException.class, () -> fechos.reabrirMes(agregadoId, dezembro, agora.plusMinutes(1)));
+    }
+
+    @Test
+    void alertasDoRegistoUsamOsLimiaresEOMesDosMovimentosGuardados() {
+        var auth = autenticacao();
+        var agregado = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var membro = auth.consultarParticipacaoPessoalPersistida();
+        new ConfiguracaoAlertasDaoImpl().inserir(new ConfiguracaoAlertas(membro, 60, 90));
+
+        var rubrica = inserirRubricaDespesa();
+        var data = LocalDate.of(2026, 3, 5);
+        var orcamentos = new OrcamentoService(auth);
+        var plano = orcamentos.criarOrcamento(agregado.getId(), data.getYear());
+        orcamentos.adicionarLinha(plano.getId(), rubrica.getId(), new BigDecimal("120.00"));
+        orcamentos.confirmarOrcamento(plano.getId());
+
+        var movimentos = new MovimentoService(auth);
+        movimentos.registarMovimento(agregado, rubrica, new BigDecimal("7.00"),
+                data.minusMonths(1), "Despesa do mês anterior", null, true);
+        movimentos.registarMovimento(agregado, rubrica, new BigDecimal("5.00"),
+                data, "Despesa já registada", null, true);
+        var aviso = movimentos.registarMovimentoComAlerta(agregado, rubrica, new BigDecimal("1.00"),
+                data, "Despesa que atinge o aviso", null, true, null);
+        var excesso = movimentos.registarMovimentoComAlerta(agregado, rubrica, new BigDecimal("3.00"),
+                data, "Despesa que atinge o excesso", null, true, null);
+        var depoisDoExcesso = movimentos.registarMovimentoComAlerta(agregado, rubrica, new BigDecimal("1.00"),
+                data, "Despesa após o excesso", null, true, null);
+        var semOrcamento = new RubricaDaoImpl().inserir(new Rubrica("Outros gastos", rubrica.getTipoRubrica()));
+        var foraDoOrcamento = movimentos.registarMovimentoComAlerta(agregado, semOrcamento, new BigDecimal("12.00"),
+                data, "Despesa sem previsão", null, true, null);
+
+        assertEquals(Alerta.Tipo.AVISO, aviso.alerta().orElseThrow().tipo());
+        assertEquals(Alerta.Tipo.EXCESSO, excesso.alerta().orElseThrow().tipo());
+        assertTrue(depoisDoExcesso.alerta().isEmpty());
+        assertEquals(Alerta.Tipo.SEM_ORCAMENTO, foraDoOrcamento.alerta().orElseThrow().tipo());
+        assertTrue(new MovimentoDaoImpl().procurarPorId(excesso.movimento().getId()).isPresent());
     }
 
     private Rubrica inserirRubricaDespesa() {
