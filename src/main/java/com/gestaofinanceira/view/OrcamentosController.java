@@ -406,6 +406,9 @@ final class OrcamentosController {
         var reabrirMes = (VBox) vista.lookup("#reopen-month-card");
         var fecharAno = (VBox) vista.lookup("#close-year-card");
         var estado = (Label) vista.lookup("#close-status");
+        var excessos = new VBox(6);
+        excessos.setId("close-excesses");
+        ((VBox) estado.getParent()).getChildren().add(excessos);
         estado.setText("O fecho impede alterações aos movimentos do mês. Podes reabrir um mês enquanto o ano estiver aberto.");
         var membro = movimentos.membro();
         var agregado = membro.getAgregado();
@@ -448,6 +451,7 @@ final class OrcamentosController {
         reabrirMes.getChildren().setAll(titulo("Reabrir período"), ControlosView.mensagem("Usa o mês selecionado."), reabrir);
         fecharAno.getChildren().setAll(titulo("Fecho anual"), anual, proximo, rever, anualBotao, proposta);
         Runnable atualizar = () -> {
+            excessos.getChildren().clear();
             periodo = meses.getValue();
             var faltam = fecho.mesesPorFecharNoAno(agregado, periodo.getYear(), movimentos.fechosPessoais());
             boolean bloqueado = !faltam.contains(periodo);
@@ -483,10 +487,13 @@ final class OrcamentosController {
             if (confirmar(vista, "Fechar o mês " + periodo + "?")) {
                 if (movimentos.usaPersistencia()) {
                     var resultado = fechoPersistido().fecharMes(agregado.getId(), periodo, LocalDateTime.now());
-                    estado.setText("Mês fechado e guardado no MySQL · "
-                            + resultado.movimentosAssociados().size() + " movimentos associados · "
-                            + resultado.excessosPorJustificar().size() + " excessos por justificar.");
                     atualizar.run();
+                    var pendentes = resultado.excessosPorJustificar();
+                    estado.setText("Mês fechado e guardado no MySQL · " + periodo
+                            + " · Movimentos associados " + resultado.movimentosAssociados().size()
+                            + " · Excessos por justificar " + pendentes.size()
+                            + (pendentes.isEmpty() ? "." : ". Abre um movimento para o justificar, se quiseres."));
+                    if (!pendentes.isEmpty()) movimentos.mostrarExcessos(excessos, pendentes, navegar);
                     return;
                 }
                 var configuracao = alertas.configuracaoDoMembro(membro, List.of());
@@ -535,7 +542,10 @@ final class OrcamentosController {
                 atualizar.run();
             }
         }));
-        meses.setOnAction(e -> atualizar.run());
+        meses.setOnAction(e -> {
+            if (gerir) estado.setText("Consulta o estado do período selecionado.");
+            atualizar.run();
+        });
         atualizar.run();
     }
 

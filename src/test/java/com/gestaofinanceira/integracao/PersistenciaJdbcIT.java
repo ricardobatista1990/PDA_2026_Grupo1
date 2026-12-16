@@ -894,6 +894,41 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void limitesPredefinidosAplicamSeAoRegistoEFechoSemApagarOsPersonalizados() {
+        var auth = autenticacao();
+        var casa = auth.registarContaPersistida("Titular", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var membro = auth.consultarParticipacaoPessoalPersistida();
+        var preferencias = AgregadoService.paraMySql(auth);
+        preferencias.guardarPreferenciasPersistidas(casa.getId(), membro.getId(), null, null, 120, 150, false);
+        var mes = YearMonth.now().minusMonths(1);
+        var rubrica = inserirRubricaDespesa();
+        var planos = new OrcamentoService(auth);
+        var plano = planos.criarOrcamento(casa.getId(), mes.getYear());
+        planos.adicionarLinha(plano.getId(), rubrica.getId(), new BigDecimal("120.00"));
+        planos.confirmarOrcamento(plano.getId());
+        var movimentos = new MovimentoService(auth);
+        var aviso = movimentos.registarMovimentoComAlerta(casa, rubrica, new BigDecimal("8.00"),
+                mes.atDay(1), "Aviso", null, true, null);
+        var excesso = movimentos.registarMovimentoComAlerta(casa, rubrica, new BigDecimal("2.00"),
+                mes.atDay(2), "Excesso", null, true, null);
+        assertEquals(Alerta.Tipo.AVISO, aviso.alerta().orElseThrow().tipo());
+        assertEquals(Alerta.Tipo.EXCESSO, excesso.alerta().orElseThrow().tipo());
+        var fechos = new FechoService(new DespesaRecorrenteService(true), auth);
+        var agora = LocalDateTime.now().withNano(0);
+        var fechado = fechos.fecharMes(casa.getId(), mes, agora);
+        assertEquals(1, fechado.excessosPorJustificar().size());
+        assertEquals(excesso.movimento().getId(), fechado.excessosPorJustificar().get(0).getId());
+        var guardada = preferencias.consultarPreferenciasPersistidas(casa.getId(), membro.getId()).alertas();
+        assertFalse(guardada.isAtivo());
+        assertEquals(120, guardada.getLimiarAviso());
+        assertEquals(150, guardada.getLimiarExcesso());
+        fechos.reabrirMes(casa.getId(), mes, agora.plusMinutes(1));
+        preferencias.guardarPreferenciasPersistidas(casa.getId(), membro.getId(), null, null, 120, 150, true);
+        assertTrue(fechos.fecharMes(casa.getId(), mes, agora.plusMinutes(2)).excessosPorJustificar().isEmpty());
+    }
+
+    @Test
     void alertasDoRegistoUsamOsLimiaresEOMesDosMovimentosGuardados() {
         var auth = autenticacao();
         var agregado = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();

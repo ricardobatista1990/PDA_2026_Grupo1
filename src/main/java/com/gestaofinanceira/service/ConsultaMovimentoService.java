@@ -98,13 +98,14 @@ public class ConsultaMovimentoService {
 
     public record ParcelaPessoal(BigDecimal percentagem, BigDecimal valor, String estado) {}
 
-    public record InformacaoMovimento(boolean dividida, String documento, List<Justificacao> justificacoes,
+    public record InformacaoMovimento(Movimento movimento, boolean dividida, String documento, List<Justificacao> justificacoes,
                                       Optional<ParcelaPessoal> parcela) {}
 
     /** A mesma autorização do histórico precede a leitura dos dados associados. */
     public InformacaoMovimento consultarInformacao(Long agregadoId, Long movimentoId) {
         return DatabaseConnection.inTransaction(() -> {
-            var justificacoes = consultarJustificacoes(agregadoId, movimentoId);
+            var movimento = consultarMovimento(agregadoId, movimentoId);
+            var justificacoes = List.copyOf(justificacaoDao.listarPorMovimento(movimentoId));
             var id = autenticacao.obterSessaoAtiva().orElseThrow().getUtilizador().getId();
             var partes = new com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl()
                     .listarPorMovimento(movimentoId);
@@ -113,7 +114,7 @@ public class ConsultaMovimentoService {
                             p.getEstadoDespesaDividida().getDesignacao())).findFirst();
             var documento = new com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl()
                     .procurarPorMovimento(movimentoId).map(pdf -> pdf.getNomeFicheiro()).orElse("Sem anexo");
-            return new InformacaoMovimento(!partes.isEmpty(), documento, justificacoes, parcela);
+            return new InformacaoMovimento(movimento, !partes.isEmpty(), documento, justificacoes, parcela);
         });
     }
 

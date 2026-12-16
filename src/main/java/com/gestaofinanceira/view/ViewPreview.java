@@ -1,5 +1,6 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.service.AgregadoService;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -423,31 +424,42 @@ public final class ViewPreview extends Application {
         @SuppressWarnings("unchecked")
         ComboBox<String> modo = (ComboBox<String>) vista.lookup("#budget-alert-mode");
         modo.setDisable(false);
-        modo.getItems().setAll("Ativo", "Inativo");
-        modo.setValue(configuracao.isAtivo() ? "Ativo" : "Inativo");
+        modo.getItems().setAll("Personalizados", "Predefinidos");
+        modo.setValue(configuracao.isAtivo() ? "Personalizados" : "Predefinidos");
+        modo.setAccessibleText("Limites dos avisos de orçamento");
         var campoAviso = (TextField) vista.lookup("#budget-warning-percent");
         var campoExcesso = (TextField) vista.lookup("#budget-warning-euros");
-        campoAviso.setDisable(false);
-        campoExcesso.setDisable(false);
-        campoAviso.setText(Integer.toString(configuracao.getLimiarAviso()));
-        campoExcesso.setText(Integer.toString(configuracao.getLimiarExcesso()));
-        status.setText("Tipo de trabalhador, rendimento e limiares guardados por participação.");
+        Runnable mostrarLimites = () -> {
+            boolean personalizados = "Personalizados".equals(modo.getValue());
+            campoAviso.setDisable(!personalizados);
+            campoExcesso.setDisable(!personalizados);
+            campoAviso.setText(Integer.toString(personalizados ? configuracao.getLimiarAviso()
+                    : ConfiguracaoAlertas.LIMIAR_AVISO_PREDEFINIDO));
+            campoExcesso.setText(Integer.toString(personalizados ? configuracao.getLimiarExcesso()
+                    : ConfiguracaoAlertas.LIMIAR_EXCESSO_PREDEFINIDO));
+            status.setText(personalizados ? "Os limites personalizados aplicam-se a esta participação."
+                    : "Os avisos usam os limites predefinidos. Os limites personalizados ficam guardados.");
+        };
+        modo.setOnAction(e -> mostrarLimites.run());
+        mostrarLimites.run();
         guardar.setText("Guardar preferências");
         ControlosView.acao(guardar, () -> {
             try {
                 String textoRendimento = rendimento.getText().trim().replace(',', '.');
                 BigDecimal valor = textoRendimento.isEmpty() ? null : new BigDecimal(textoRendimento);
-                int aviso = Integer.parseInt(campoAviso.getText().trim());
-                int excesso = Integer.parseInt(campoExcesso.getText().trim());
+                boolean ativo = "Personalizados".equals(modo.getValue());
+                int aviso = ativo ? Integer.parseInt(campoAviso.getText().trim()) : configuracao.getLimiarAviso();
+                int excesso = ativo ? Integer.parseInt(campoExcesso.getText().trim()) : configuracao.getLimiarExcesso();
                 var tipoEscolhido = tipos.stream().filter(tipo -> tipo.getDesignacao().equals(trabalhador.getValue()))
                         .findFirst().orElse(null);
-                boolean ativo = "Ativo".equals(modo.getValue());
                 ControlosView.executarConta(vista, guardar, status, () -> {
                     var servico = AgregadoService.paraMySql(conta.autenticacao());
                     servico.guardarPreferenciasPersistidas(membro.getAgregado().getId(), membro.getId(),
                             tipoEscolhido, valor, aviso, excesso, ativo);
                     return "Preferências guardadas no MySQL.";
                 }, mensagem -> {
+                    configuracao.definirLimiares(aviso, excesso);
+                    configuracao.setAtivo(ativo);
                     movimentos.membro().setTipoTrabalhador(tipoEscolhido);
                     movimentos.membro().setRendimentoMensal(valor);
                     status.setText(mensagem);

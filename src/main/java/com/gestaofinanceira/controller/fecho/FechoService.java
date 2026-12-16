@@ -1,5 +1,6 @@
 package com.gestaofinanceira.controller.fecho;
 
+import com.gestaofinanceira.controller.alertas.AlertaService;
 import com.gestaofinanceira.controller.alertas.JustificacaoService;
 import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.analise.Indicadores;
@@ -118,11 +119,8 @@ public class FechoService {
                     gravadas.addAll(justificacaoDao.listarPorMovimento(movimento.getId()));
                 }
             }
-            ConfiguracaoAlertas configuracao = configuracaoDao.procurarPorMembro(gestor.getId())
-                    .orElse(null);
-            if (configuracao == null || !configuracao.isAtivo()) {
-                configuracao = new ConfiguracaoAlertas(gestor);
-            }
+            var configuracoes = configuracaoDao.procurarPorMembro(gestor.getId()).stream().toList();
+            var configuracao = new AlertaService().configuracaoDoMembro(gestor, configuracoes);
             ResultadoFechoMes resultado = fecharMes(agregado, mes, agora, fechoDao.listarPorAgregado(agregadoId),
                     anuais, movimentos, lerLinhas(anuais), configuracao, gravadas);
             if (resultado.novo()) {

@@ -535,6 +535,7 @@ final class MovimentosController {
         if (conta.usaPersistencia()) {
             var consultaMySql = new ConsultaMovimentoService(conta.autenticacao());
             var informacao = consultaMySql.consultarInformacao(membro().getAgregado().getId(), selecionado.getId());
+            selecionado = informacao.movimento();
             selecionadoDividido = informacao.dividida();
             texto(vista, "movement-detail-sharing", informacao.dividida() ? "Partilhada" : "Não partilhada");
             texto(vista, "movement-detail-document", informacao.documento());
@@ -577,6 +578,12 @@ final class MovimentosController {
             botao(vista, "movement-edit").setDisable(true);
             botao(vista, "movement-remove").setDisable(true);
             texto(vista, "movement-detail-status", "Só o autor ou o gestor pode editar ou desativar o movimento.");
+            return;
+        }
+        if (selecionado.getFechoMensal() != null && selecionado.getFechoMensal().isBloqueado()) {
+            botao(vista, "movement-edit").setDisable(true);
+            botao(vista, "movement-remove").setDisable(true);
+            texto(vista, "movement-detail-status", "O mês está fechado. O movimento não pode ser alterado.");
             return;
         }
         if (conta.usaPersistencia() && selecionado.getDespesaRecorrente() != null) {
@@ -1134,6 +1141,10 @@ final class MovimentosController {
 
     CatalogoRubricasService catalogo() {
         return new CatalogoRubricasService(conta.autenticacao());
+    }
+
+    void mostrarExcessos(VBox lista, List<Movimento> excessos, Consumer<String> navegar) {
+        preencherLinhas(lista, excessos, navegar, "transaction");
     }
 
     private void preencherLinhas(VBox lista, List<Movimento> itens, Consumer<String> navegar, String estilo) {
