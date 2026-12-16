@@ -970,7 +970,7 @@ public final class ViewPreview extends Application {
         }
 
         for (String screenName : SCREENS.keySet()) {
-            for (double[] size : new double[][] {{1360, 765}, {1000, 700}, {650, 400}}) {
+            for (double[] size : new double[][] {{1366, 768}, {1360, 765}, {1000, 700}, {650, 400}}) {
                 // Cada captura de referência começa no mesmo contexto pessoal.
                 aggregateContext = false;
                 var testScene = new Scene(new VBox(), size[0], size[1]);
