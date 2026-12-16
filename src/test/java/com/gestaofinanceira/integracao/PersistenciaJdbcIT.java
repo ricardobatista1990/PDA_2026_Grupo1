@@ -322,6 +322,48 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void previaNaoGravaEValoresReabertosCoincidemComAReparticao() {
+        var auth = autenticacao();
+        auth.registarContaPersistida("Gestor", EMAIL, SENHA);
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var casa = AgregadoService.paraMySql(auth).criarAgregadoPersistido("Casa").getAgregado();
+        var planos = new OrcamentoService(auth);
+        var plano = planos.criarOrcamento(casa.getId(), 2026);
+        var propostas = new PropostaOrcamentoService(auth);
+        var tipos = new TipoRubricaDaoImpl().listarTodos();
+        var entrada = tipos.stream().filter(t -> TipoRubrica.RENDIMENTO.equals(t.getDesignacao())).findFirst().orElseThrow();
+        var dao = new RubricaDaoImpl();
+        var salario = dao.inserir(new Rubrica("Salário", entrada));
+        planos.adicionarLinha(plano.getId(), salario.getId(), new BigDecimal("18000.00"));
+        var comida = inserirRubricaDespesa();
+        var agua = dao.inserir(new Rubrica("Água", comida.getTipoRubrica()));
+        var luz = dao.inserir(new Rubrica("Luz", comida.getTipoRubrica()));
+        var rubricas = List.of(comida, agua, luz);
+        var atuais = planos.consultarDetalhe(plano.getId());
+        var limite = new BigDecimal("80.00");
+        var previa = propostas.gerarEmPartesIguais(plano, atuais, limite, rubricas);
+        assertEquals(new BigDecimal("4800.60"), previa.get(0).getValorPrevisto());
+        assertEquals(new BigDecimal("4798.80"), previa.get(2).getValorPrevisto());
+        var partes = new java.util.LinkedHashMap<Rubrica, BigDecimal>();
+        partes.put(agua, new BigDecimal("15.50"));
+        assertEquals(new BigDecimal("2790.00"),
+                propostas.gerarPorRubrica(plano, atuais, limite, partes).get(0).getValorPrevisto());
+        assertEquals(1, planos.consultarDetalhe(plano.getId()).size());
+
+        propostas.guardarPropostaEmPartesIguais(plano.getId(), limite, rubricas.stream().map(Rubrica::getId).toList());
+        var novaSessao = autenticacao();
+        novaSessao.iniciarSessaoPersistida(EMAIL, SENHA);
+        var gravadas = new OrcamentoService(novaSessao).consultarDetalhe(plano.getId());
+        assertEquals(4, gravadas.size());
+        for (var prevista : previa) {
+            var linha = gravadas.stream().filter(l -> l.getRubrica().equals(prevista.getRubrica())).findFirst().orElseThrow();
+            assertEquals(prevista.getValorPrevisto(), linha.getValorPrevisto());
+            assertEquals(prevista.getPercentagemRendimento(), linha.getPercentagemRendimento());
+            assertEquals(prevista.getValoresMensais(), linha.getValoresMensais());
+        }
+    }
+
+    @Test
     void soOConvidadoPodeConsultarEAceitarUmaPropostaPendenteConfirmada() {
         var gestor = autenticacao();
         gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
@@ -418,6 +460,7 @@ class PersistenciaJdbcIT {
         assertFalse(resultado.enviado());
         var id = resultado.conviteId();
         var data = dao.procurarPorId(id).orElseThrow().getDataEnvio();
+        assertEquals(0, data.getNano(), "O DATETIME do convite guarda segundos inteiros");
         assertThrows(IllegalStateException.class, () -> servico.convidarAdultoPersistido(grupo, destino));
         assertThrows(IllegalStateException.class, () -> DatabaseConnection.inTransaction(
                 () -> servico.reenviarConvitePersistido(grupo, id)));
@@ -451,6 +494,10 @@ class PersistenciaJdbcIT {
         var participacoes = new MembroDaoImpl().listarPorUtilizador(conta.getId());
         assertEquals(1, participacoes.size());
         assertEquals(grupo, participacoes.get(0).getAgregado().getId());
+        var envio = new ConviteDaoImpl().procurarPorId(resultado.conviteId()).orElseThrow().getDataEnvio();
+        assertEquals(0, envio.getNano());
+        assertEquals(envio, participacoes.get(0).getDataEntrada());
+        assertEquals(envio, conta.getDataRegisto());
         servico.cancelarConvitePersistido(resultado.conviteId());
         assertFalse(contas.procurarPorId(conta.getId()).orElseThrow().isAtivo());
     }

@@ -174,7 +174,9 @@ public class AgregadoService {
             var membros = new MembroDaoImpl();
             permissoes.validarSemDuplicados(grupo, destino,
                     pendentesNoPrazo(convites, convites.listarPorAgregado(grupoId)), membros.listarPorAgregado(grupoId));
-            var agora = LocalDateTime.now(relogio);
+            // O DATETIME do MySQL arredondaria o envio para o futuro a partir de meio segundo.
+            // A conta e a participação da criança usam o mesmo instante do convite.
+            var agora = LocalDateTime.now(relogio).withNano(0);
             var tipo = crianca ? catalogo.getTipoCrianca() : catalogo.getTipoAdulto();
             var convite = convites.inserir(new Convite(grupoId, tipo, catalogo.getConvitePendente(), destino, agora));
             if (convite.getId() == null) throw new DaoException("Não foi possível guardar o convite.");

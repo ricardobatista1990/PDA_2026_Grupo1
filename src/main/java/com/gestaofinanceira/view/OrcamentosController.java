@@ -253,12 +253,7 @@ final class OrcamentosController {
 
         var doAno = consultarLinhas(plano);
         exportar.setDisable(doAno.isEmpty());
-        var totais = orcamentos.calcularResumo(doAno);
-        resumo.getChildren().setAll(titulo("Resumo anual · " + plano.getAno()),
-                linha("Receitas previstas", moeda(totais.totalRendimentos())),
-                linha("Despesas previstas", moeda(totais.totalGastos())),
-                linha("Saldo previsto", moeda(totais.saldoPrevisto())),
-                ControlosView.mensagem(estadoPlano(plano) + (totais.isDeficitario() ? " · previsão deficitária" : "")));
+        preencherResumo(resumo, doAno, "Resumo anual · " + plano.getAno(), estadoPlano(plano));
         editor.getChildren().setAll(titulo("Rubricas e valores anuais"), estado);
         ComboBox<LinhaOrcamento> selecionada = new ComboBox<>();
         selecionada.setId("budget-selected-line");
@@ -384,6 +379,15 @@ final class OrcamentosController {
         editor.getChildren().addAll(rubricas, valores, acoes);
         ViewInputRules.configureNumberInput(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, true);
         carregar.fire();
+    }
+
+    void preencherResumo(VBox painel, List<LinhaOrcamento> linhas, String cabecalho, String descricao) {
+        var totais = orcamentos.calcularResumo(linhas);
+        painel.getChildren().setAll(titulo(cabecalho),
+                linha("Receitas previstas", moeda(totais.totalRendimentos())),
+                linha("Despesas previstas", moeda(totais.totalGastos())),
+                linha("Saldo previsto", moeda(totais.saldoPrevisto())),
+                ControlosView.mensagem(descricao + (totais.isDeficitario() ? " · previsão deficitária" : "")));
     }
 
     private void atualizarProjecao(BorderPane vista, GridPane projecao, LinhaOrcamento selecionada) {
