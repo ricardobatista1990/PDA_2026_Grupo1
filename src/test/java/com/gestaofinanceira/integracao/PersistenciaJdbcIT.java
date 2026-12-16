@@ -1,6 +1,8 @@
 package com.gestaofinanceira.integracao;
 
+import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
+import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
@@ -9,6 +11,8 @@ import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
+import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
 import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
@@ -22,6 +26,7 @@ import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.GestaoContasService;
+import com.gestaofinanceira.service.MovimentoService;
 import com.gestaofinanceira.service.NotificacaoService;
 import com.gestaofinanceira.service.recuperarPassword.ArmazenamentoCodigosEmMemoria;
 import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
@@ -29,11 +34,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.Objects;
@@ -167,6 +174,54 @@ class PersistenciaJdbcIT {
         }
         assertThrows(SecurityException.class, () -> catalogo.alternarAtivo(admin, criada));
         assertFalse(dao.procurarPorId(criada.getId()).orElseThrow().isAtivo());
+    }
+
+    @Test
+    void arranqueTornaVisiveisApenasAsOcorrenciasAtivasAteAoMesAtual() throws Exception {
+        var auth = autenticacao();
+        var conta = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA);
+        var agregado = conta.getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var administradorAuth = autenticacao();
+        GestaoContasService.paraMySql(administradorAuth)
+                .criarPrimeiroAdministradorPersistido("Administrador", "admin@example.net", null, SENHA);
+        var admin = administradorAuth.iniciarSessaoPersistida("admin@example.net", SENHA);
+        var catalogo = new CatalogoRubricasService(administradorAuth);
+        var tipo = catalogo.getTiposCatalogo().stream()
+                .filter(t -> TipoRubrica.GASTO.equals(t.getDesignacao())).findFirst().orElseThrow();
+        var rubrica = catalogo.criar(admin, "Mensalidade", tipo);
+
+        var inicio = LocalDate.of(2026, 1, 15);
+        var periodicidade = new PeriodicidadeDaoImpl().listarTodos().get(0);
+        var recorrencias = new DespesaRecorrenteService(true);
+        var movimentos = new MovimentoService(auth);
+        var ocorrencias = movimentos.registarSerie(agregado, rubrica, new BigDecimal("10.00"),
+                "Mensalidade", null, true, periodicidade.getId(), inicio, inicio.plusMonths(4), inicio, recorrencias);
+        var dao = new MovimentoDaoImpl();
+        assertTrue(dao.eliminar(ocorrencias.get(2).getId()));
+        assertFalse(dao.procurarPorId(ocorrencias.get(1).getId()).orElseThrow().isVisivel());
+
+        var hoje = inicio.plusMonths(3).withDayOfMonth(1);
+        assertThrows(SecurityException.class,
+                () -> new FechoService(recorrencias, administradorAuth).tornarVisiveisNoArranque(agregado.getId(), hoje));
+        var servico = new FechoService(recorrencias, auth);
+        try (var sql = base.createStatement()) {
+            sql.execute("ALTER TABLE movimento ADD CONSTRAINT impedir_visibilidade "
+                    + "CHECK (data_documento <> DATE '2026-04-15' OR NOT visivel)");
+            assertThrows(DaoException.class, () -> servico.tornarVisiveisNoArranque(agregado.getId(), hoje));
+            sql.execute("ALTER TABLE movimento DROP CONSTRAINT impedir_visibilidade");
+        }
+        assertFalse(dao.procurarPorId(ocorrencias.get(1).getId()).orElseThrow().isVisivel());
+
+        assertEquals(2, servico.tornarVisiveisNoArranque(agregado.getId(), hoje));
+        assertEquals(0, servico.tornarVisiveisNoArranque(agregado.getId(), hoje));
+        for (int indice : new int[]{0, 1, 3}) {
+            var guardada = dao.procurarPorId(ocorrencias.get(indice).getId()).orElseThrow();
+            assertTrue(guardada.isVisivel());
+            assertNull(guardada.getFechoMensal());
+        }
+        assertFalse(dao.procurarPorId(ocorrencias.get(2).getId()).orElseThrow().isVisivel());
+        assertFalse(dao.procurarPorId(ocorrencias.get(4).getId()).orElseThrow().isVisivel());
     }
 
     @Test

@@ -51,6 +51,30 @@ CREATE TABLE rubrica (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, tipo_rubrica_id BIGINT NOT NULL REFERENCES tipo_rubrica(id),
     nome VARCHAR(255) NOT NULL UNIQUE, categoria VARCHAR(50) NOT NULL, ativo BOOLEAN NOT NULL
 );
+CREATE TABLE orcamento_anual (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, agregado_id BIGINT NOT NULL REFERENCES agregado(id),
+    ano INT NOT NULL, data_confirmacao TIMESTAMP, data_fecho TIMESTAMP, ativo BOOLEAN NOT NULL
+);
+CREATE TABLE fecho_mensal (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, agregado_id BIGINT NOT NULL REFERENCES agregado(id),
+    ano INT NOT NULL, mes INT NOT NULL, data_fecho TIMESTAMP, data_reabertura TIMESTAMP
+);
+CREATE TABLE periodicidade (
+    id BIGINT PRIMARY KEY, designacao VARCHAR(50) NOT NULL, descricao VARCHAR(255) NOT NULL, numero_dias INT NOT NULL
+);
+CREATE TABLE despesa_recorrente (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, periodicidade_id BIGINT NOT NULL REFERENCES periodicidade(id),
+    data_inicio DATE NOT NULL, data_fim DATE NOT NULL, ativa BOOLEAN NOT NULL
+);
+CREATE TABLE movimento (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, utilizador_id BIGINT NOT NULL REFERENCES utilizador(id),
+    agregado_id BIGINT NOT NULL REFERENCES agregado(id), rubrica_id BIGINT NOT NULL REFERENCES rubrica(id),
+    fornecedor_id BIGINT, despesa_recorrente_id BIGINT REFERENCES despesa_recorrente(id),
+    fecho_mensal_id BIGINT REFERENCES fecho_mensal(id), valor DECIMAL(12,2) NOT NULL,
+    data_documento DATE NOT NULL, data_registo TIMESTAMP NOT NULL, descricao VARCHAR(120) NOT NULL,
+    nome_comercial VARCHAR(120), necessario BOOLEAN NOT NULL, visivel BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL
+);
+INSERT INTO periodicidade VALUES (61, 'Mensal', 'Mensal', 30);
 INSERT INTO tipo_rubrica VALUES (51, 'Despesa', 'Despesa'), (52, 'Rendimento', 'Rendimento');
 INSERT INTO tipo_utilizador VALUES
     (11, 'Adulto', 'Adulto', TRUE), (12, 'Crianca', 'Criança', TRUE), (13, 'Administrador', 'Administrador', TRUE);

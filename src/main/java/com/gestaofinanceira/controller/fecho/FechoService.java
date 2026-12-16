@@ -169,12 +169,33 @@ public class FechoService {
         });
     }
 
+    /** Atualiza as ocorrências em atraso de um agregado da sessão, sem fechar o mês. */
+    public int tornarVisiveisNoArranque(Long agregadoId, LocalDate hoje) {
+        Objects.requireNonNull(hoje, "Indica a data de hoje.");
+        return DatabaseConnection.inTransaction(() -> {
+            Membro membro = bloquearAgregadoEValidarParticipacao(agregadoId);
+            List<Movimento> ocultos = movimentoDao.listarRecorrentesOcultosAte(
+                    agregadoId, YearMonth.from(hoje).atEndOfMonth());
+            List<Movimento> alterados = tornarVisiveisNoArranque(membro.getAgregado(), hoje, ocultos);
+            guardarMovimentos(alterados);
+            return alterados.size();
+        });
+    }
+
     private Membro bloquearAgregadoEValidarGestor(Long agregadoId) {
+        Membro membro = bloquearAgregadoEValidarParticipacao(agregadoId);
+        if (!PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
+            throw new SecurityException("Apenas o Gestor ativo pode gerir os fechos.");
+        }
+        return membro;
+    }
+
+    private Membro bloquearAgregadoEValidarParticipacao(Long agregadoId) {
         if (autenticacao == null) {
             throw new IllegalStateException("Usa o serviço de fechos ligado ao MySQL.");
         }
         Sessao sessao = autenticacao.obterSessaoAtiva()
-                .orElseThrow(() -> new SecurityException("Inicia sessão para gerir os fechos."));
+                .orElseThrow(() -> new SecurityException("Inicia sessão para consultar o agregado."));
         if (agregadoId == null || sessao.getUtilizador().getId() == null) {
             throw new IllegalArgumentException("Indica o agregado e utiliza uma conta guardada.");
         }
@@ -182,9 +203,8 @@ public class FechoService {
                 .orElseThrow(() -> new IllegalArgumentException("O agregado não existe."));
         Membro membro = membroDao.procurarAtivoPorUtilizadorEAgregado(sessao.getUtilizador().getId(), agregadoId)
                 .orElseThrow(() -> new SecurityException("É necessária uma participação ativa no agregado."));
-        if (!agregado.isAtivo() || !membro.getUtilizador().podeManterSessao()
-                || !PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
-            throw new SecurityException("Apenas o Gestor ativo pode gerir os fechos.");
+        if (!agregado.isAtivo() || !membro.getUtilizador().podeManterSessao()) {
+            throw new SecurityException("É necessária uma participação ativa no agregado.");
         }
         return membro;
     }

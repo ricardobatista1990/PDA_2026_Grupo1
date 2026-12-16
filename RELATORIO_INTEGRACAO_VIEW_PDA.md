@@ -219,7 +219,7 @@ O perfil Maven de teste `jdbc-isolado` executa `PersistenciaJdbcIT` com H2 em mo
 mvn -Pjdbc-isolado test
 ```
 
-- Os cinco casos passaram: registo atómico e novo login, bloqueio persistido após falhas no perfil, rollback da participação quando falha a aceitação de um convite, recuperação com preservação do bloqueio administrativo e gestão de rubricas.
+- Os seis casos passaram: registo atómico e novo login, bloqueio persistido após falhas no perfil, rollback da participação quando falha a aceitação de um convite, recuperação com preservação do bloqueio administrativo, gestão de rubricas e disponibilização de ocorrências recorrentes.
 - A suite normal continua a executar os 122 testes existentes sem o perfil. A escrita no MySQL real continua a exigir um ambiente de testes autorizado.
 
 
@@ -228,3 +228,10 @@ mvn -Pjdbc-isolado test
 - `CatalogoRubricasService` confirma a conta de Administrador sob bloqueio e grava na mesma transação. Uma desativação ou mudança de tipo concorrente não pode ocorrer entre essa confirmação e a gravação.
 - `RubricaDaoImpl` lê a rubrica sob bloqueio durante a edição e a alteração de estado. Assim, alterar o estado de uma rubrica a partir de uma seleção antiga preserva o nome e o tipo entretanto gravados.
 - O teste JDBC isolado confirmou criação, rejeição de nome repetido, edição, desativação lógica, rollback de uma criação e recusa de escrita após desativar a conta noutra ligação. Falta ligar as ações ao ecrã administrativo e validar a escrita num MySQL de testes.
+
+
+## Ocorrências recorrentes ao reabrir a aplicação
+
+- `FechoService.tornarVisiveisNoArranque` tem uma versão JDBC que confirma a participação ativa da sessão no agregado e reutiliza a regra de recorrência para disponibilizar os movimentos até ao fim do mês atual. A autorização de Gestor continua a ser exigida para fechar e reabrir meses.
+- `MovimentoDaoImpl` carrega apenas ocorrências ativas, ocultas e elegíveis do agregado. A transação guarda as alterações de visibilidade em conjunto, sem criar fechos nem mexer nas ocorrências eliminadas ou futuras.
+- O teste JDBC isolado confirmou a releitura das novas flags, o rollback quando a gravação da segunda ocorrência falha, a recusa de acesso sem participação e a repetição sem alterações adicionais. Falta chamar o serviço no arranque da View e validar a escrita num MySQL de testes.

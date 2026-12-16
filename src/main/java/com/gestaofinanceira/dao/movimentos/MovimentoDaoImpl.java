@@ -151,6 +151,25 @@ public class MovimentoDaoImpl implements MovimentoDao {
         }
     }
 
+    public List<Movimento> listarRecorrentesOcultosAte(Long agregadoId, LocalDate fim) {
+        String sql = "SELECT * FROM movimento WHERE agregado_id = ? AND ativo = TRUE AND visivel = FALSE "
+                + "AND despesa_recorrente_id IS NOT NULL AND data_documento <= ? ORDER BY data_documento, id";
+        List<Movimento> lista = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, agregadoId);
+            ps.setDate(2, Date.valueOf(fim));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    lista.add(mapear(rs));
+                }
+            }
+            return lista;
+        } catch (SQLException e) {
+            throw new DaoException("Erro ao consultar ocorrências recorrentes ocultas.", e);
+        }
+    }
+
     @Override
     public List<Movimento> listarPorUtilizador(Long utilizadorId) {
         String sql = "SELECT * FROM movimento WHERE utilizador_id = ? AND ativo = TRUE ORDER BY data_documento DESC, id DESC";
