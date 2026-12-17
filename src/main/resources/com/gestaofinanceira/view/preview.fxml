@@ -147,11 +147,11 @@
                         <Label id="traffic-light-value" text="Atenção · 83%" accessibleText="Semáforo: Atenção, 83%" alignment="CENTER" maxWidth="Infinity"/>
                     </VBox>
                 </HBox>
-                <HBox id="dashboard-actions" alignment="CENTER_LEFT" spacing="12"
+                <VBox id="dashboard-actions" alignment="CENTER" spacing="8"
                       GridPane.rowIndex="2" GridPane.columnIndex="2">
-                    <Button id="go-group" text="Abrir agregado" wrapText="true" maxWidth="Infinity" HBox.hgrow="ALWAYS" styleClass="outline-button"/>
-                    <Button id="go-registar-movimento" text="+ Registar movimento" wrapText="true" maxWidth="Infinity" HBox.hgrow="ALWAYS" styleClass="action-button"/>
-                </HBox>
+                    <Button id="go-group" text="Abrir agregado" wrapText="true" maxWidth="Infinity" styleClass="outline-button"/>
+                    <Button id="go-registar-movimento" text="+ Registar movimento" wrapText="true" maxWidth="Infinity" styleClass="action-button"/>
+                </VBox>
             </GridPane>
         </VBox>
     </center>

@@ -92,7 +92,7 @@ public class NotificacaoOrcamentoService {
      * Os estados <b>Saiu</b> e <b>Removido</b>, um estado em falta ou desconhecido, ficam sempre de fora,
      * mesmo que a data de saída ainda não tenha sido registada.
      */
-    public List<Membro> destinatarios(OrcamentoAnual orcamento, List<Membro> membros) {
+    public static List<Membro> destinatarios(OrcamentoAnual orcamento, List<Membro> membros) {
         if (orcamento == null || membros == null) {
             throw new IllegalArgumentException("O orçamento e a lista de membros são obrigatórios.");
         }

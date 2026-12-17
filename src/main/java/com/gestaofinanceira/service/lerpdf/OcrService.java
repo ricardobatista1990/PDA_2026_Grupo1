@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.text.Normalizer;
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.util.Currency;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -52,6 +53,21 @@ public class OcrService {
     private static final Pattern PALAVRA_IVA = Pattern.compile("\\biva\\b");
     private static final Pattern VALOR = Pattern.compile(
             "(?<![\\d.,])(?:([-\\u2212])\\s*)?(\\d{1,3}(?:[ .]\\d{3})*[.,]\\d{2}|\\d+[.,]\\d{2})(?!\\d)");
+
+    // Evita interpretar palavras como "IVA" ou "com" como códigos monetários.
+    private static final Pattern MOEDA = Pattern.compile(
+            "(?im)^\\s*[a-z]{3}\\s*$|\\b(?:moeda|currency)\\s*:?\\s*([a-z]{3})\\b|\\b([a-z]{3})\\s*\\d+[.,]\\d{2}|\\d+[.,]\\d{2}\\s*([a-z]{3})\\b");
+
+    private boolean temMoedaEstrangeira(String texto) {
+        if (texto.chars().anyMatch(c -> c != '€' && Character.getType(c) == Character.CURRENCY_SYMBOL)) return true;
+        Matcher moeda = MOEDA.matcher(texto);
+        while (moeda.find()) {
+            String codigo = moeda.group().replaceAll("(?i)moeda|currency|[^a-z]", "").toUpperCase(Locale.ROOT);
+            if (!codigo.equals("EUR") && Currency.getAvailableCurrencies().stream()
+                    .anyMatch(c -> c.getCurrencyCode().equals(codigo))) return true;
+        }
+        return false;
+    }
 
     private final LeitorTextoPdf leitorDigital;
     private final LeitorTextoPdf leitorOcr;
@@ -105,7 +121,8 @@ public class OcrService {
         }
         leitura.setNif(procurarNif(texto));
         leitura.setData(procurarData(texto));
-        leitura.setTotal(procurarTotal(texto));
+        leitura.setMoedaEstrangeira(temMoedaEstrangeira(texto));
+        if (!leitura.isMoedaEstrangeira()) leitura.setTotal(procurarTotal(texto));
         leitura.setNomeComercial(primeiraLinha(texto));
         return leitura;
     }

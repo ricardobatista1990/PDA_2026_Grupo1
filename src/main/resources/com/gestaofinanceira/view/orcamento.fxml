@@ -7,7 +7,6 @@
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.ColumnConstraints?>
-<?import javafx.scene.layout.FlowPane?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
@@ -55,18 +54,18 @@
                             <ProgressBar progress="0.73" maxWidth="Infinity" styleClass="positive"/>
                         </VBox>
                     </VBox>
-                    <VBox id="annual-plan" GridPane.rowIndex="1" GridPane.columnIndex="2" alignment="CENTER_LEFT" spacing="14" styleClass="card, annual-plan">
+                    <VBox id="annual-plan" GridPane.valignment="TOP" maxHeight="-Infinity" GridPane.rowIndex="1" GridPane.columnIndex="2" alignment="TOP_LEFT" spacing="14" styleClass="card, annual-plan">
                         <Label id="budget-annual-title" text="Previsão anual · 2026" styleClass="section-title"/>
                         <Label text="O plano confirmado mantém os valores anuais por rubrica. A execução mensal é calculada a partir dele." wrapText="true" styleClass="small, muted"/>
-                        <HBox alignment="CENTER_LEFT" styleClass="data-row"><Label text="Rendimentos previstos"/><Region HBox.hgrow="ALWAYS"/><Label id="budget-annual-income" text="24.000 €" styleClass="positive"/></HBox>
-                        <HBox alignment="CENTER_LEFT" styleClass="data-row"><Label text="Gastos previstos"/><Region HBox.hgrow="ALWAYS"/><Label id="budget-annual-expenses" text="18.600 €"/></HBox>
-                        <HBox alignment="CENTER_LEFT" styleClass="data-row"><Label text="Saldo previsto"/><Region HBox.hgrow="ALWAYS"/><Label id="budget-annual-balance" text="5.400 €" styleClass="positive"/></HBox>
+                        <HBox alignment="CENTER_LEFT" styleClass="data-row"><Label wrapText="true" text="Rendimentos previstos"/><Region HBox.hgrow="ALWAYS"/><Label minWidth="-Infinity" id="budget-annual-income" text="24.000 €" styleClass="positive"/></HBox>
+                        <HBox alignment="CENTER_LEFT" styleClass="data-row"><Label wrapText="true" text="Gastos previstos"/><Region HBox.hgrow="ALWAYS"/><Label minWidth="-Infinity" id="budget-annual-expenses" text="18.600 €"/></HBox>
+                        <HBox alignment="CENTER_LEFT" styleClass="data-row"><Label wrapText="true" text="Saldo previsto"/><Region HBox.hgrow="ALWAYS"/><Label minWidth="-Infinity" id="budget-annual-balance" text="5.400 €" styleClass="positive"/></HBox>
                         <Label id="budget-annual-status" text="Valores de demonstração. A previsão mensal é calculada pelo serviço." wrapText="true" styleClass="caption, muted"/>
-                        <Region VBox.vgrow="ALWAYS"/>
-                        <FlowPane hgap="10" vgap="8" styleClass="responsive-actions">
-                            <Button id="go-orcamento-detalhe" text="Gerir orçamento" styleClass="outline-button"/><Button id="go-propostas" text="Ver propostas" styleClass="outline-button"/>
-                            <Button id="go-fecho" text="Fechar mês" styleClass="action-button"/>
-                        </FlowPane>
+                        <VBox spacing="8">
+                            <Button maxWidth="Infinity" id="go-orcamento-detalhe" text="Gerir orçamento" styleClass="outline-button"/>
+                            <Button maxWidth="Infinity" id="go-propostas" text="Ver propostas" styleClass="outline-button"/>
+                            <Button maxWidth="Infinity" id="go-fecho" text="Fechar mês" styleClass="action-button"/>
+                        </VBox>
                     </VBox>
                 </GridPane>
             </VBox>

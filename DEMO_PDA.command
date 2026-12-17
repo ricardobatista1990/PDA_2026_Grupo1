@@ -36,6 +36,8 @@ if ! "$bin/mysqladmin" --defaults-file="$base/admin.cnf" --socket="$socket" -uro
     "${servidor[@]}" --bind-address=127.0.0.1 --port=33467 --skip-name-resolve
 fi
 export DB_PASSWORD="$(cat "$base/cliente")"
+# Atualiza também as demonstrações locais criadas antes das notas e do histórico.
+"$bin/mysql" --defaults-file="$base/admin.cnf" --protocol=SOCKET --socket="$socket" -uroot gestao_financeira < database/PDA_D08_D10.sql
 export PDA_DEMO_LOCAL=1
 if [[ ! -f "$base/pronto" ]]; then
     mvn -B -ntp test-compile org.codehaus.mojo:exec-maven-plugin:3.5.0:exec \

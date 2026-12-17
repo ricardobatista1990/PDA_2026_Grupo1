@@ -16,6 +16,7 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
 import java.text.NumberFormat;
@@ -78,7 +79,7 @@ final class AgregadosController {
 
     private void mostrarGrupos(BorderPane vista, VBox corpo, String ecra, Consumer<String> navegar, List<Grupo> grupos) {
         var estado = (Label) vista.lookup("#page-subtitle");
-        var barra = new FlowPane(10, 6);
+        var barra = new FlowPane(10, 10);
         corpo.getChildren().add(1, barra);
         var servico = conta.servicos().agregados();
         AgregadoService.DetalheAgregado atual = null;
@@ -103,7 +104,7 @@ final class AgregadosController {
             nome.getStyleClass().add("soft-field");
             var criar = new Button("Criar agregado");
             criar.setId("group-create");
-            criar.getStyleClass().add("action-button");
+            criar.getStyleClass().add(grupos.isEmpty() ? "action-button" : "outline-button");
             acao(criar, () -> {
                 var texto = nome.getText();
                 executarConta(vista, criar, estado, () -> servico.criarAgregadoPersistido(texto), resultado -> {
@@ -111,7 +112,7 @@ final class AgregadosController {
                     navegar.accept("membros");
                 });
             });
-            barra.getChildren().addAll(nome, criar);
+            barra.getChildren().add(new HBox(8, nome, criar));
         }
         estado.setText(atual == null ? (grupos.isEmpty() ? "Sem agregado partilhado ativo." : "Escolhe um agregado.")
                 : atual.getAgregado().getNome() + " · " + YearMonth.now());
@@ -338,13 +339,20 @@ final class AgregadosController {
         ((Label) resumo.getChildren().get(0).lookup(".small")).setText(moeda.format(totais.ganhos()));
         ((Label) resumo.getChildren().get(1).lookup(".small")).setText(moeda.format(totais.gastos()));
         resumo.getChildren().remove(2, 4);
+        LayoutResponsivo.organizarGrelhaSimples(resumo, grelha.getColumnConstraints().size());
         var plano = (VBox) vista.lookup("#group-budget");
         plano.getChildren().remove(1, plano.getChildren().size());
+        var linhas = new VBox();
+        plano.getChildren().add(linhas);
         for (var rubrica : totais.rubricas()) {
-            plano.getChildren().add(mensagem(rubrica.rubrica().getNome() + " · " + moeda.format(rubrica.real())
-                    + " / " + moeda.format(rubrica.orcamentado())));
+            String nome = rubrica.rubrica().getNome();
+            String realizado = moeda.format(rubrica.real());
+            String previsto = moeda.format(rubrica.orcamentado());
+            var linha = linhaValores(nome, realizado + " / " + previsto);
+            detalhe(linha, nome + "\nRealizado " + realizado + "\nPrevisto " + previsto);
+            linhas.getChildren().add(linha);
         }
-        if (totais.rubricas().isEmpty()) plano.getChildren().add(mensagem("Sem valores neste mês."));
+        if (totais.rubricas().isEmpty()) linhas.getChildren().add(mensagem("Sem valores neste mês."));
         plano.getChildren().add(botao("Abrir orçamento", () -> navegar.accept("budget")));
         var despesas = (VBox) vista.lookup("#shared-expenses");
         despesas.getChildren().remove(1, despesas.getChildren().size());

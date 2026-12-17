@@ -71,9 +71,20 @@ public final class VerificarBaseDados {
             verificarColuna(ligacao, "utilizador", "bloqueio_temporario_ate", camposEmFalta);
             verificarColuna(ligacao, "codigo_recuperacao", "tentativas_falhadas", camposEmFalta);
             if (camposEmFalta.isEmpty()) {
-                System.out.println("Presentes os quatro campos do dump de 16/12 para contas e recuperação.");
+                System.out.println("Campos de contas e recuperação presentes.");
             } else {
                 System.out.println("Campos em falta: " + String.join(", ", camposEmFalta));
+            }
+
+            verificarColuna(ligacao, "movimento", "nota", camposEmFalta);
+            verificarColuna(ligacao, "aviso_utilizador", "id", camposEmFalta);
+            verificarColuna(ligacao, "aviso_utilizador", "utilizador_id", camposEmFalta);
+            verificarColuna(ligacao, "aviso_utilizador", "criado_em", camposEmFalta);
+            verificarColuna(ligacao, "aviso_utilizador", "mensagem", camposEmFalta);
+            if (camposEmFalta.stream().anyMatch(c -> c.equals("movimento.nota") || c.startsWith("aviso_utilizador."))) {
+                System.out.println("Notas e avisos incompletos. Verifica database/PDA_D08_D10.sql antes de testar convites e movimentos.");
+            } else {
+                System.out.println("Campos de notas e avisos presentes.");
             }
 
             boolean adulto = existeCatalogo(ligacao, "SELECT COUNT(*) FROM tipo_utilizador WHERE designacao = ? AND ativo = TRUE", "Adulto");

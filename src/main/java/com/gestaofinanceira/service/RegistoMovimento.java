@@ -1,0 +1,32 @@
+package com.gestaofinanceira.service;
+
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.movimentos.NotaMovimentoDao;
+import com.gestaofinanceira.model.movimentos.Movimento;
+
+import java.util.List;
+import java.util.function.Supplier;
+
+/** A operação original valida permissões e fechos antes de a nota ser gravada. */
+public final class RegistoMovimento {
+    private RegistoMovimento() {}
+
+    public static Movimento comNota(String nota, Supplier<Movimento> operacao) {
+        return DatabaseConnection.inTransaction(() -> {
+            var movimento = operacao.get();
+            if (nota != null) new NotaMovimentoDao().guardar(movimento.getId(), nota);
+            return movimento;
+        });
+    }
+
+    public static List<Movimento> serieComNota(String nota, Supplier<List<Movimento>> operacao) {
+        return DatabaseConnection.inTransaction(() -> {
+            var serie = operacao.get();
+            var dao = new NotaMovimentoDao();
+            if (!nota.isBlank()) {
+                for (var movimento : serie) dao.guardar(movimento.getId(), nota);
+            }
+            return serie;
+        });
+    }
+}

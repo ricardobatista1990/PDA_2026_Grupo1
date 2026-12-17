@@ -270,8 +270,10 @@ public final class AplicacaoPda extends Application {
         Node pageContent = view.getCenter();
         var scroll = new ScrollPane(pageContent);
         scroll.setFitToWidth(true);
-        scroll.setFitToHeight(true);
-        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        // Só os formulários de acesso precisam de ficar centrados na vertical.
+        // Nas restantes páginas, as listas determinam a altura do conteúdo.
+        scroll.setFitToHeight(pageContent.lookup("#auth-shell") != null);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
         scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
         scroll.getStyleClass().add("page-scroll");
         view.setCenter(scroll);
@@ -947,6 +949,7 @@ public final class AplicacaoPda extends Application {
                 new XYChart.Data<>("Out", 1190),
                 new XYChart.Data<>("Nov", 1215));
         chart.getData().setAll(expenses);
+        ControlosView.detalhesGrafico(expenses);
     }
 
     private void preencherDetalheMovimento(BorderPane view) {

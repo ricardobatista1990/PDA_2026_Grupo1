@@ -5,7 +5,6 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.RowConstraints;
 import javafx.scene.layout.VBox;
@@ -56,21 +55,13 @@ final class LayoutResponsivo {
             }
             case "goals" -> {
                 organizarGrelha(vistaAtiva, "#goals-grid", columns, celulasObjetivos(columns));
-                GridPane goalsGrid = (GridPane) vistaAtiva.lookup("#goals-grid");
-                if (goalsGrid != null) {
-                    int cardsRow = columns == 3 ? 1 : columns == 2 ? 2 : 3;
-                    goalsGrid.getRowConstraints().get(cardsRow).setVgrow(Priority.NEVER);
-                }
-                HBox goalCards = (HBox) vistaAtiva.lookup("#goal-cards");
-                if (goalCards != null) {
-                    goalCards.setSpacing(columns == 1 ? 10 : 16);
-                }
+                organizarGrelhaSimples((GridPane) vistaAtiva.lookup("#goal-cards"), columns);
                 organizarGrelhaFiltros(vistaAtiva.lookup(".goal-form-grid"), columns);
             }
-            case "analysis" -> organizarGrelha(vistaAtiva, "#analysis-grid", columns, celulasAnalise(columns));
+            case "analysis" -> organizarGrelha(vistaAtiva, "#analysis-grid", columns, celulasAnaliseEAgregado(columns));
             case "group" -> {
-                organizarGrelha(vistaAtiva, "#group-grid", columns, celulasAgregado(columns));
-                organizarGrelhaResumo(vistaAtiva.lookup("#group-summary"), columns);
+                organizarGrelha(vistaAtiva, "#group-grid", columns, celulasAnaliseEAgregado(columns));
+                organizarGrelhaSimples((GridPane) vistaAtiva.lookup("#group-summary"), columns == 3 ? 4 : columns);
             }
             case "movements" -> organizarGrelhaFiltros(vistaAtiva.lookup(".filter-grid"), Math.max(2, columns));
             default -> { }
@@ -85,7 +76,7 @@ final class LayoutResponsivo {
     private int[][] celulasOrcamento(int columns) {
         return switch (columns) {
             case 3 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {1, 0, 2}, {1, 2, 1}};
-            case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {2, 0, 2}, {3, 0, 2}};
+            case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 2}, {2, 0, 2}, {3, 0, 2}};
             default -> new int[][] {{0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}, {4, 0, 1}};
         };
     }
@@ -133,48 +124,17 @@ final class LayoutResponsivo {
     private int[][] celulasObjetivos(int columns) {
         return switch (columns) {
             case 3 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {1, 0, 3}, {2, 0, 3}};
-            case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {2, 0, 2}, {3, 0, 2}};
+            case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 2}, {2, 0, 2}, {3, 0, 2}};
             default -> new int[][] {{0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}, {4, 0, 1}};
         };
     }
 
-    private int[][] celulasAnalise(int columns) {
+    private int[][] celulasAnaliseEAgregado(int columns) {
         return switch (columns) {
             case 3 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {1, 0, 2}, {1, 2, 1}, {2, 0, 3}};
-            case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {2, 0, 2}, {3, 0, 2}, {4, 0, 2}};
+            case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 2}, {2, 0, 2}, {3, 0, 2}, {4, 0, 2}};
             default -> new int[][] {{0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}, {4, 0, 1}, {5, 0, 1}};
         };
-    }
-
-    private int[][] celulasAgregado(int columns) {
-        return switch (columns) {
-            case 3 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {1, 0, 2}, {1, 2, 1}, {2, 0, 3}};
-            case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {2, 0, 2}, {3, 0, 2}, {4, 0, 2}};
-            default -> new int[][] {{0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}, {4, 0, 1}, {5, 0, 1}};
-        };
-    }
-
-    private void organizarGrelhaResumo(Node node, int columns) {
-        if (!(node instanceof GridPane grid)) {
-            return;
-        }
-        int summaryColumns = columns == 3 ? 4 : columns;
-        grid.getColumnConstraints().clear();
-        for (int column = 0; column < summaryColumns; column++) {
-            var constraint = new ColumnConstraints();
-            constraint.setPercentWidth(100.0 / summaryColumns);
-            grid.getColumnConstraints().add(constraint);
-        }
-        grid.getRowConstraints().clear();
-        int rows = (int) Math.ceil(grid.getChildren().size() / (double) summaryColumns);
-        for (int row = 0; row < rows; row++) {
-            grid.getRowConstraints().add(new RowConstraints());
-        }
-        for (int index = 0; index < grid.getChildren().size(); index++) {
-            Node item = grid.getChildren().get(index);
-            GridPane.setRowIndex(item, index / summaryColumns);
-            GridPane.setColumnIndex(item, index % summaryColumns);
-        }
     }
 
     private void organizarGrelha(BorderPane view, String selector, int columns, int[][] positions) {
@@ -227,7 +187,7 @@ final class LayoutResponsivo {
         for (int index = 0; index < fieldColumns; index++) {
             var constraint = new ColumnConstraints();
             if (columns == 3) {
-                double[] widths = {36, 25, 23, 16};
+                double[] widths = {35, 27, 25, 13};
                 constraint.setPercentWidth(widths[index]);
             } else {
                 constraint.setPercentWidth(100.0 / columns);
@@ -262,7 +222,9 @@ final class LayoutResponsivo {
         }
     }
 
-    private void organizarGrelhaSimples(GridPane grid, int columns) {
+    static void organizarGrelhaSimples(GridPane grid, int columns) {
+        // O pedido de seleção de agregado substitui a grelha da página.
+        if (grid == null) return;
         columns = Math.min(columns, Math.max(1, grid.getChildren().size()));
         grid.getColumnConstraints().clear();
         for (int column = 0; column < columns; column++) {

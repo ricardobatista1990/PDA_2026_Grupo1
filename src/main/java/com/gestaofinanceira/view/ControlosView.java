@@ -2,10 +2,19 @@ package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.dao.DatabaseConnection;
 import javafx.concurrent.Task;
+import javafx.scene.Node;
+import javafx.scene.chart.XYChart;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.util.Duration;
 
+import java.text.NumberFormat;
+import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
@@ -18,6 +27,32 @@ final class ControlosView {
             });
 
     private ControlosView() {
+    }
+
+    static HBox linhaValores(String nome, String valor) {
+        var espaco = new Region();
+        HBox.setHgrow(espaco, Priority.ALWAYS);
+        var montante = new Label(valor);
+        montante.setMinWidth(Region.USE_PREF_SIZE);
+        var linha = new HBox(8, mensagem(nome), espaco, montante);
+        linha.getStyleClass().add("data-row");
+        return linha;
+    }
+
+    static void detalhe(Node elemento, String texto) {
+        var dica = new Tooltip(texto);
+        dica.setWrapText(true);
+        dica.setMaxWidth(310);
+        dica.setShowDelay(Duration.millis(300));
+        Tooltip.install(elemento, dica);
+    }
+
+    static void detalhesGrafico(XYChart.Series<String, Number> serie) {
+        var moeda = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-PT"));
+        for (var ponto : serie.getData()) {
+            String texto = ponto.getXValue() + " · " + moeda.format(ponto.getYValue());
+            detalhe(ponto.getNode(), texto);
+        }
     }
 
     static void executarEmSegundoPlano(Task<?> tarefa) {

@@ -188,6 +188,9 @@ public class GerirConvitesService {
                 var conta = contas.inserir(novaCrianca(nome, destino, senha, agora));
                 membros.inserir(membroCrianca(conta, grupo, convite, agora));
             }
+            new UtilizadorDaoImpl().procurarPorEmail(destino).ifPresent(conta ->
+                    new com.gestaofinanceira.dao.AvisoDao().guardar(conta.getId(),
+                            "Recebeste um convite para o agregado " + grupo.getNome() + "."));
             return new Envio(convite, gestor);
         });
         return enviarAposConfirmacao(envio);

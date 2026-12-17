@@ -69,6 +69,9 @@ import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import com.gestaofinanceira.service.AvisosFinanceiros;
+import com.gestaofinanceira.dao.movimentos.NotaMovimentoDao;
+import com.gestaofinanceira.service.RegistoMovimento;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -134,6 +137,25 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void historicoPaginadoNaoRepeteAvisosQuandoChegaUmNovo() {
+        var auth = autenticacao();
+        auth.registarContaPersistida("Teste", EMAIL, SENHA);
+        var id = auth.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador().getId();
+        var dao = new com.gestaofinanceira.dao.AvisoDao();
+        for (int i = 1; i <= 100; i++) dao.guardar(id, "Aviso " + i);
+        var primeira = AvisosFinanceiros.historico(auth, null);
+        assertEquals(50, primeira.avisos().size());
+        assertTrue(primeira.temMais());
+        assertEquals("Aviso 100", primeira.avisos().get(0).mensagem());
+        dao.guardar(id, "Novo");
+        var segunda = AvisosFinanceiros.historico(auth, primeira.avisos().get(49).id());
+        assertEquals(50, segunda.avisos().size());
+        assertFalse(segunda.temMais());
+        assertEquals("Aviso 50", segunda.avisos().get(0).mensagem());
+        assertEquals("Aviso 1", segunda.avisos().get(49).mensagem());
+    }
+
+    @Test
     void ligacaoPartilhadaSobreviveAoFechoPelosDaosEReverteFalhaInterna() throws Exception {
         var independente = DatabaseConnection.getConnection();
         independente.close();
@@ -188,6 +210,16 @@ class PersistenciaJdbcIT {
         var agora = LocalDateTime.now().withNano(0);
         var movimento = new MovimentoService(auth).registarMovimento(casa, inserirRubricaDespesa(),
                 BigDecimal.TEN, data, "Compra", null, true, null);
+        var notas = new NotaMovimentoDao();
+        RegistoMovimento.comNota(" compra semanal ", () -> movimento);
+        assertEquals("compra semanal", notas.ler(movimento.getId()));
+        reverterDepoisDe(() -> {
+            RegistoMovimento.comNota("alterada", () -> movimento);
+            assertEquals("alterada", notas.ler(movimento.getId()));
+        });
+        assertEquals("compra semanal", notas.ler(movimento.getId()));
+        RegistoMovimento.comNota("", () -> movimento);
+        assertEquals("", notas.ler(movimento.getId()));
         var motivo = new MotivoJustificacaoDaoImpl().inserir(new MotivoJustificacao("Imprevisto", "Despesa inesperada"));
         var nota = new JustificacaoService(new AlertaService(), auth)
                 .justificar(casa.getId(), movimento.getId(), motivo.getId(), "Reparação urgente");
@@ -414,9 +446,17 @@ class PersistenciaJdbcIT {
         var outro = new PropostaOrcamentoService(gestor);
         assertTrue(outro.listarPropostasPendentes().isEmpty());
         assertThrows(SecurityException.class, () -> outro.responderProposta(proposta, true));
-        assertEquals(1, propostas.consultarPropostaPendente(membro.getId(), plano.getId()).size());
+        var linha = propostas.consultarPropostaPendente(membro.getId(), plano.getId()).get(0);
+        assertThrows(SecurityException.class, () -> outro.sugerirValor(proposta, linha.getId(), 1, BigDecimal.TEN));
+        assertThrows(IllegalArgumentException.class, () -> propostas.sugerirValor(proposta, -1L, 1, BigDecimal.TEN));
+        propostas.sugerirValor(proposta, linha.getId(), 1, BigDecimal.TEN);
+        assertEquals(1, propostas.listarPropostasPendentes().size());
+        assertTrue(AvisosFinanceiros.historico(gestor, null).avisos().get(0).mensagem().contains("10,00 €"));
+        assertTrue(AvisosFinanceiros.historico(convidado, null).avisos().isEmpty());
         reverterDepoisDe(() -> {
             propostas.responderProposta(proposta, false);
+            assertTrue(AvisosFinanceiros.historico(gestor, null).avisos().get(0).mensagem().contains("recusou"));
+            assertThrows(IllegalStateException.class, () -> propostas.sugerirValor(proposta, linha.getId(), 1, BigDecimal.TEN));
             var recusado = new MembroDaoImpl().procurarPorId(membro.getId()).orElseThrow();
             assertEquals("Rejeitada", recusado.getEstadoParticipacao().getDesignacao());
             assertNull(recusado.getDataSaida());
@@ -660,7 +700,7 @@ class PersistenciaJdbcIT {
     }
 
     @Test
-    void arranqueTornaVisiveisApenasAsOcorrenciasAtivasAteAoMesAtual() throws Exception {
+    void arranqueTornaVisiveisApenasAsOcorrenciasAtivasAteAoDiaAtual() throws Exception {
         var auth = autenticacao();
         var conta = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA);
         var agregado = conta.getAgregado();
@@ -684,7 +724,7 @@ class PersistenciaJdbcIT {
         assertTrue(dao.eliminar(ocorrencias.get(2).getId()));
         assertFalse(dao.procurarPorId(ocorrencias.get(1).getId()).orElseThrow().isVisivel());
 
-        var hoje = inicio.plusMonths(3).withDayOfMonth(1);
+        var hoje = inicio.plusMonths(3);
         assertThrows(SecurityException.class,
                 () -> new FechoService(recorrencias, administradorAuth).tornarVisiveisNoArranque(agregado.getId(), hoje));
         var servico = new FechoService(recorrencias, auth);
@@ -696,7 +736,9 @@ class PersistenciaJdbcIT {
         }
         assertFalse(dao.procurarPorId(ocorrencias.get(1).getId()).orElseThrow().isVisivel());
 
-        assertEquals(2, servico.tornarVisiveisNoArranque(agregado.getId(), hoje));
+        assertEquals(1, servico.tornarVisiveisNoArranque(agregado.getId(), hoje.minusDays(1)));
+        assertFalse(dao.procurarPorId(ocorrencias.get(3).getId()).orElseThrow().isVisivel());
+        assertEquals(1, servico.tornarVisiveisNoArranque(agregado.getId(), hoje));
         assertEquals(0, servico.tornarVisiveisNoArranque(agregado.getId(), hoje));
         for (int indice : new int[]{0, 1, 3}) {
             var guardada = dao.procurarPorId(ocorrencias.get(indice).getId()).orElseThrow();
@@ -1047,6 +1089,8 @@ class PersistenciaJdbcIT {
         var referencia = new RegistoFaturaService(novaSessao)
                 .consultarReferenciaPdf(casa.getId(), compra.getId()).orElseThrow();
         assertEquals("/teste/compra.pdf", referencia.caminho());
+        assertEquals(rubrica.getId(), faturas.sugerirPorCae(casa.getId(), "47111").orElseThrow().getId());
+        assertTrue(faturas.sugerirPorCae(casa.getId(), "99999").isEmpty());
         assertEquals(nif, dao.procurarPorId(compra.getId()).orElseThrow().getFornecedor().getNif());
         assertEquals(1, fornecedores.listarTodos().size());
         assertEquals(1, documentos.listarTodos().size());
@@ -1176,6 +1220,8 @@ class PersistenciaJdbcIT {
                 mes.atDay(1), "Aviso", null, true, null);
         var excesso = movimentos.registarMovimentoComAlerta(casa, rubrica, new BigDecimal("2.00"),
                 mes.atDay(2), "Excesso", null, true, null);
+        assertEquals(2, AvisosFinanceiros.historico(auth, null).avisos().size());
+        assertTrue(AvisosFinanceiros.historico(auth, null).avisos().get(0).mensagem().contains(excesso.mensagem()));
         assertEquals(Alerta.Tipo.AVISO, aviso.alerta().orElseThrow().tipo());
         assertEquals(Alerta.Tipo.EXCESSO, excesso.alerta().orElseThrow().tipo());
         var fechos = new FechoService(new DespesaRecorrenteService(true), auth);

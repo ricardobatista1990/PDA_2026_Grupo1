@@ -39,15 +39,14 @@ Acompanhar a cor com texto, valor ou ícone identificado. Exemplo: em espaço re
 
 | Uso | Fonte e tamanho |
 | --- | --- |
-| Título de ecrã e números principais | Poppins semibold, 32 |
-| Títulos de secção | Plus Jakarta Sans semibold, 20 |
-| Texto corrente | Inter regular, 16 |
-| Texto secundário | Inter regular, 14 |
+| Título de ecrã e números principais | Poppins semibold, 26 e 24 |
+| Títulos de secção | Plus Jakarta Sans semibold, 17 |
+| Texto corrente nas páginas internas | Inter regular, 14 |
 | Legendas e metadados | Inter regular, 12 |
-| Botões | Inter semibold, 14 |
+| Botões de ação | Inter semibold, 13 |
 
 - Usar 8, 12 e 16 como espaçamentos de componentes. Alinhar conteúdos à grelha e usar o espaçamento do frame para separar secções.
-- Os controlos normais têm pelo menos 44 e os compactos usam 36 quando o desenho pede. O raio habitual é 8 em botões e campos e 12 em cartões. Os painéis maiores do Dashboard usam 22.
+- Os campos e botões de ação usam 38 px de altura mínima. O raio habitual é 8 em botões e campos e 12 em cartões.
 - As ações principais dos formulários devem permanecer visíveis no tamanho normal do Mac. Opções secundárias podem ficar recolhidas sob um rótulo explícito e acessível.
 - Usar as fontes locais do projeto. Exportar os ícones do Figma e guardar os recursos no projeto, com nomes descritivos. A amostra tem os ícones da própria referência.
 
@@ -84,10 +83,11 @@ Acompanhar a cor com texto, valor ou ícone identificado. Exemplo: em espaço re
 ## Layout e redimensionamento
 
 - Usar a mesma grelha para indicadores, cartões e rodapé. Um painel pode ocupar duas colunas, desde que comece e termine nas linhas da grelha. Evitar filas que inventam novas larguras e deixam vãos desalinhados.
-- Ajudar a leitura com margens coerentes. Em janelas altas, deixar os painéis centrais crescer para que o rodapé e «Ajuda e suporte» fiquem perto da margem inferior.
+- Dar espaço ao conteúdo com as margens de `.content` e `.card` em `margem.css`. Deixar as listas definir a altura dos cartões. Usar o scroll da página para alcançar a última linha, mesmo com os alertas abertos. Apenas os formulários de acesso ficam centrados na vertical.
+- Usar `ControlosView.linhaValores` para alinhar o nome à esquerda e o valor à direita. Usar `ControlosView.detalhe` para informação adicional ao passar o rato. As ações essenciais devem continuar visíveis sem essa ajuda.
 - No Mac, abrir em 16:9, com largura adaptada ao ecrã, espaço para as janelas recentes à esquerda e botões nativos visíveis. O ponto de partida é até 1360 × 765. Em outros sistemas, manter o tamanho inicial da plataforma.
 - No Dashboard, a grelha tem três colunas a partir de 1120, duas de 910 a 1119 e uma abaixo de 910. Abaixo de 800 de altura, apertar o espaçamento vertical. Testar a abertura do Mac sem barra e permitir rolagem vertical só quando o conteúdo precisar. Evitar rolagem horizontal.
-- Preservar números, percentagens e ações essenciais. O botão «Registar movimento» pode quebrar em duas linhas. O Semáforo mostra apenas a percentagem quando a frase completa não cabe. Verificar os textos mais compridos do fluxo.
+- Preservar números, percentagens e ações essenciais. No painel pessoal, colocar «Abrir agregado» e «Registar movimento» um por baixo do outro. O Semáforo pode ocupar duas linhas. Verificar os textos mais compridos do fluxo.
 
 ## Como trabalhar no exemplo aprovado
 

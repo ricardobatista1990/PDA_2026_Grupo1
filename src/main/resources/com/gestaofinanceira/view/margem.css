@@ -37,16 +37,6 @@
     -fx-background-color: -margem-action;
 }
 
-.margem.agregado .group-metric {
-    -fx-min-height: 96;
-    -fx-padding: 12;
-}
-
-.margem.agregado .group-panel,
-.margem.agregado .shared-panel {
-    -fx-min-height: 260;
-}
-
 .margem.agregado .group-summary {
     -fx-min-height: 72;
     -fx-padding: 10 16;
@@ -131,8 +121,9 @@
 }
 
 .margem .content {
-    -fx-padding: 29 44 24 39;
+    -fx-padding: 26 32 32;
     -fx-spacing: 20;
+    -fx-font-size: 14px;
 }
 
 .margem .card {
@@ -140,8 +131,8 @@
     -fx-background-radius: 12;
     -fx-border-color: -margem-border;
     -fx-border-radius: 12;
-    -fx-padding: 16;
-    -fx-spacing: 8;
+    -fx-padding: 18;
+    -fx-spacing: 12;
 }
 
 .margem .month-cell {
@@ -182,13 +173,13 @@
 /* Tipografia e ações reutilizáveis. */
 .margem .page-title {
     -fx-font-family: "Poppins SemiBold";
-    -fx-font-size: 32px;
+    -fx-font-size: 26px;
     -fx-font-weight: normal;
 }
 
 .margem .section-title {
     -fx-font-family: "Plus Jakarta Sans";
-    -fx-font-size: 20px;
+    -fx-font-size: 17px;
     -fx-font-weight: 600;
 }
 
@@ -204,11 +195,11 @@
 
 .margem .action-button,
 .margem .outline-button {
-    -fx-min-height: 44;
+    -fx-min-height: 38;
     -fx-background-radius: 8;
     -fx-border-radius: 8;
-    -fx-padding: 8 16;
-    -fx-font-size: 14px;
+    -fx-padding: 6 13;
+    -fx-font-size: 13px;
     -fx-font-weight: 600;
 }
 
@@ -290,7 +281,7 @@
 
 /* Ecrãs principais: cabeçalho, filtros e grelhas partilhadas. */
 .margem .page-header {
-    -fx-padding: 0 0 22;
+    -fx-padding: 0 0 14;
     -fx-border-color: transparent transparent -margem-border transparent;
 }
 
@@ -308,19 +299,15 @@
 }
 
 .margem .annual-metric {
-    -fx-min-height: 136;
-    -fx-padding: 14 16;
-    -fx-spacing: 8;
-    -fx-background-radius: 22;
-    -fx-border-radius: 22;
+    -fx-spacing: 5;
+    -fx-padding: 15 18;
 }
 
 .margem .annual-metric .section-title {
-    -fx-font-size: 20px;
-}
-
-.margem .compact-value {
-    -fx-font-size: 24px;
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-text-fill: -margem-muted;
+    -fx-wrap-text: true;
 }
 
 .margem .status-line {
@@ -340,25 +327,19 @@
 }
 
 .margem .soft-field {
-    -fx-min-height: 44;
-    -fx-pref-height: 44;
+    -fx-min-height: 38;
+    -fx-pref-height: 38;
     -fx-background-color: -margem-soft;
     -fx-background-radius: 8;
     -fx-border-color: -margem-border;
     -fx-border-radius: 8;
-    -fx-padding: 8 12;
+    -fx-padding: 6 10;
     -fx-font-size: 14px;
 }
 
 .margem .combo-box.soft-field,
 .margem .date-picker.soft-field {
-    -fx-min-height: 44;
-    -fx-pref-height: 44;
-    -fx-background-color: -margem-soft;
-    -fx-background-radius: 8;
-    -fx-border-color: -margem-border;
-    -fx-border-radius: 8;
-    -fx-font-size: 14px;
+    -fx-padding: 0;
 }
 
 .margem .combo-box.soft-field > .list-cell {
@@ -429,23 +410,18 @@
 }
 
 .margem .filter-button {
-    -fx-min-width: 112;
+    -fx-min-width: 86;
     -fx-max-width: Infinity;
     -fx-alignment: center;
 }
 
 .margem .history-panel {
-    -fx-min-height: 310;
-    -fx-padding: 16;
-    -fx-background-radius: 22;
-    -fx-border-radius: 22;
+    -fx-spacing: 14;
 }
 
 .margem .history-row {
-    -fx-min-height: 52;
-    -fx-padding: 8 10;
-    -fx-border-color: -margem-border;
-    -fx-border-radius: 6;
+    -fx-padding: 9 12;
+    -fx-border-color: transparent transparent -margem-border transparent;
 }
 
 .margem .history-row:focused,
@@ -465,23 +441,11 @@
 }
 
 .margem .annual-plan {
-    -fx-min-height: 240;
-    -fx-background-radius: 22;
-    -fx-border-radius: 22;
+    -fx-spacing: 12;
 }
 
 .margem .goal-card {
-    -fx-min-height: 180;
-    -fx-background-radius: 22;
-    -fx-border-radius: 22;
-}
-
-.margem .goal-cards {
-    -fx-fill-height: true;
-}
-
-.margem .goal-cards .goal-card {
-    -fx-max-width: Infinity;
+    -fx-min-width: 0;
 }
 
 .margem .goal-progress {
@@ -489,13 +453,22 @@
 }
 
 .margem .chart-panel {
-    -fx-min-height: 300;
-    -fx-padding: 16;
+    -fx-spacing: 12;
 }
 
 .margem .margem-chart {
     -fx-background-color: transparent;
     -fx-padding: 8 12 4 4;
+}
+
+.margem .margem-chart .axis {
+    -fx-tick-label-fill: -margem-muted;
+    -fx-font-size: 12px;
+}
+
+.margem .margem-chart .chart-line-symbol:hover {
+    -fx-background-color: -margem-action-hover, -margem-action;
+    -fx-cursor: crosshair;
 }
 
 .margem .margem-chart .chart-plot-background {
@@ -528,10 +501,7 @@
 }
 
 .margem .alert-panel {
-    -fx-min-height: 300;
-    -fx-padding: 16;
-    -fx-background-radius: 22;
-    -fx-border-radius: 22;
+    -fx-spacing: 14;
 }
 
 .margem .soft-summary {
@@ -543,7 +513,7 @@
 /* Dashboard: cabeçalho, dados financeiros e rodapé. */
 .margem .dashboard-header {
     -fx-spacing: 10;
-    -fx-padding: 0 0 22;
+    -fx-padding: 0 0 14;
     -fx-border-color: transparent transparent -margem-border transparent;
 }
 
@@ -564,43 +534,58 @@
 .margem .warning { -fx-text-fill: -margem-warning-text; }
 
 .margem .card.metric {
-    -fx-min-height: 147;
-    -fx-spacing: 13;
+    -fx-spacing: 5;
+    -fx-padding: 16 18;
 }
 
 .margem .metric-value {
     -fx-font-family: "Poppins SemiBold";
-    -fx-font-size: 32px;
+    -fx-font-size: 24px;
     -fx-font-weight: normal;
 }
 
 .margem .card.dashboard-panel {
-    -fx-min-height: 330;
-    -fx-padding: 22;
-    -fx-border-color: #e4ebe7;
-    -fx-border-radius: 22;
-    -fx-background-radius: 22;
-    -fx-spacing: 24;
+    -fx-spacing: 16;
 }
 
-.margem .dashboard-panel .section-title {
-    -fx-font-size: 20px;
+.margem #budget-panel {
+    -fx-spacing: 22;
+}
+
+.margem #traffic-light-value {
+    -fx-text-alignment: center;
+    -fx-font-size: 13px;
 }
 
 .margem .card.activity {
-    -fx-padding: 19 15;
-    -fx-spacing: 12;
+    -fx-spacing: 10;
 }
 
 .margem .budget-row {
-    -fx-min-height: 66;
-    -fx-padding: 0 40 0 0;
+    -fx-spacing: 6;
+}
+
+.margem .budget-row .data-row {
+    -fx-padding: 0;
+    -fx-min-height: 0;
+    -fx-border-width: 0;
+}
+
+.margem .alert-entry {
+    -fx-padding: 0 0 12;
+    -fx-border-color: transparent transparent -margem-border transparent;
+}
+
+.margem .alert-entry .text-link {
+    -fx-padding: 4 0;
+    -fx-alignment: center-left;
+    -fx-min-height: 28;
 }
 
 .margem .progress-bar {
-    -fx-min-height: 8;
-    -fx-pref-height: 8;
-    -fx-max-height: 8;
+    -fx-min-height: 6;
+    -fx-pref-height: 6;
+    -fx-max-height: 6;
 }
 
 .margem .progress-bar .track {
@@ -625,10 +610,8 @@
 }
 
 .margem .transaction {
-    -fx-min-height: 69;
-    -fx-padding: 10 14;
-    -fx-border-color: -margem-border;
-    -fx-border-radius: 9;
+    -fx-padding: 6 8;
+    -fx-border-color: transparent transparent -margem-border transparent;
 }
 
 .margem .transaction-icon {
@@ -666,11 +649,6 @@
 .margem.compact .page-grid {
     -fx-hgap: 12;
     -fx-vgap: 12;
-}
-
-.margem.compact .annual-metric {
-    -fx-min-height: 112;
-    -fx-padding: 12;
 }
 
 .margem.compact .filter-panel,
@@ -721,14 +699,6 @@
     -fx-padding: 12;
 }
 
-.margem.narrow .goal-card {
-    -fx-min-height: 190;
-}
-
-.margem.narrow .goal-cards {
-    -fx-spacing: 8;
-}
-
 .margem.narrow .goal-form-grid .button {
     -fx-max-width: Infinity;
 }
@@ -741,22 +711,8 @@
     -fx-translate-x: 0;
 }
 
-.margem.compact .card.metric {
-    -fx-min-height: 100;
-    -fx-spacing: 8;
-}
-
 .margem.compact .summary-panel {
     -fx-padding: 12;
-}
-
-.margem.compact .budget-row {
-    -fx-padding: 0;
-}
-
-.margem.short-window .content {
-    -fx-padding: 16 24 20;
-    -fx-spacing: 12;
 }
 
 .margem.short-window .dashboard-header {
@@ -764,27 +720,11 @@
     -fx-spacing: 4;
 }
 
-.margem.short-window .card.metric {
-    -fx-min-height: 108;
-    -fx-spacing: 6;
-}
-
-.margem.short-window .card.dashboard-panel {
-    -fx-min-height: 265;
-    -fx-padding: 15;
-    -fx-spacing: 12;
-}
-
-.margem.short-window .budget-row {
-    -fx-min-height: 54;
-}
-
 .margem.short-window .summary-panel {
     -fx-min-height: 72;
 }
 
 .margem #dashboard-actions .button {
-    -fx-padding: 8 12;
     -fx-text-alignment: center;
 }
 
@@ -825,8 +765,10 @@
 
 /* Ecrãs dos cartões V01–V07. Formulários e tabelas de demonstração partilham estes estilos. */
 .margem .data-row {
-    -fx-min-height: 42;
-    -fx-padding: 7 10;
+    -fx-alignment: center-left;
+    -fx-min-height: 36;
+    -fx-padding: 6 2;
+    -fx-spacing: 8;
     -fx-border-color: transparent transparent -margem-border transparent;
 }
 .margem .prototype-card {
@@ -960,23 +902,10 @@
     -fx-opacity: 0;
 }
 
-.margem.short-window .page-body {
-    -fx-spacing: 10;
-}
 .margem.short-window .card {
-    -fx-padding: 12;
-    -fx-spacing: 7;
+    -fx-padding: 15 17;
 }
-.margem.short-window .soft-field {
-    -fx-min-height: 38;
-    -fx-pref-height: 38;
-    -fx-padding: 6 10;
-}
-.margem.short-window .combo-box.soft-field,
-.margem.short-window .date-picker.soft-field {
-    -fx-min-height: 38;
-    -fx-pref-height: 38;
-}
+
 .margem.short-window .form-grid {
     -fx-vgap: 6;
 }
@@ -984,8 +913,8 @@
     -fx-pref-height: 54;
 }
 .margem.short-window .content {
-    -fx-padding: 12 20 12;
-    -fx-spacing: 8;
+    -fx-padding: 20 24 26;
+    -fx-spacing: 16;
 }
 .margem.short-window .page-header {
     -fx-padding: 0 0 12;

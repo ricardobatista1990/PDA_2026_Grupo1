@@ -22,6 +22,11 @@ CREATE TABLE utilizador (
     bloqueado BOOLEAN NOT NULL, data_bloqueio TIMESTAMP, ativo BOOLEAN NOT NULL,
     bloqueio_administrativo BOOLEAN NOT NULL DEFAULT FALSE, bloqueio_temporario_ate TIMESTAMP
 );
+CREATE TABLE aviso_utilizador (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, utilizador_id BIGINT NOT NULL REFERENCES utilizador(id),
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, mensagem TEXT NOT NULL
+);
+CREATE INDEX ix_aviso_utilizador ON aviso_utilizador(utilizador_id, id);
 CREATE TABLE estado_convite (
     id BIGINT PRIMARY KEY, designacao VARCHAR(50) NOT NULL,
     descricao VARCHAR(255) NOT NULL, ativo BOOLEAN NOT NULL
@@ -105,7 +110,8 @@ CREATE TABLE movimento (
     fornecedor_id BIGINT REFERENCES fornecedor(id), despesa_recorrente_id BIGINT REFERENCES despesa_recorrente(id),
     fecho_mensal_id BIGINT REFERENCES fecho_mensal(id), valor DECIMAL(12,2) NOT NULL,
     data_documento DATE NOT NULL, data_registo TIMESTAMP NOT NULL, descricao VARCHAR(255) NOT NULL,
-    nome_comercial VARCHAR(255), necessario BOOLEAN NOT NULL, visivel BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL
+    nome_comercial VARCHAR(255), necessario BOOLEAN NOT NULL, visivel BOOLEAN NOT NULL, ativo BOOLEAN NOT NULL,
+    nota TEXT
 );
 CREATE TABLE documento_pdf (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,

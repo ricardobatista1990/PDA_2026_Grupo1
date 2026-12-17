@@ -52,7 +52,7 @@
                         <ProgressBar progress="0.82" maxWidth="Infinity" styleClass="warning"/><Label text="82% do limite" styleClass="caption, warning"/>
                     </VBox>
                 </VBox>
-                <VBox id="shared-expenses" GridPane.rowIndex="1" GridPane.columnIndex="2" spacing="12" styleClass="card, shared-panel">
+                <VBox id="shared-expenses" GridPane.valignment="TOP" maxHeight="-Infinity" GridPane.rowIndex="1" GridPane.columnIndex="2" spacing="12" styleClass="card, shared-panel">
                     <Label text="Despesas partilhadas" styleClass="section-title"/>
                     <HBox id="shared-expense-market" accessibleRole="BUTTON" accessibleText="Abrir detalhe da despesa partilhada Compras para casa" focusTraversable="true" alignment="CENTER_LEFT" spacing="8" styleClass="shared-expense">
                         <StackPane styleClass="transaction-icon"><ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/receipt.png"/></ImageView></StackPane>

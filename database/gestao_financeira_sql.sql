@@ -3,7 +3,8 @@
 -- Gerado a partir do DER em notacao UML (versao corrigida, alinhada com o relatorio v11)
 -- SGBD alvo: MySQL 8.0.16+ (CHECK so e aplicado a partir desta versao)
 -- Versao atualizada apos a Reuniao 9 (ver documento 'Reuniao 9 - Alteracoes a base de dados').
--- Se a base de dados anterior ja existir, apaga-a primeiro:  -- DROP DATABASE gestao_financeira;
+-- Instalacao inicial em base vazia. Nao executar sobre uma base com dados.
+-- Para atualizar apenas as notas e os avisos de uma base anterior, usar PDA_D08_D10.sql.
 -- Convencoes: tabelas e colunas em snake_case sem acentos; PK = id INT UNSIGNED AUTO_INCREMENT;
 --             FK deduzidas das associacoes (o DER omite as chaves estrangeiras);
 --             eliminacao logica atraves de 'ativo' (RN-12), por isso nao ha ON DELETE CASCADE
@@ -121,6 +122,16 @@ CREATE TABLE utilizador (
     CONSTRAINT ck_utilizador_tentativas CHECK (tentativas_falhadas >= 0),
     CONSTRAINT ck_utilizador_nif CHECK (nif IS NULL OR nif REGEXP '^[0-9]{9}$'),
     CONSTRAINT fk_utilizador_tipo FOREIGN KEY (tipo_utilizador_id) REFERENCES tipo_utilizador (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Historico de avisos de cada utilizador (D08)
+CREATE TABLE aviso_utilizador (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    utilizador_id INT UNSIGNED NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    mensagem TEXT NOT NULL,
+    FOREIGN KEY (utilizador_id) REFERENCES utilizador(id),
+    INDEX ix_aviso_utilizador (utilizador_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Codigo de recuperacao de palavra-passe
@@ -301,6 +312,7 @@ CREATE TABLE movimento (
     necessario BOOLEAN NOT NULL,
     visivel BOOLEAN NOT NULL DEFAULT TRUE,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    nota TEXT NULL,                               -- D10, independente da justificacao de excesso
     CONSTRAINT ck_movimento_valor CHECK (valor > 0),             -- RN-09
     CONSTRAINT fk_movimento_utilizador FOREIGN KEY (utilizador_id) REFERENCES utilizador (id),
     CONSTRAINT fk_movimento_agregado FOREIGN KEY (agregado_id) REFERENCES agregado (id),

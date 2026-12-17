@@ -19,6 +19,19 @@ import org.junit.jupiter.api.Test;
 class OcrServiceTest {
 
     @Test
+    void soPreencheTotaisEmEuros() {
+        var servico = new OcrService(pdf -> "", pdf -> "");
+        for (String texto : java.util.List.of("Currency: USD\nTotal 23,45", "USD\nTotal 23,45", "Total 23,45 USD", "Total £23.45", "Total CHF 23,45",
+                "Moeda: BRL\nTotal 23,45", "Total 23,45 € / $25.00")) {
+            var leitura = servico.interpretar(texto, LeituraFatura.ORIGEM_OCR);
+            assertTrue(leitura.isMoedaEstrangeira(), texto);
+            assertNull(leitura.getTotal());
+        }
+        assertEquals(new BigDecimal("23.45"), servico.interpretar("Total 23,45 EUR",
+                LeituraFatura.ORIGEM_DIGITAL).getTotal());
+    }
+
+    @Test
     @DisplayName("Caso PR #38: quando NIF Cliente aparece antes de NIPC Fornecedor, devolve o NIF do fornecedor")
     void prefereFornecedorMesmoQuandoClienteApareceAntes() {
         String texto = "Supermercado Exemplo\n"

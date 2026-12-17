@@ -26,8 +26,6 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 
@@ -229,7 +227,7 @@ final class OrcamentosController {
                     painel.getChildren().get(painel.getChildren().size() - 1).getStyleClass().add("budget-row");
                 }
                 for (var rubrica : totais.rubricas()) {
-                    var linha = new VBox(8, linha(rubrica.rubrica().getNome(),
+                    var linha = new VBox(8, ControlosView.linhaValores(rubrica.rubrica().getNome(),
                             moeda(rubrica.real()) + " / " + moeda(rubrica.orcamentado())));
                     linha.getStyleClass().add("budget-row");
                     BigDecimal taxa = rubrica.taxaExecucao();
@@ -237,6 +235,9 @@ final class OrcamentosController {
                         var barra = new ProgressBar(Math.min(1, taxa.movePointLeft(2).doubleValue()));
                         barra.setMaxWidth(Double.MAX_VALUE);
                         linha.getChildren().add(barra);
+                        ControlosView.detalhe(linha, rubrica.rubrica().getNome() + " · "
+                                + taxa.stripTrailingZeros().toPlainString().replace('.', ',') + "%"
+                                + "\nRealizado " + moeda(rubrica.real()) + "\nPrevisto " + moeda(rubrica.orcamentado()));
                     }
                     painel.getChildren().add(linha);
                 }
@@ -522,9 +523,9 @@ final class OrcamentosController {
     void preencherResumo(VBox painel, List<LinhaOrcamento> linhas, String cabecalho, String descricao) {
         var totais = orcamentos.calcularResumo(linhas);
         painel.getChildren().setAll(titulo(cabecalho),
-                linha("Rendimentos previstos", moeda(totais.totalRendimentos())),
-                linha("Gastos previstos", moeda(totais.totalGastos())),
-                linha("Saldo previsto", moeda(totais.saldoPrevisto())),
+                ControlosView.linhaValores("Rendimentos previstos", moeda(totais.totalRendimentos())),
+                ControlosView.linhaValores("Gastos previstos", moeda(totais.totalGastos())),
+                ControlosView.linhaValores("Saldo previsto", moeda(totais.saldoPrevisto())),
                 ControlosView.mensagem(descricao + (totais.isDeficitario() ? " · previsão deficitária" : "")));
     }
 
@@ -783,9 +784,9 @@ final class OrcamentosController {
                         resultado -> {
                             var resumo = resultado.getTotaisDoAno();
                             previa.getChildren().addAll(titulo("Orçamento · Execução · Desvios"),
-                                    linha("Saldo previsto", moeda(resumo.saldoOrcamentado())),
-                                    linha("Saldo realizado", moeda(resumo.saldo())),
-                                    linha("Desvio", moeda(resumo.desvioTotal())));
+                                    ControlosView.linhaValores("Saldo previsto", moeda(resumo.saldoOrcamentado())),
+                                    ControlosView.linhaValores("Saldo realizado", moeda(resumo.saldo())),
+                                    ControlosView.linhaValores("Desvio", moeda(resumo.desvioTotal())));
                         });
             } else if ("PDF".equals(formato.getValue())) {
                 ControlosView.executarConta(vista, visualizar, estado,
@@ -873,14 +874,6 @@ final class OrcamentosController {
                 setText(vazio || linha == null ? null : linha.getRubrica().getNome() + " · " + moeda(linha.getValorPrevisto()));
             }
         };
-    }
-
-    private HBox linha(String nome, String valor) {
-        var espaco = new Region();
-        HBox.setHgrow(espaco, Priority.ALWAYS);
-        var linha = new HBox(8, ControlosView.mensagem(nome), espaco, new Label(valor));
-        linha.getStyleClass().add("data-row");
-        return linha;
     }
 
     private Label titulo(String mensagem) {

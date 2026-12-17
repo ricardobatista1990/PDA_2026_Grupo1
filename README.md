@@ -22,7 +22,21 @@ Cada conta tem 144 movimentos pessoais distribuídos por 12 meses. A Casa da Ria
 
 ## Testar com a base da equipa
 
-Usa `./TESTAR_PDA.command --verificar-bd` e depois `./TESTAR_PDA.command` no Mac. No Windows usa `TESTAR_PDA.cmd`. Configura a ligação com os dados autorizados da equipa e liga a VPN se necessário. As contas locais só existem na demonstração.
+A equipa já confirmou o acesso simultâneo em macOS e Windows. **A base da escola já inclui notas e avisos. Não executes scripts SQL nem importes o dump para atualizar o código.**
+
+1. Na raiz do projeto confirma o JDK 17 e o Maven com `java -version`, `javac -version` e `mvn -version`. Liga a VPN da universidade se necessário.
+2. Mantém os teus ficheiros locais. Numa cópia nova, copia `src/main/resources/db.properties.example` para `src/main/resources/db.properties` e preenche a ligação autorizada. As variáveis `DB_URL`, `DB_USER` e `DB_PASSWORD` têm prioridade.
+3. Para nif.pt, correio e suporte, copia `integracoes.properties.example` para `integracoes.properties` na raiz e preenche os serviços que vais usar. Para a recuperação, define `RECUPERACAO_OTP_HMAC_SECRET` com a chave da equipa (pelo menos 32 bytes aleatórios em Base64). Para pedir o código num computador e validá-lo noutro, ambos precisam da mesma chave. No Mac, o lançador também lê `~/Library/Application Support/PDA/recuperacao.key` se a variável estiver vazia. Partilha as credenciais apenas em privado.
+4. Faz o diagnóstico de leitura e depois abre a aplicação na mesma pasta.
+
+| Sistema | Verificar a ligação | Abrir a aplicação |
+|---|---|---|
+| macOS | `./TESTAR_PDA.command --verificar-bd` | `./TESTAR_PDA.command` |
+| Windows (PowerShell) | `.\TESTAR_PDA.cmd --verificar-bd` | `.\TESTAR_PDA.cmd` |
+
+### Instalações independentes
+
+Para instalar numa base MySQL vazia, usa `database/gestao_financeira_sql.sql`. Já inclui `movimento.nota` e `aviso_utilizador`. Só em bases anteriores sem estes campos, o responsável deve selecionar a base certa e executar `database/PDA_D08_D10.sql`. Confirma o nome da base e os dois resultados `nota_ok = 1` e `avisos_ok = 1`. O [relatório de decisões](RELATORIO_DECISOES_TRELLO.md) descreve os testes e as regras aplicadas.
 
 ## Exportar e validar
 
@@ -36,4 +50,10 @@ mvn -B -ntp -Pjdbc-isolado test
 mvn -B -ntp javafx:run -Djavafx.args=--check
 ```
 
-O perfil isolado usa H2. A verificação visual automática abre os ecrãs com dados de demonstração. Os testes da VPN e as entregas reais de correio continuam a exigir dois clientes ou caixas autorizadas conforme o [Trello](https://trello.com/b/AmqzS2Dv/pda-app-financas).
+O perfil isolado usa H2. A verificação visual automática abre os ecrãs com dados de demonstração. Para repetir testes de envio real, usa apenas caixas autorizadas conforme o [Trello](https://trello.com/b/AmqzS2Dv/pda-app-financas).
+
+## Leitura de faturas e integrações
+
+O PDF digital usa PDFBox. Para ler um PDF só com imagem, instala o Tesseract com português. No Mac usa `brew install tesseract tesseract-lang`. No Windows coloca o executável no PATH e instala o idioma português. Confirma que `tesseract --list-langs` inclui `por`. Reinicia a aplicação depois da instalação. Se a leitura falhar, podes preencher os campos manualmente.
+
+O comando `mvn -Dtest=LeitorPdfDigitalizadoIT test` cria um PDF temporário só com imagem e verifica o NIF, a data e o total. Não envia e-mail nem consulta o nif.pt.

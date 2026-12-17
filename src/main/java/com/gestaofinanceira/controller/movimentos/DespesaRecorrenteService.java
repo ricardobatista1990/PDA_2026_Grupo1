@@ -6,7 +6,7 @@ import com.gestaofinanceira.model.movimentos.Periodicidade;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.YearMonth;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -17,10 +17,8 @@ import java.util.List;
  * listas já carregadas, valida, e devolve os movimentos que o DAO deve gravar
  * (quando houver base de dados).</p>
  *
- * <p><b>Decisão em aberto (cartão D15):</b> as séries "Mensal" e "Anual" contam
- * por calendário (todos os dias 5 do mês) ou por dias fixos (de 30 em 30 dias)?
- * Para não fixar o algoritmo antes de o grupo decidir, quem cria o serviço
- * escolhe com o parâmetro {@code mensalEAnualPorCalendario}.</p>
+ * <p>A aplicação usa o calendário para os períodos mensais e anuais.
+ * As datas são calculadas a partir do dia inicial, mesmo depois de um mês curto.</p>
  *
  * @author Ricardo Batista
  */
@@ -77,7 +75,7 @@ public class DespesaRecorrenteService {
      *
      * <ul>
      *   <li>Cada movimento fica ligado à série (RN-08: fica identificado como gerado).</li>
-     *   <li>Visíveis: os do mês corrente (e de meses já passados). Ocultos: os de meses futuros.</li>
+     *   <li>Visíveis: as ocorrências até hoje, inclusive.</li>
      *   <li>Sem duplicação: se já existe um movimento desta série nessa data (mesmo eliminado),
      *       não é gerado outra vez.</li>
      * </ul>
@@ -106,7 +104,6 @@ public class DespesaRecorrenteService {
         List<Movimento> lista = existentes == null ? List.of() : existentes;
 
         List<Movimento> novos = new ArrayList<>();
-        YearMonth mesCorrente = YearMonth.from(hoje);
         for (LocalDate data : calcularDatas(serie)) {
             if (jaExiste(serie, data, lista)) {
                 continue;
@@ -116,7 +113,7 @@ public class DespesaRecorrenteService {
             m.setFornecedor(modelo.getFornecedor());
             m.setNomeComercial(modelo.getNomeComercial());
             m.setDespesaRecorrente(serie);
-            m.setVisivel(!YearMonth.from(data).isAfter(mesCorrente));
+            m.setVisivel(!data.isAfter(hoje));
             novos.add(m);
         }
         return novos;
@@ -131,17 +128,17 @@ public class DespesaRecorrenteService {
         return false;
     }
 
-    // ------------------------------------------------------------------ RF-REC-03 · tornar visível o mês
+    // ------------------------------------------------------------------ RF-REC-03 · mostrar ocorrências vencidas
 
     /**
      * No fecho do mês (UC34) ou ao abrir a aplicação com meses em atraso: mostra os movimentos
-     * recorrentes ocultos até ao mês indicado (inclusive).
+     * recorrentes ocultos até ao dia indicado (inclusive).
      *
      * @return os movimentos que mudaram (para o DAO gravar)
      */
-    public List<Movimento> tornarVisiveisAte(YearMonth mes, List<Movimento> movimentos) {
-        if (mes == null) {
-            throw new IllegalArgumentException("O mês é obrigatório.");
+    public List<Movimento> tornarVisiveisAte(LocalDate limite, List<Movimento> movimentos) {
+        if (limite == null) {
+            throw new IllegalArgumentException("A data limite é obrigatória.");
         }
         List<Movimento> alterados = new ArrayList<>();
         if (movimentos == null) {
@@ -150,7 +147,7 @@ public class DespesaRecorrenteService {
         for (Movimento m : movimentos) {
             if (m != null && isGeradoPorSerie(m) && Boolean.TRUE.equals(m.isAtivo())
                     && !Boolean.TRUE.equals(m.isVisivel())
-                    && !YearMonth.from(m.getDataDocumento()).isAfter(mes)) {
+                    && !m.getDataDocumento().isAfter(limite)) {
                 m.setVisivel(true);
                 alterados.add(m);
             }
