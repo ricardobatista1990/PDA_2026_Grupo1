@@ -4,7 +4,7 @@ import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.config.IntegracoesConfig;
 import com.gestaofinanceira.service.CatalogoNotificacoes;
-import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
+import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
 
 import java.net.UnknownHostException;
 import java.sql.Connection;
@@ -71,9 +71,20 @@ public final class VerificarBaseDados {
             verificarColuna(ligacao, "utilizador", "bloqueio_temporario_ate", camposEmFalta);
             verificarColuna(ligacao, "codigo_recuperacao", "tentativas_falhadas", camposEmFalta);
             if (camposEmFalta.isEmpty()) {
-                System.out.println("Presentes os quatro campos do dump de 16/12 para contas e recuperação.");
+                System.out.println("Campos de contas e recuperação presentes.");
             } else {
                 System.out.println("Campos em falta: " + String.join(", ", camposEmFalta));
+            }
+
+            verificarColuna(ligacao, "movimento", "nota", camposEmFalta);
+            verificarColuna(ligacao, "aviso_utilizador", "id", camposEmFalta);
+            verificarColuna(ligacao, "aviso_utilizador", "utilizador_id", camposEmFalta);
+            verificarColuna(ligacao, "aviso_utilizador", "criado_em", camposEmFalta);
+            verificarColuna(ligacao, "aviso_utilizador", "mensagem", camposEmFalta);
+            if (camposEmFalta.stream().anyMatch(c -> c.equals("movimento.nota") || c.startsWith("aviso_utilizador."))) {
+                System.out.println("Notas e avisos incompletos. Verifica database/PDA_D08_D10.sql antes de testar convites e movimentos.");
+            } else {
+                System.out.println("Campos de notas e avisos presentes.");
             }
 
             boolean adulto = existeCatalogo(ligacao, "SELECT COUNT(*) FROM tipo_utilizador WHERE designacao = ? AND ativo = TRUE", "Adulto");
@@ -97,11 +108,7 @@ public final class VerificarBaseDados {
             // Evita imprimir mensagens do driver, que podem incluir dados da configuração local.
             System.err.println("Falha na verificação JDBC (SQLState " + erro.getSQLState()
                     + ", código " + erro.getErrorCode() + ").");
-            if (falhouResolucaoDoEndereco(erro)) {
-                System.err.println("O endereço da base não foi resolvido. Confirma a VPN e o servidor em db.properties ou DB_URL.");
-            } else {
-                System.err.println("Confirma a configuração e a VPN, se aplicável.");
-            }
+            System.err.println(mensagemLigacao(erro));
             System.exit(2);
         } catch (IllegalStateException erro) {
             System.err.println(erro.getMessage());
@@ -109,13 +116,17 @@ public final class VerificarBaseDados {
         }
     }
 
-    private static boolean falhouResolucaoDoEndereco(SQLException erro) {
+    public static String mensagemLigacao(Throwable erro) {
         for (Throwable causa = erro; causa != null; causa = causa.getCause()) {
             if (causa instanceof UnknownHostException) {
-                return true;
+                return "Não foi possível resolver o endereço do MySQL. Confirma a VPN e o servidor em db.properties ou DB_URL.";
+            }
+            if (causa instanceof SQLException sql) {
+                if (sql.getErrorCode() == 1045) return "O MySQL recusou as credenciais. Confirma a configuração local.";
+                if (sql.getErrorCode() == 1049) return "A base de dados configurada não existe no servidor.";
             }
         }
-        return false;
+        return "Não foi possível verificar o MySQL. Confirma o servidor ou a VPN e tenta novamente.";
     }
 
     private static void verificarColuna(Connection ligacao, String tabela, String coluna,

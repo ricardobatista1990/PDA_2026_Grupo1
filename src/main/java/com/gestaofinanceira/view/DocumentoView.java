@@ -13,12 +13,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Supplier;
 
-/** A escolha do anexo é independente da leitura de um PDF para preencher os campos. */
+/** Só associa o ficheiro local depois de confirmar a partilha do caminho. */
 final class DocumentoView {
     private final Button escolher;
     private final Label nome;
     private final RegistoFaturaService faturas;
     private Path ficheiro;
+    private Runnable aoAnexar = () -> {};
+
+    void aoAnexar(Runnable acao) {
+        aoAnexar = acao;
+    }
 
     DocumentoView(BorderPane vista, ContaController conta, Movimento original, Path anterior) {
         escolher = (Button) vista.lookup("#movement-pdf");
@@ -33,7 +38,7 @@ final class DocumentoView {
         ControlosView.carregar(vista, nome,
                 () -> faturas.consultarReferenciaPdf(original.getAgregado().getId(), original.getId()),
                 referencia -> {
-                    if (referencia.isPresent()) nome.setText(referencia.get().nomeFicheiro());
+                    if (referencia.isPresent()) nome.setText(referencia.get().nomeFicheiro() + " · ficheiro no computador de origem");
                     else ativarSelecao(vista, anterior);
                 });
     }
@@ -55,7 +60,10 @@ final class DocumentoView {
             aviso.setHeaderText("Guardar a referência ao PDF com o movimento?");
             aviso.setContentText("A base de dados receberá o nome e o caminho completo ao guardares o movimento. "
                     + "O ficheiro permanece neste computador.\n\n" + pdf.getAbsolutePath());
-            if (aviso.showAndWait().orElse(null) == ButtonType.OK) selecionar(pdf.toPath());
+            if (aviso.showAndWait().orElse(null) == ButtonType.OK) {
+                selecionar(pdf.toPath());
+                aoAnexar.run();
+            }
         });
     }
 

@@ -34,27 +34,27 @@
                 <VBox GridPane.columnIndex="2" spacing="8" styleClass="card, annual-metric">
                     <Label text="Metas em curso" styleClass="section-title"/><Label id="savings-goals" text="2" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
                 </VBox>
-                <HBox id="goal-cards" GridPane.rowIndex="1" GridPane.columnSpan="3" spacing="16" styleClass="goal-cards">
-                    <VBox id="goal-emergency" HBox.hgrow="ALWAYS" spacing="12" styleClass="card, goal-card">
+                <GridPane id="goal-cards" GridPane.rowIndex="1" GridPane.columnSpan="3" hgap="16" vgap="16" styleClass="goal-cards">
+                    <VBox id="goal-emergency" spacing="12" styleClass="card, goal-card">
                         <Label text="Fundo de emergência" styleClass="section-title"/>
                         <HBox alignment="CENTER_LEFT"><Label text="Progresso" styleClass="small"/><Region HBox.hgrow="ALWAYS"/><Label text="350 € / 1.000 €" styleClass="caption, muted"/></HBox>
                         <ProgressBar progress="0.35" maxWidth="Infinity" styleClass="goal-progress"/>
                         <Label text="Prazo · Julho de 2027" styleClass="caption, muted"/>
                     </VBox>
-                    <VBox id="goal-trip" HBox.hgrow="ALWAYS" spacing="12" styleClass="card, goal-card">
+                    <VBox id="goal-trip" spacing="12" styleClass="card, goal-card">
                         <Label text="Viagem" styleClass="section-title"/>
                         <HBox alignment="CENTER_LEFT"><Label text="Progresso" styleClass="small"/><Region HBox.hgrow="ALWAYS"/><Label text="600 € / 1.500 €" styleClass="caption, muted"/></HBox>
                         <ProgressBar progress="0.40" maxWidth="Infinity" styleClass="goal-progress"/>
                         <Label text="Prazo · Junho de 2027" styleClass="caption, muted"/>
                     </VBox>
-                </HBox>
+                </GridPane>
                 <VBox id="create-goal" GridPane.rowIndex="2" GridPane.columnSpan="3" spacing="12" styleClass="card, create-goal-panel">
                     <Label text="Criar uma meta" styleClass="section-title"/>
                     <GridPane hgap="12" vgap="8" styleClass="goal-form-grid">
                         <VBox spacing="6" GridPane.columnIndex="0"><Label text="Nome" styleClass="caption, muted"/><TextField id="goal-description" promptText="Nome da meta" styleClass="soft-field"/></VBox>
                         <VBox spacing="6" GridPane.columnIndex="1"><Label text="Valor alvo (€)" styleClass="caption, muted"/><TextField id="goal-target" promptText="0,00" styleClass="soft-field"/></VBox>
                         <VBox spacing="6" GridPane.columnIndex="2"><Label text="Prazo" styleClass="caption, muted"/><DatePicker id="goal-deadline" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                        <Button id="goal-save" text="Criar meta" GridPane.columnIndex="3" styleClass="action-button"/>
+                        <Button GridPane.valignment="BOTTOM" maxWidth="Infinity" wrapText="true" id="goal-save" text="Criar meta" GridPane.columnIndex="3" styleClass="action-button"/>
                     </GridPane>
                 </VBox>
             </GridPane>

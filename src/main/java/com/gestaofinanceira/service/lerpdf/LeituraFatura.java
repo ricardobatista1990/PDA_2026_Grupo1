@@ -22,6 +22,15 @@ public class LeituraFatura {
     private String nif;
     private LocalDate data;
     private BigDecimal total;
+    private boolean moedaEstrangeira;
+
+    public boolean isMoedaEstrangeira() {
+        return moedaEstrangeira;
+    }
+
+    void setMoedaEstrangeira(boolean moedaEstrangeira) {
+        this.moedaEstrangeira = moedaEstrangeira;
+    }
     private String nomeComercial;
 
     public LeituraFatura(String origem) {

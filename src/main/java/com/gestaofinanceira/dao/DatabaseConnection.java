@@ -30,12 +30,22 @@ public final class DatabaseConnection {
     private static final String DEFAULT_URL =
             "jdbc:mysql://localhost:3306/gestao_financeira?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true&characterEncoding=UTF-8";
 
-    private static final Properties FILE_PROPERTIES = carregarProperties();
-    private static volatile Config config = new Config(
-            resolver("db.url", "DB_URL", DEFAULT_URL),
-            resolver("db.user", "DB_USER", null),
-            resolver("db.password", "DB_PASSWORD", "")
-    );
+    public static boolean demonstracaoLocal() {
+        return "1".equals(System.getenv("PDA_DEMO_LOCAL"));
+    }
+
+    private static final Properties FILE_PROPERTIES = demonstracaoLocal() ? new Properties() : carregarProperties();
+    private static volatile Config config = configuracaoInicial();
+
+    private static Config configuracaoInicial() {
+        if (demonstracaoLocal()) {
+            return new Config("jdbc:mysql://127.0.0.1:33467/gestao_financeira"
+                    + "?sslMode=DISABLED&allowPublicKeyRetrieval=true&serverTimezone=UTC",
+                    "pda_demo", System.getenv("DB_PASSWORD"));
+        }
+        return new Config(resolver("db.url", "DB_URL", DEFAULT_URL),
+                resolver("db.user", "DB_USER", null), resolver("db.password", "DB_PASSWORD", ""));
+    }
 
     private static final ThreadLocal<TransactionContext> TRANSACTION_ATUAL = new ThreadLocal<>();
 

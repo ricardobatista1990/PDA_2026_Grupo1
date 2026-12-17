@@ -2,12 +2,12 @@
 import com.gestaofinanceira.dao.GenericDao;
 import com.gestaofinanceira.model.EntidadeIdentificavel;
 
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl;
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDaoImpl;
-import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl;
-import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
-import com.gestaofinanceira.dao.Justificacao_e_Motivo.MotivoJustificacaoDaoImpl;
-import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
+import com.gestaofinanceira.dao.documentopdf.DocumentoPdfDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.MotivoJustificacaoDaoImpl;
+import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDaoImpl;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
 import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;

@@ -20,15 +20,15 @@
             <HBox spacing="12"><Button id="go-definicoes" text="Voltar às definições" styleClass="outline-button"/></HBox>
             <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
                 <VBox id="rubric-list" spacing="10" styleClass="card"><Label text="Rubricas existentes" styleClass="section-title"/>
-                    <HBox spacing="10" styleClass="data-row"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="Despesa"/><Label text="Ativa" styleClass="positive"/></HBox>
-                    <HBox spacing="10" styleClass="data-row"><Label text="Alimentação"/><Region HBox.hgrow="ALWAYS"/><Label text="Despesa"/><Label text="Ativa" styleClass="positive"/></HBox>
-                    <HBox spacing="10" styleClass="data-row"><Label text="Transportes"/><Region HBox.hgrow="ALWAYS"/><Label text="Despesa"/><Label text="Ativa" styleClass="positive"/></HBox>
-                    <HBox spacing="10" styleClass="data-row"><Label text="Serviços"/><Region HBox.hgrow="ALWAYS"/><Label text="Despesa"/><Label text="Ativa" styleClass="positive"/></HBox>
-                    <HBox spacing="10" styleClass="data-row"><Label text="Trabalho"/><Region HBox.hgrow="ALWAYS"/><Label text="Receita"/><Label text="Ativa" styleClass="positive"/></HBox>
+                    <HBox spacing="10" styleClass="data-row"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="Gasto"/><Label text="Ativa" styleClass="positive"/></HBox>
+                    <HBox spacing="10" styleClass="data-row"><Label text="Alimentação"/><Region HBox.hgrow="ALWAYS"/><Label text="Gasto"/><Label text="Ativa" styleClass="positive"/></HBox>
+                    <HBox spacing="10" styleClass="data-row"><Label text="Transportes"/><Region HBox.hgrow="ALWAYS"/><Label text="Gasto"/><Label text="Ativa" styleClass="positive"/></HBox>
+                    <HBox spacing="10" styleClass="data-row"><Label text="Serviços"/><Region HBox.hgrow="ALWAYS"/><Label text="Gasto"/><Label text="Ativa" styleClass="positive"/></HBox>
+                    <HBox spacing="10" styleClass="data-row"><Label text="Trabalho"/><Region HBox.hgrow="ALWAYS"/><Label text="Rendimento"/><Label text="Ativa" styleClass="positive"/></HBox>
                 </VBox>
                 <VBox id="rubric-create" spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Nova rubrica" styleClass="section-title"/><Label text="Nome" styleClass="caption, muted"/><TextField promptText="Ex.: Habitação" styleClass="soft-field"/><Label text="Tipo" styleClass="caption, muted"/><ComboBox id="rubric-type" maxWidth="Infinity" styleClass="soft-field"/><CheckBox text="Rubrica ativa" selected="true"/><Button text="Guardar rubrica" styleClass="action-button"/></VBox>
             </GridPane>
-            <VBox spacing="8" styleClass="card"><Label text="Tipos de rubrica" styleClass="section-title"/><Label text="Cada rubrica é classificada como receita ou despesa." wrapText="true" styleClass="small, muted"/></VBox>
+            <VBox spacing="8" styleClass="card"><Label text="Tipos de rubrica" styleClass="section-title"/><Label text="Cada rubrica é classificada como rendimento ou gasto." wrapText="true" styleClass="small, muted"/></VBox>
         </VBox>
     </VBox></center>
 </BorderPane>

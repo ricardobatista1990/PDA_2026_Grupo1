@@ -1,6 +1,6 @@
 package com.gestaofinanceira.view;
 
-import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
+import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
@@ -14,19 +14,20 @@ import static com.gestaofinanceira.view.ControlosView.*;
 
 final class RecuperacaoView {
     static void ligar(BorderPane vista, Consumer<String> navegar) {
-        var painel = (VBox) vista.lookup(".prototype-card");
+        var painel = (VBox) vista.lookup(".page-body");
         var campos = painel.getChildren();
-        var ajuda = (Label) campos.get(1);
-        var email = (TextField) campos.get(2);
-        var enviar = (Button) campos.get(3);
+        var ajuda = (Label) vista.lookup("#recovery-help");
+        var email = (TextField) vista.lookup("#recovery-email");
+        var enviar = (Button) vista.lookup("#recovery-send");
+        var estado = (Label) vista.lookup("#recovery-status");
+        estado.managedProperty().bind(estado.textProperty().isNotEmpty());
         ajuda.setText("Indica o e-mail da conta. Para contas de criança, pede ajuda ao gestor.");
-        var estado = mensagem("");
-        campos.add(4, estado);
-        enviar.setText("Enviar código");
+        email.setOnAction(e -> enviar.fire());
         acao(enviar, () -> {
             String endereco = email.getText().strip();
             if (!endereco.contains("@")) {
-                estado.setText("Indica um endereço de e-mail válido.");
+                erro(estado, "Indica um endereço de e-mail válido.");
+                email.requestFocus();
                 return;
             }
             executarConta(vista, enviar, estado, () -> {
@@ -40,18 +41,29 @@ final class RecuperacaoView {
             }, servico -> {
                 ajuda.setText("Se a conta permitir recuperação, receberás um código por e-mail.");
                 if (!email.isEditable()) {
-                    ((PasswordField) vista.lookup("#recovery-code")).clear();
+                    var codigo = (PasswordField) vista.lookup("#recovery-code");
+                    codigo.clear();
+                    codigo.requestFocus();
                     estado.setText("Consulta o e-mail mais recente.");
                     return;
                 }
                 email.setEditable(false);
                 enviar.setText("Reenviar código");
+                enviar.getStyleClass().remove("action-button");
+                enviar.getStyleClass().add("outline-button");
                 var codigo = campo("recovery-code", "Código recebido por e-mail");
                 var nova = campo("recovery-password", "Nova palavra-passe");
                 var confirmar = campo("recovery-confirm", "Confirmar palavra-passe");
                 var guardar = new Button("Redefinir palavra-passe");
                 guardar.getStyleClass().add("action-button");
-                campos.addAll(3, java.util.List.of(codigo, nova, confirmar, guardar));
+                guardar.setMaxWidth(Double.MAX_VALUE);
+                campos.addAll(campos.indexOf(enviar), java.util.List.of(
+                        comRotulo(codigo), comRotulo(nova), comRotulo(confirmar), guardar));
+                email.setOnAction(e -> codigo.requestFocus());
+                codigo.setOnAction(e -> nova.requestFocus());
+                nova.setOnAction(e -> confirmar.requestFocus());
+                confirmar.setOnAction(e -> guardar.fire());
+                codigo.requestFocus();
                 acao(guardar, () -> {
                     String texto = codigo.getText().strip();
                     String senha = nova.getText();
@@ -62,6 +74,13 @@ final class RecuperacaoView {
                 });
             });
         });
+    }
+
+    private static VBox comRotulo(PasswordField campo) {
+        var rotulo = new Label(campo.getPromptText());
+        rotulo.getStyleClass().add("field-label");
+        rotulo.setLabelFor(campo);
+        return new VBox(6, rotulo, campo);
     }
 
     private static PasswordField campo(String id, String titulo) {

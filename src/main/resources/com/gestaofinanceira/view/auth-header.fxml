@@ -1,12 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
-<VBox xmlns:fx="http://javafx.com/fxml/1" spacing="18" styleClass="auth-header">
-    <HBox alignment="CENTER_LEFT"><Label text="margem." styleClass="logo"/><Region HBox.hgrow="ALWAYS"/></HBox>
-    <VBox spacing="8">
-        <Label id="page-title" text="Iniciar sessão" styleClass="page-title" wrapText="true"/>
-        <Label id="page-subtitle" text="Acede às tuas finanças pessoais e partilhadas" wrapText="true" styleClass="small, muted"/>
+<?import javafx.scene.shape.SVGPath?>
+
+<VBox xmlns:fx="http://javafx.com/fxml/1" styleClass="auth-header" minWidth="0">
+    <HBox alignment="CENTER_LEFT">
+        <Label text="margem." styleClass="logo"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Button id="go-ajuda" text="Ajuda" styleClass="help-link"/>
+    </HBox>
+    <VBox id="auth-intro" VBox.vgrow="ALWAYS" alignment="CENTER_LEFT" spacing="16">
+        <Region VBox.vgrow="ALWAYS"/>
+        <Label id="auth-headline" text="As tuas finanças, sob controlo." wrapText="true" styleClass="auth-headline"/>
+        <Label id="page-subtitle" wrapText="true" styleClass="auth-description"/>
+        <Region VBox.vgrow="ALWAYS"/>
+        <SVGPath styleClass="auth-lines" mouseTransparent="true"
+                 content="M0 54 Q48 4 100 30 T200 16 T292 8 M0 66 Q48 16 100 42 T200 28 T292 20 M0 78 Q48 28 100 54 T200 40 T292 32"/>
     </VBox>
 </VBox>

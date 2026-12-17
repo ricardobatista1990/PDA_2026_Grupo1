@@ -4,8 +4,8 @@ import com.gestaofinanceira.service.validarnif.NifService;
 import com.gestaofinanceira.service.validarnif.NifPt;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDao;
-import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl;
+import com.gestaofinanceira.dao.documentopdf.DocumentoPdfDao;
+import com.gestaofinanceira.dao.documentopdf.DocumentoPdfDaoImpl;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDao;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
@@ -255,6 +255,24 @@ public class RegistoFaturaService {
         }
         return DatabaseConnection.inTransaction(() -> consultas.consultarUltimoMovimentoDoFornecedor(agregadoId, limpo)
                 .map(movimento -> new SugestaoFatura(movimento.getRubrica(), movimento.isNecessario())));
+    }
+
+    /** Sugere apenas se os gastos visíveis com este CAE concordarem na rubrica. */
+    public Optional<Rubrica> sugerirPorCae(Long agregadoId, String cae) {
+        exigirPersistencia();
+        if (cae == null || cae.isBlank()) return Optional.empty();
+        var gastos = consultas.consultar(agregadoId, null, null, null, null, null,
+                com.gestaofinanceira.model.rubrica.TipoRubrica.GASTO, null, null);
+        Rubrica encontrada = null;
+        for (var gasto : gastos) {
+            var fornecedor = gasto.getFornecedor();
+            if (fornecedor == null || !fornecedor.isAtivo() || !cae.equals(fornecedor.getCae())) continue;
+            var rubrica = gasto.getRubrica();
+            if (!rubrica.isAtivo()) continue;
+            if (encontrada != null && !encontrada.getId().equals(rubrica.getId())) return Optional.empty();
+            encontrada = rubrica;
+        }
+        return Optional.ofNullable(encontrada);
     }
 
     public record ReferenciaPdf(Long id, String nomeFicheiro, String caminho) {

@@ -24,8 +24,10 @@
                 <HBox alignment="CENTER_LEFT" spacing="16" styleClass="dashboard-title-row">
                     <Label id="page-title" text="Visão geral" minWidth="0" maxWidth="Infinity" HBox.hgrow="ALWAYS" wrapText="true" styleClass="page-title"/>
                     <HBox alignment="CENTER" spacing="12" styleClass="page-header-actions">
-                        <ImageView fitWidth="21" fitHeight="21" preserveRatio="true" accessibleText="Notificações — indisponível nesta demonstração"><Image url="@icons/notificacoes.png"/></ImageView>
-                        <Label text="R" styleClass="avatar"/>
+                        <HBox id="header-alerts" alignment="CENTER" accessibleRole="BUTTON" accessibleText="Abrir análise e alertas" styleClass="header-shortcut">
+                            <ImageView fitWidth="21" fitHeight="21" preserveRatio="true"><Image url="@icons/notificacoes.png"/></ImageView>
+                        </HBox>
+                        <Label id="header-profile" text="R" accessibleRole="BUTTON" accessibleText="Abrir perfil" styleClass="avatar"/>
                     </HBox>
                 </HBox>
                 <Label id="dashboard-status" text="Novembro 2026 · dados de demonstração" maxWidth="Infinity" wrapText="true" styleClass="small, muted"/>
@@ -45,12 +47,12 @@
                 <VBox styleClass="card, metric">
                     <Label id="dashboard-difference-title" text="Desvio favorável" styleClass="small, muted"/>
                     <Label id="dashboard-difference" text="+335,00 €" styleClass="metric-value"/>
-                    <Label text="Despesa prevista − despesa real" styleClass="caption"/>
+                    <Label text="Gasto previsto − gasto real" styleClass="caption"/>
                 </VBox>
                 <VBox GridPane.columnIndex="1" styleClass="card, metric">
                     <Label text="Saldo do mês" styleClass="small, muted"/>
                     <Label id="dashboard-balance" text="1.185,00 €" styleClass="metric-value"/>
-                    <Label text="Receitas − despesas" styleClass="caption"/>
+                    <Label text="Rendimentos − gastos" styleClass="caption"/>
                 </VBox>
                 <VBox id="savings-metric" GridPane.columnIndex="2" styleClass="card, metric">
                     <Label text="Taxa de poupança" styleClass="small, muted"/>
@@ -58,7 +60,11 @@
                 </VBox>
                 <VBox id="budget-panel" GridPane.rowIndex="1" GridPane.columnSpan="2"
                       styleClass="card, dashboard-panel">
-                    <Label text="Orçamento deste mês" styleClass="section-title"/>
+                    <HBox alignment="CENTER_LEFT" spacing="8">
+                        <Label text="Orçamento deste mês" styleClass="section-title" wrapText="true"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Button id="go-budget" text="Ver orçamento" styleClass="text-link"/>
+                    </HBox>
                     <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
                         <HBox alignment="CENTER_LEFT">
                             <Label text="Habitação"/>
@@ -117,14 +123,14 @@
                         <VBox spacing="12" prefWidth="180" minWidth="0" HBox.hgrow="ALWAYS">
                             <HBox alignment="CENTER_LEFT" spacing="4">
                                 <ImageView fitWidth="16" fitHeight="16" preserveRatio="true"><Image url="@icons/receitas.png"/></ImageView>
-                                <Label text="Receitas" styleClass="caption"/>
+                                <Label text="Rendimentos" styleClass="caption"/>
                             </HBox>
                             <Label id="dashboard-income" text="2.400,00 €" minWidth="-Infinity"/>
                         </VBox>
                         <VBox spacing="12" prefWidth="180" minWidth="0" HBox.hgrow="ALWAYS">
                             <HBox alignment="CENTER_LEFT" spacing="4">
                                 <ImageView fitWidth="16" fitHeight="16" preserveRatio="true"><Image url="@icons/despesas.png"/></ImageView>
-                                <Label text="Despesas" styleClass="caption"/>
+                                <Label text="Gastos" styleClass="caption"/>
                             </HBox>
                             <Label id="dashboard-expenses" text="1.215,00 €" minWidth="-Infinity"/>
                         </VBox>
@@ -141,11 +147,11 @@
                         <Label id="traffic-light-value" text="Atenção · 83%" accessibleText="Semáforo: Atenção, 83%" alignment="CENTER" maxWidth="Infinity"/>
                     </VBox>
                 </HBox>
-                <HBox id="dashboard-actions" alignment="CENTER_LEFT" spacing="12"
+                <VBox id="dashboard-actions" alignment="CENTER" spacing="8"
                       GridPane.rowIndex="2" GridPane.columnIndex="2">
-                    <Button id="go-group" text="Abrir agregado" wrapText="true" maxWidth="Infinity" HBox.hgrow="ALWAYS" styleClass="outline-button"/>
-                    <Button id="go-registar-movimento" text="+ Registar movimento" wrapText="true" maxWidth="Infinity" HBox.hgrow="ALWAYS" styleClass="action-button"/>
-                </HBox>
+                    <Button id="go-group" text="Abrir agregado" wrapText="true" maxWidth="Infinity" styleClass="outline-button"/>
+                    <Button id="go-registar-movimento" text="+ Registar movimento" wrapText="true" maxWidth="Infinity" styleClass="action-button"/>
+                </VBox>
             </GridPane>
         </VBox>
     </center>

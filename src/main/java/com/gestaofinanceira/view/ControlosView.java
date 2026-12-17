@@ -1,10 +1,20 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.dao.DatabaseConnection;
 import javafx.concurrent.Task;
+import javafx.scene.Node;
+import javafx.scene.chart.XYChart;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.util.Duration;
 
+import java.text.NumberFormat;
+import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
@@ -17,6 +27,32 @@ final class ControlosView {
             });
 
     private ControlosView() {
+    }
+
+    static HBox linhaValores(String nome, String valor) {
+        var espaco = new Region();
+        HBox.setHgrow(espaco, Priority.ALWAYS);
+        var montante = new Label(valor);
+        montante.setMinWidth(Region.USE_PREF_SIZE);
+        var linha = new HBox(8, mensagem(nome), espaco, montante);
+        linha.getStyleClass().add("data-row");
+        return linha;
+    }
+
+    static void detalhe(Node elemento, String texto) {
+        var dica = new Tooltip(texto);
+        dica.setWrapText(true);
+        dica.setMaxWidth(310);
+        dica.setShowDelay(Duration.millis(300));
+        Tooltip.install(elemento, dica);
+    }
+
+    static void detalhesGrafico(XYChart.Series<String, Number> serie) {
+        var moeda = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-PT"));
+        for (var ponto : serie.getData()) {
+            String texto = ponto.getXValue() + " · " + moeda.format(ponto.getYValue());
+            detalhe(ponto.getNode(), texto);
+        }
     }
 
     static void executarEmSegundoPlano(Task<?> tarefa) {
@@ -32,12 +68,18 @@ final class ControlosView {
 
     /** Oculta os exemplos do FXML até dispor dos dados da sessão atual. */
     static <T> void carregarPagina(BorderPane vista, Callable<T> consulta, Consumer<T> mostrar) {
+        carregarPagina(vista, false, consulta, mostrar);
+    }
+
+    /** As leituras do ecrã podem partilhar a ligação sem bloquear a barra de navegação. */
+    static <T> void carregarPagina(BorderPane vista, boolean mysql, Callable<T> consulta, Consumer<T> mostrar) {
         var conteudo = vista.getCenter();
         var estado = mensagem("");
         estado.setPadding(new javafx.geometry.Insets(12));
         vista.setBottom(estado);
         conteudo.setVisible(false);
-        executarConta(vista, null, estado, consulta, resultado -> {
+        Callable<T> leitura = mysql ? () -> DatabaseConnection.inTransaction(consulta::call) : consulta;
+        carregar(vista, estado, leitura, resultado -> {
             conteudo.setVisible(true);
             vista.setBottom(null);
             mostrar.accept(resultado);
@@ -71,6 +113,7 @@ final class ControlosView {
         if (bloquearVista) {
             vista.setDisable(true);
         }
+        estado.getStyleClass().remove("feedback-error");
         estado.setText("A processar…");
         tarefa.setOnSucceeded(e -> {
             if (botao != null) botao.setDisable(false);
@@ -92,10 +135,15 @@ final class ControlosView {
                 String mensagem = erro instanceof IllegalArgumentException || erro instanceof SecurityException
                         || erro instanceof IllegalStateException && erro.getCause() == null
                         ? erro.getMessage() : "Não foi possível concluir a operação. Verifica a ligação e tenta novamente.";
-                estado.setText(mensagem);
+                erro(estado, mensagem);
             }
         });
         executarEmSegundoPlano(tarefa);
+    }
+
+    static void erro(Label estado, String texto) {
+        if (!estado.getStyleClass().contains("feedback-error")) estado.getStyleClass().add("feedback-error");
+        estado.setText(texto);
     }
 
     static Button botao(String texto, Runnable acao) {

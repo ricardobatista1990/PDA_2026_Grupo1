@@ -17,7 +17,7 @@ public class TestarRelacoesOrcamento {
                 TestesRondaUtil.consulta(linhaDao, "listarPorOrcamento", new Class[]{Long.class}, linhaOrcId);
                 TestesRondaUtil.consulta(linhaDao, "procurarPorOrcamentoERubrica", new Class[]{Long.class, Long.class}, linhaOrcId, rubricaId);
             } else System.out.println("IGNORADO linhas de orçamento — tabela sem registos.");
-            String objetivoDao = "com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDaoImpl";
+            String objetivoDao = "com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDaoImpl";
             Object objetivo = TestesRondaUtil.primeiro(objetivoDao);
             if (objetivo != null) {
                 Long objetivoOrc = TestesRondaUtil.id(objetivo, "getOrcamentoAnual");

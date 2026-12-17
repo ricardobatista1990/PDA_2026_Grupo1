@@ -19,7 +19,7 @@
             <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-movements" text="Voltar ao histórico" styleClass="outline-button"/><Button id="go-registar-movimento" text="Registar outro" styleClass="action-button"/><Button id="movement-edit" text="Editar" styleClass="outline-button"/><Button id="movement-remove" text="Desativar" styleClass="outline-button"/></FlowPane>
             <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
                 <VBox spacing="10" styleClass="card"><Label id="movement-detail-name" text="Mercado Central" styleClass="section-title"/>
-                    <HBox styleClass="data-row"><Label text="Tipo"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-type" text="Despesa"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Tipo"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-type" text="Gasto"/></HBox>
                     <HBox styleClass="data-row"><Label text="Data do documento"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-date" text="17 nov 2026"/></HBox>
                     <HBox styleClass="data-row"><Label text="Valor"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-amount" text="−42,50 €" styleClass="negative"/></HBox>
                     <HBox styleClass="data-row"><Label text="Rubrica"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-category" text="Alimentação"/></HBox>

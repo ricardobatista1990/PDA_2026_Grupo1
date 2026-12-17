@@ -1,11 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
+<?import javafx.scene.control.PasswordField?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.VBox?>
-<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem, public-page">
-    <center><VBox id="auth-shell" maxWidth="720" spacing="20" styleClass="auth-content"><fx:include source="auth-header.fxml"/>
-        <VBox spacing="10" styleClass="card, prototype-card"><Label text="Recuperar acesso" styleClass="section-title"/><Label text="Indica o e-mail associado à conta. As instruções são apenas de demonstração." wrapText="true" styleClass="small, muted"/><TextField promptText="nome@exemplo.pt" styleClass="soft-field"/><Button text="Enviar instruções" styleClass="action-button"/><Button id="go-entrar" text="Voltar a iniciar sessão" styleClass="outline-button"/></VBox>
-    </VBox></center>
+
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900"
+            stylesheets="@margem.css" styleClass="margem, public-page">
+    <center>
+        <VBox id="auth-shell" alignment="CENTER" styleClass="auth-content">
+            <GridPane id="auth-panels" maxWidth="960" styleClass="auth-panels">
+                <fx:include source="auth-header.fxml"/>
+                <VBox GridPane.columnIndex="1" styleClass="auth-form" minWidth="0">
+                    <Label id="page-title" text="Recuperar palavra-passe" wrapText="true" styleClass="page-title"/>
+                    <VBox spacing="14" styleClass="page-body">
+                        <Label id="recovery-help" text="Indica o e-mail associado à conta. O envio está desativado na demonstração." wrapText="true" styleClass="small, muted"/>
+                        <VBox spacing="6">
+                            <Label text="E-mail" styleClass="field-label"/>
+                            <TextField id="recovery-email" promptText="nome@exemplo.pt" styleClass="soft-field"/>
+                        </VBox>
+                        <Button id="recovery-send" text="Enviar código" maxWidth="Infinity" styleClass="action-button"/>
+                        <Label id="recovery-status" text="" wrapText="true" maxWidth="Infinity" styleClass="auth-status"/>
+                        <Button id="go-entrar" text="Voltar a iniciar sessão" maxWidth="Infinity" styleClass="text-link"/>
+                    </VBox>
+                </VBox>
+            </GridPane>
+        </VBox>
+    </center>
 </BorderPane>

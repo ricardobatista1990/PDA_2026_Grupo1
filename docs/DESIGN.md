@@ -39,15 +39,14 @@ Acompanhar a cor com texto, valor ou ícone identificado. Exemplo: em espaço re
 
 | Uso | Fonte e tamanho |
 | --- | --- |
-| Título de ecrã e números principais | Poppins semibold, 32 |
-| Títulos de secção | Plus Jakarta Sans semibold, 20 |
-| Texto corrente | Inter regular, 16 |
-| Texto secundário | Inter regular, 14 |
+| Título de ecrã e números principais | Poppins semibold, 26 e 24 |
+| Títulos de secção | Plus Jakarta Sans semibold, 17 |
+| Texto corrente nas páginas internas | Inter regular, 14 |
 | Legendas e metadados | Inter regular, 12 |
-| Botões | Inter semibold, 14 |
+| Botões de ação | Inter semibold, 13 |
 
 - Usar 8, 12 e 16 como espaçamentos de componentes. Alinhar conteúdos à grelha e usar o espaçamento do frame para separar secções.
-- Os controlos normais têm pelo menos 44 e os compactos usam 36 quando o desenho pede. O raio habitual é 8 em botões e campos e 12 em cartões. Os painéis maiores do Dashboard usam 22.
+- Os campos e botões de ação usam 38 px de altura mínima. O raio habitual é 8 em botões e campos e 12 em cartões.
 - As ações principais dos formulários devem permanecer visíveis no tamanho normal do Mac. Opções secundárias podem ficar recolhidas sob um rótulo explícito e acessível.
 - Usar as fontes locais do projeto. Exportar os ícones do Figma e guardar os recursos no projeto, com nomes descritivos. A amostra tem os ícones da própria referência.
 
@@ -74,19 +73,27 @@ Acompanhar a cor com texto, valor ou ícone identificado. Exemplo: em espaço re
 - Um botão com `id` iniciado por `go-` navega para outro FXML. Uma ação como guardar, filtrar, enviar, fechar, exportar ou aplicar OCR fica sem rota e desativada enquanto não houver Controller. Não simular sucesso nem usar uma rota de navegação como se a ação tivesse sido executada.
 - Antes de ligar um Controller, manter os `fx:id` descritivos e os rótulos visíveis. O Controller deve procurar esses ids e validar os dados; a hierarquia, a aparência e a ordem de leitura continuam no FXML/CSS.
 
+## Percursos da View
+
+- [Acesso](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-1799), [registo](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-2482) e [recuperação](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-2627) partilham a marca, a Ajuda e um formulário vertical. Abaixo de 910 px, o cabeçalho fica acima dos campos. Enter avança para o campo seguinte e submete no último campo. O código de recuperação chega por e-mail.
+- No menu, o contexto ativo alterna entre Pessoal e Agregado. Abaixo de 910 px ficam os ícones com dicas e nomes acessíveis. O avatar abre o perfil e o sino abre a análise de alertas. A ajuda pública oculta ambos os atalhos.
+- A visão geral usa os valores do serviço de análise. Mostra até três rubricas de despesa com orçamento positivo, pela ordem recebida. «Ver orçamento» abre o plano completo. A barra termina nos 100% e o texto mostra também os excessos.
+- Nos [movimentos](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-460), Enter pesquisa e «Limpar filtros» repõe todos os critérios numa consulta. «Limpar datas» preserva os outros critérios. O histórico exporta CSV. No [registo do movimento](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-564), a descrição é obrigatória segundo o serviço existente.
+
 ## Layout e redimensionamento
 
 - Usar a mesma grelha para indicadores, cartões e rodapé. Um painel pode ocupar duas colunas, desde que comece e termine nas linhas da grelha. Evitar filas que inventam novas larguras e deixam vãos desalinhados.
-- Ajudar a leitura com margens coerentes. Em janelas altas, deixar os painéis centrais crescer para que o rodapé e «Ajuda e suporte» fiquem perto da margem inferior.
+- Dar espaço ao conteúdo com as margens de `.content` e `.card` em `margem.css`. Deixar as listas definir a altura dos cartões. Usar o scroll da página para alcançar a última linha, mesmo com os alertas abertos. Apenas os formulários de acesso ficam centrados na vertical.
+- Usar `ControlosView.linhaValores` para alinhar o nome à esquerda e o valor à direita. Usar `ControlosView.detalhe` para informação adicional ao passar o rato. As ações essenciais devem continuar visíveis sem essa ajuda.
 - No Mac, abrir em 16:9, com largura adaptada ao ecrã, espaço para as janelas recentes à esquerda e botões nativos visíveis. O ponto de partida é até 1360 × 765. Em outros sistemas, manter o tamanho inicial da plataforma.
 - No Dashboard, a grelha tem três colunas a partir de 1120, duas de 910 a 1119 e uma abaixo de 910. Abaixo de 800 de altura, apertar o espaçamento vertical. Testar a abertura do Mac sem barra e permitir rolagem vertical só quando o conteúdo precisar. Evitar rolagem horizontal.
-- Preservar números, percentagens e ações essenciais. O botão «Registar movimento» pode quebrar em duas linhas. O Semáforo mostra apenas a percentagem quando a frase completa não cabe. Verificar os textos mais compridos do fluxo.
+- Preservar números, percentagens e ações essenciais. No painel pessoal, colocar «Abrir agregado» e «Registar movimento» um por baixo do outro. O Semáforo pode ocupar duas linhas. Verificar os textos mais compridos do fluxo.
 
 ## Como trabalhar no exemplo aprovado
 
 1. Abrir [o FXML do Dashboard](../src/main/resources/com/gestaofinanceira/view/preview.fxml) para mudar a estrutura e a ordem de leitura. `VBox` empilha, `HBox` coloca lado a lado e `GridPane` alinha por linha e coluna.
 2. Abrir [o CSS partilhado](../src/main/resources/com/gestaofinanceira/view/margem.css) para mudar as cores, fontes, margens e estados. Procurar uma classe existente antes de criar outra.
-3. Consultar [o Java da pré-visualização](../src/main/java/com/gestaofinanceira/view/ViewPreview.java) para a abertura da janela, navegação e dados de demonstração. [ResponsiveViewLayout.java](../src/main/java/com/gestaofinanceira/view/ResponsiveViewLayout.java) mantém o cálculo das grelhas e o comportamento responsivo. [ViewInputRules.java](../src/main/java/com/gestaofinanceira/view/ViewInputRules.java) concentra as regras simples de número, NIF e data. O mapa da grelha indica linha, coluna e número de colunas ocupadas por bloco.
+3. Consultar [o Java da pré-visualização](../src/main/java/com/gestaofinanceira/view/AplicacaoPda.java) para a abertura da janela, navegação e dados de demonstração. [LayoutResponsivo.java](../src/main/java/com/gestaofinanceira/view/LayoutResponsivo.java) mantém o cálculo das grelhas e o comportamento responsivo. [ValidacaoCampos.java](../src/main/java/com/gestaofinanceira/view/ValidacaoCampos.java) concentra as regras simples de número, NIF e data. O mapa da grelha indica linha, coluna e número de colunas ocupadas por bloco.
 4. Na pasta do projeto, correr `mvn javafx:run`. O Scene Builder pode ajudar a editar o FXML. Usar a execução em JavaFX para validar os estilos, as fontes e o redimensionamento.
 5. Comparar com o [Dashboard em Fidelidade Codex](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-104) e verificar também uma janela curta e uma estreita. Mostrar ao colega a hierarquia visual, a leitura dos valores, o acesso por teclado e a acessibilidade do rodapé.
 
@@ -115,6 +122,6 @@ Os botões de guardar, exportar, enviar, fechar, OCR e confirmar continuam sem e
 
 Definições segue a referência [31 · Definições](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-2866): preferências e avisos numa área ampla; segurança e desativação separadas. Os atalhos de gestão ficam agrupados para manter acessíveis os restantes ecrãs já preparados. As ações principais aparecem no fim do grupo; a ação de risco fica visualmente separada.
 
-Para verificar o carregamento de todos os FXML, a folha de estilos e a disposição em 1360×765, 1000×700 e 650×400, correr `mvn javafx:run -Djavafx.args=--check`. As capturas de comparação ficam em `target/view-previews/` e não pertencem ao código da aplicação.
+Para verificar o carregamento de todos os FXML, a folha de estilos e a disposição em 1366×768, 1360×765, 1000×700 e 650×400, correr `mvn javafx:run -Djavafx.args=--check`. As capturas de comparação ficam em `target/view-previews/` e não pertencem ao código da aplicação.
 
-A fase atual usa dados fictícios e ações visuais. Controller, serviços, lógica financeira e integração real ficam para a fase seguinte.
+Os modos `--preview` e `--check` usam exemplos visuais. Para testar os Controllers, usar o arranque normal numa base autorizada. O modo `--memoria` mantém as contas e movimentos na sessão, mas a consulta do catálogo de rubricas ainda depende de JDBC.

@@ -3,12 +3,16 @@ package com.gestaofinanceira.view;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.utilizador.Utilizador;
-import com.gestaofinanceira.service.exportarMovimentos.FiltroMovimentos;
+import com.gestaofinanceira.service.exportarmovimentos.FiltroMovimentos;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.TextField;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.TitledPane;
 import javafx.scene.control.ListCell;
 import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 import java.util.List;
@@ -17,6 +21,9 @@ import java.util.function.Function;
 /** Opções adicionais do histórico, limitadas aos movimentos visíveis para o membro. */
 final class FiltrosHistorico {
     static final String INTERVALO = "Intervalo de datas";
+    private boolean aLimpar;
+    private final Button limparDatas = new Button("Limpar datas");
+    private final Button limpar = new Button("Limpar filtros");
     private final TitledPane mais = new TitledPane();
     private final DatePicker inicio = data("movement-start", "Desde");
     private final DatePicker fim = data("movement-end", "Até");
@@ -34,33 +41,59 @@ final class FiltrosHistorico {
             adicionar(tipo, movimento.getRubrica().getTipoRubrica().getDesignacao());
         }
         necessario.getItems().addAll(true, false);
-        var limpar = ControlosView.botao("Limpar datas", () -> {
-            inicio.setValue(null);
-            fim.setValue(null);
-        });
-        var datas = new FlowPane(10, 8, inicio, fim, limpar);
+        limpar.setId("movement-clear");
+        limpar.getStyleClass().add("text-link");
+        limparDatas.getStyleClass().add("text-link");
+        var datas = new FlowPane(10, 8, inicio, fim, limparDatas);
         datas.visibleProperty().bind(periodo.valueProperty().isEqualTo(INTERVALO));
         datas.managedProperty().bind(datas.visibleProperty());
         var opcoes = new FlowPane(10, 8, autor, fornecedor, tipo, necessario);
         mais.setText("Mais filtros");
+        mais.getStyleClass().add("optional-section");
         mais.setContent(opcoes);
         mais.setId("movement-more");
         mais.setAnimated(false);
         mais.setExpanded(false);
-        painel.getChildren().addAll(datas, mais);
+        var acoes = new HBox(8, mais, limpar);
+        HBox.setHgrow(mais, Priority.ALWAYS);
+        painel.getChildren().addAll(datas, acoes);
     }
 
-    void ligar(Runnable filtrar) {
-        for (var caixa : List.of(autor, fornecedor, tipo, necessario)) {
-            caixa.setOnAction(e -> {
-                boolean ativo = autor.getValue() != null || fornecedor.getValue() != null
-                        || tipo.getValue() != null || necessario.getValue() != null;
-                mais.setText(ativo ? "Mais filtros · em uso" : "Mais filtros");
-                filtrar.run();
-            });
+    void ligar(TextField pesquisa, ComboBox<String> periodo, ComboBox<?> categoria, Runnable filtrar) {
+        Runnable atualizar = () -> {
+            if (aLimpar) return;
+            boolean ativo = autor.getValue() != null || fornecedor.getValue() != null
+                    || tipo.getValue() != null || necessario.getValue() != null;
+            mais.setText(ativo ? "Mais filtros · em uso" : "Mais filtros");
+            filtrar.run();
+        };
+        for (var caixa : List.of(periodo, categoria, autor, fornecedor, tipo, necessario)) {
+            caixa.setOnAction(e -> atualizar.run());
         }
-        inicio.setOnAction(e -> filtrar.run());
-        fim.setOnAction(e -> filtrar.run());
+        inicio.setOnAction(e -> atualizar.run());
+        fim.setOnAction(e -> atualizar.run());
+        pesquisa.setOnAction(e -> atualizar.run());
+        limparDatas.setOnAction(e -> {
+            aLimpar = true;
+            inicio.setValue(null);
+            fim.setValue(null);
+            aLimpar = false;
+            atualizar.run();
+        });
+        limpar.setOnAction(e -> {
+            // Evita uma consulta por cada campo reposto.
+            aLimpar = true;
+            pesquisa.clear();
+            periodo.getSelectionModel().selectFirst();
+            for (var caixa : List.of(categoria, autor, fornecedor, tipo, necessario)) {
+                caixa.setValue(null);
+            }
+            inicio.setValue(null);
+            fim.setValue(null);
+            mais.setExpanded(false);
+            aLimpar = false;
+            atualizar.run();
+        });
     }
 
     FiltroMovimentos ler(boolean intervalo) {
@@ -89,7 +122,7 @@ final class FiltrosHistorico {
         caixa.setId(id);
         caixa.setPromptText(todos);
         caixa.setAccessibleText(todos);
-        caixa.setPrefWidth(190);
+        caixa.setPrefWidth(220);
         caixa.getStyleClass().add("soft-field");
         caixa.getItems().add(null);
         caixa.setCellFactory(lista -> celula(todos, nome));

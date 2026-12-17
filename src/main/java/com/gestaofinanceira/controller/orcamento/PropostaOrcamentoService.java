@@ -1,6 +1,8 @@
 package com.gestaofinanceira.controller.orcamento;
 
 import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.AvisoDao;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
@@ -41,7 +43,7 @@ import java.util.Objects;
  *   <li>a <b>decisão</b> de cada membro fica no <b>estado de participação</b> do {@link Membro}
  *       (tabela {@code estado_participacao}): Pendente → Ativa (aceitar) ou Pendente → Rejeitada
  *       (recusar). Recusar <b>não</b> é sair do agregado: não usa "Saiu" nem data de saída;</li>
- *   <li>o membro <b>só aceita ou recusa</b> (regra combinada com o Ryan): não sugere alterações.</li>
+ *   <li>o membro pode sugerir valores ao gestor antes de responder, sem alterar o plano.</li>
  * </ul>
  *
  * <p>As operações JDBC gravam as linhas no orçamento em preparação e a resposta no estado
@@ -156,6 +158,38 @@ public class PropostaOrcamentoService {
             }
             return List.copyOf(resultado);
         });
+    }
+
+    public void sugerirValor(PropostaPendente proposta, Long linhaId, int mes, BigDecimal valor) {
+        if (mes < 1 || mes > 12 || valor == null || valor.signum() < 0 || valor.scale() > 2) {
+            throw new IllegalArgumentException("Escolhe um mês e indica um valor em euros com até duas casas decimais.");
+        }
+        var sessao = exigirSessao();
+        DatabaseConnection.inTransaction(() -> {
+            var plano = procurarOrcamento(proposta.orcamentoId());
+            bloquearAgregado(plano.getAgregado().getId());
+            var membro = exigirMembroDaSessao(proposta.membroId(), sessao);
+            var linhas = consultarPropostaPendente(membro.getId(), plano.getId());
+            var linha = linhas.stream().filter(l -> l.getId().equals(linhaId)).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("A rubrica não pertence à proposta."));
+            String montante = valor.setScale(2).toPlainString().replace('.', ',');
+            avisarGestores(plano, membro, "sugere " + montante + " € para "
+                    + linha.getRubrica().getNome() + " no mês " + mes + ".");
+            return null;
+        });
+    }
+
+    private void avisarGestores(OrcamentoAnual plano, Membro autor, String texto) {
+        var grupo = plano.getAgregado();
+        String aviso = grupo.getNome() + " · " + plano.getAno() + " · " + autor.getUtilizador().getNome() + " " + texto;
+        boolean enviado = false;
+        for (var membro : membroDao.listarPorAgregado(grupo.getId())) {
+            if (membro.isAtivo() && PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
+                new AvisoDao().guardar(membro.getUtilizador().getId(), aviso);
+                enviado = true;
+            }
+        }
+        if (!enviado) throw new IllegalStateException("Não há gestor ativo para receber o aviso.");
     }
 
     public void responderProposta(PropostaPendente proposta, boolean aceitar) {
@@ -396,6 +430,8 @@ public class PropostaOrcamentoService {
             if (!membroDao.responderProposta(guardado.getId(), novo.getId())) {
                 throw new IllegalStateException("A participação deixou de estar pendente.");
             }
+            avisarGestores(confirmado, guardado, EstadoParticipacao.DESIGNACAO_ATIVA.equals(designacao)
+                    ? "aceitou a proposta." : "recusou a proposta.");
             return null;
         });
     }

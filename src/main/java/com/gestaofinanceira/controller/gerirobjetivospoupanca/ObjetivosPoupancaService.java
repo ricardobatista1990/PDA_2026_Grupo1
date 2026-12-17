@@ -17,8 +17,8 @@ import com.gestaofinanceira.controller.gerirobjetivospoupanca.FonteParticipacoes
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
-import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDao;
-import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDaoImpl;
+import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDao;
+import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDao;
 import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;

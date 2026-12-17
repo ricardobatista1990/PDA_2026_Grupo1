@@ -21,11 +21,11 @@ public class TestarRelacoesMovimentos {
                 TestesRondaUtil.consulta(dividida, "listarPorMovimento", new Class[]{Long.class}, TestesRondaUtil.id(d, "getMovimento"));
                 TestesRondaUtil.consulta(dividida, "listarPorUtilizador", new Class[]{Long.class}, TestesRondaUtil.id(d, "getUtilizador"));
             } else System.out.println("IGNORADO despesas divididas — tabela sem registos.");
-            String justificacao = "com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl";
+            String justificacao = "com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl";
             Object j = TestesRondaUtil.primeiro(justificacao);
             if (j != null) TestesRondaUtil.consulta(justificacao, "listarPorMovimento", new Class[]{Long.class}, TestesRondaUtil.id(j, "getMovimento"));
             else System.out.println("IGNORADO justificações — tabela sem registos.");
-            TestesRondaUtil.consulta("com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl", "procurarPorMovimento", new Class[]{Long.class}, id);
+            TestesRondaUtil.consulta("com.gestaofinanceira.dao.documentopdf.DocumentoPdfDaoImpl", "procurarPorMovimento", new Class[]{Long.class}, id);
         });
     }
 }

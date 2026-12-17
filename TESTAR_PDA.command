@@ -1,5 +1,7 @@
 #!/bin/zsh
 set -e
+# O Finder pode iniciar a aplicação sem o Homebrew no PATH.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 modo="${1:-}"
 uso='Uso: ./TESTAR_PDA.command [--memoria | --preview | --check | --verificar-bd | --criar-admin | --ajuda]'

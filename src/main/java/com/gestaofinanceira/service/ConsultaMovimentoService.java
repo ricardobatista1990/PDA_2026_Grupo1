@@ -1,7 +1,7 @@
 package com.gestaofinanceira.service;
 
 import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
@@ -103,7 +103,7 @@ public class ConsultaMovimentoService {
     public record ParcelaPessoal(BigDecimal percentagem, BigDecimal valor, String estado) {}
 
     public record InformacaoMovimento(Movimento movimento, boolean dividida, String documento, List<Justificacao> justificacoes,
-                                      Optional<ParcelaPessoal> parcela) {}
+                                      Optional<ParcelaPessoal> parcela, String nota) {}
 
     /** A mesma autorização do histórico precede a leitura dos dados associados. */
     public InformacaoMovimento consultarInformacao(Long agregadoId, Long movimentoId) {
@@ -116,9 +116,10 @@ public class ConsultaMovimentoService {
             var parcela = partes.stream().filter(p -> id.equals(p.getUtilizador().getId()))
                     .map(p -> new ParcelaPessoal(p.getPercentagem(), p.getValor(),
                             p.getEstadoDespesaDividida().getDesignacao())).findFirst();
-            var documento = new com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl()
+            var documento = new com.gestaofinanceira.dao.documentopdf.DocumentoPdfDaoImpl()
                     .procurarPorMovimento(movimentoId).map(pdf -> pdf.getNomeFicheiro()).orElse("Sem anexo");
-            return new InformacaoMovimento(movimento, !partes.isEmpty(), documento, justificacoes, parcela);
+            return new InformacaoMovimento(movimento, !partes.isEmpty(), documento, justificacoes, parcela,
+                    new com.gestaofinanceira.dao.movimentos.NotaMovimentoDao().ler(movimentoId));
         });
     }
 

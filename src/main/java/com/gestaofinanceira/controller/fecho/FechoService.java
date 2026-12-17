@@ -8,7 +8,7 @@ import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
@@ -173,7 +173,7 @@ public class FechoService {
         return DatabaseConnection.inTransaction(() -> {
             Membro membro = bloquearAgregadoEValidarParticipacao(agregadoId);
             List<Movimento> ocultos = movimentoDao.listarRecorrentesOcultosAte(
-                    agregadoId, YearMonth.from(hoje).atEndOfMonth());
+                    agregadoId, hoje);
             List<Movimento> alterados = tornarVisiveisNoArranque(membro.getAgregado(), hoje, ocultos);
             guardarMovimentos(alterados);
             return alterados.size();
@@ -233,7 +233,7 @@ public class FechoService {
 
     /**
      * Fecha o mês: cria (ou volta a fechar) o {@link FechoMensal}, liga-lhe os movimentos do mês,
-     * torna visíveis as despesas recorrentes do mês seguinte e prepara o relatório e os excessos
+     * torna visíveis as despesas recorrentes vencidas até hoje e prepara o relatório e os excessos
      * por justificar.
      */
     public ResultadoFechoMes fecharMes(Agregado agregado, YearMonth mes, LocalDateTime agora,
@@ -277,7 +277,7 @@ public class FechoService {
                 associados.add(m);
             }
         }
-        List<Movimento> visiveis = recorrentes.tornarVisiveisAte(mes.plusMonths(1), doAgregado);
+        List<Movimento> visiveis = recorrentes.tornarVisiveisAte(agora.toLocalDate(), doAgregado);
 
         return new ResultadoFechoMes(fecho, novo, associados, visiveis, excessos, relatorio);
     }
@@ -341,13 +341,13 @@ public class FechoService {
 
     /**
      * Ao abrir a aplicação com o fecho em atraso (AUTO-04, RF-REC-03): mostra as despesas
-     * recorrentes até ao mês atual. Não fecha meses: isso é sempre o Gestor que faz.
+     * recorrentes até ao dia atual. Não fecha meses: isso é sempre o Gestor que faz.
      */
     public List<Movimento> tornarVisiveisNoArranque(Agregado agregado, LocalDate hoje, List<Movimento> movimentos) {
         if (agregado == null || hoje == null) {
             throw new IllegalArgumentException("O agregado e a data de hoje são obrigatórios.");
         }
-        return recorrentes.tornarVisiveisAte(YearMonth.from(hoje), doAgregado(agregado, movimentos));
+        return recorrentes.tornarVisiveisAte(hoje, doAgregado(agregado, movimentos));
     }
 
     // ------------------------------------------------------------------ UC35 · fechar o ano

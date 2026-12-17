@@ -29,7 +29,7 @@
             </VBox>
             <VBox spacing="10" styleClass="card">
                 <Label text="Pré-visualização" styleClass="section-title"/>
-                <Label text="Despesas anuais previstas · 18.600 €" styleClass="small"/>
+                <Label text="Gastos anuais previstos · 18.600 €" styleClass="small"/>
                 <Label text="Média mensal calculada · 1.550 €" styleClass="small, muted"/>
                 <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-propostas" text="Cancelar" styleClass="outline-button"/><Button text="Guardar proposta" styleClass="action-button"/></FlowPane>
                 <Label text="Guardar é apenas visual nesta versão; os dados não são persistidos." wrapText="true" styleClass="caption, muted"/>

@@ -1,4 +1,4 @@
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import java.util.Optional;
 

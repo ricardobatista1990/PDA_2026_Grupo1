@@ -1,11 +1,12 @@
 package com.gestaofinanceira.integracao;
 
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService;
 import com.gestaofinanceira.controller.alertas.Alerta;
 import com.gestaofinanceira.controller.alertas.AlertaService;
 import com.gestaofinanceira.controller.alertas.JustificacaoService;
-import com.gestaofinanceira.dao.Justificacao_e_Motivo.JustificacaoDaoImpl;
-import com.gestaofinanceira.dao.Justificacao_e_Motivo.MotivoJustificacaoDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.MotivoJustificacaoDaoImpl;
 import com.gestaofinanceira.model.justificacaoemotivo.MotivoJustificacao;
 import com.gestaofinanceira.controller.fecho.FechoService;
 import com.gestaofinanceira.controller.gerirobjetivospoupanca.ObjetivosPoupancaService;
@@ -13,9 +14,9 @@ import com.gestaofinanceira.controller.gerirrubricas.CatalogoRubricasService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
 import com.gestaofinanceira.controller.orcamento.PropostaOrcamentoService;
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.CategoriaAjudaDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDaoImpl;
 import com.gestaofinanceira.dao.DaoException;
-import com.gestaofinanceira.dao.Objetivo_Poupanca.ObjetivoPoupancaDaoImpl;
+import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDaoImpl;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
@@ -54,20 +55,23 @@ import com.gestaofinanceira.service.DespesaDivididaService;
 import com.gestaofinanceira.service.GestaoContasService;
 import com.gestaofinanceira.service.MovimentoService;
 import com.gestaofinanceira.service.ConsultaMovimentoService;
-import com.gestaofinanceira.service.exportarExecucao.ExportarExecucaoService;
-import com.gestaofinanceira.service.exportarMovimentos.ExportarMovimentosService;
-import com.gestaofinanceira.service.exportarMovimentos.FiltroMovimentos;
+import com.gestaofinanceira.service.exportarexecucao.ExportarExecucaoService;
+import com.gestaofinanceira.service.exportarmovimentos.ExportarMovimentosService;
+import com.gestaofinanceira.service.exportarmovimentos.FiltroMovimentos;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
-import com.gestaofinanceira.dao.Documento_PDF.DocumentoPdfDaoImpl;
+import com.gestaofinanceira.dao.documentopdf.DocumentoPdfDaoImpl;
 import com.gestaofinanceira.service.lerpdf.RegistoFaturaService;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.service.NotificacaoService;
-import com.gestaofinanceira.service.recuperarPassword.ArmazenamentoCodigosEmMemoria;
-import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
+import com.gestaofinanceira.service.recuperarpassword.ArmazenamentoCodigosEmMemoria;
+import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import com.gestaofinanceira.service.AvisosFinanceiros;
+import com.gestaofinanceira.dao.movimentos.NotaMovimentoDao;
+import com.gestaofinanceira.service.RegistoMovimento;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -133,6 +137,25 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void historicoPaginadoNaoRepeteAvisosQuandoChegaUmNovo() {
+        var auth = autenticacao();
+        auth.registarContaPersistida("Teste", EMAIL, SENHA);
+        var id = auth.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador().getId();
+        var dao = new com.gestaofinanceira.dao.AvisoDao();
+        for (int i = 1; i <= 100; i++) dao.guardar(id, "Aviso " + i);
+        var primeira = AvisosFinanceiros.historico(auth, null);
+        assertEquals(50, primeira.avisos().size());
+        assertTrue(primeira.temMais());
+        assertEquals("Aviso 100", primeira.avisos().get(0).mensagem());
+        dao.guardar(id, "Novo");
+        var segunda = AvisosFinanceiros.historico(auth, primeira.avisos().get(49).id());
+        assertEquals(50, segunda.avisos().size());
+        assertFalse(segunda.temMais());
+        assertEquals("Aviso 50", segunda.avisos().get(0).mensagem());
+        assertEquals("Aviso 1", segunda.avisos().get(49).mensagem());
+    }
+
+    @Test
     void ligacaoPartilhadaSobreviveAoFechoPelosDaosEReverteFalhaInterna() throws Exception {
         var independente = DatabaseConnection.getConnection();
         independente.close();
@@ -187,6 +210,16 @@ class PersistenciaJdbcIT {
         var agora = LocalDateTime.now().withNano(0);
         var movimento = new MovimentoService(auth).registarMovimento(casa, inserirRubricaDespesa(),
                 BigDecimal.TEN, data, "Compra", null, true, null);
+        var notas = new NotaMovimentoDao();
+        RegistoMovimento.comNota(" compra semanal ", () -> movimento);
+        assertEquals("compra semanal", notas.ler(movimento.getId()));
+        reverterDepoisDe(() -> {
+            RegistoMovimento.comNota("alterada", () -> movimento);
+            assertEquals("alterada", notas.ler(movimento.getId()));
+        });
+        assertEquals("compra semanal", notas.ler(movimento.getId()));
+        RegistoMovimento.comNota("", () -> movimento);
+        assertEquals("", notas.ler(movimento.getId()));
         var motivo = new MotivoJustificacaoDaoImpl().inserir(new MotivoJustificacao("Imprevisto", "Despesa inesperada"));
         var nota = new JustificacaoService(new AlertaService(), auth)
                 .justificar(casa.getId(), movimento.getId(), motivo.getId(), "Reparação urgente");
@@ -413,9 +446,17 @@ class PersistenciaJdbcIT {
         var outro = new PropostaOrcamentoService(gestor);
         assertTrue(outro.listarPropostasPendentes().isEmpty());
         assertThrows(SecurityException.class, () -> outro.responderProposta(proposta, true));
-        assertEquals(1, propostas.consultarPropostaPendente(membro.getId(), plano.getId()).size());
+        var linha = propostas.consultarPropostaPendente(membro.getId(), plano.getId()).get(0);
+        assertThrows(SecurityException.class, () -> outro.sugerirValor(proposta, linha.getId(), 1, BigDecimal.TEN));
+        assertThrows(IllegalArgumentException.class, () -> propostas.sugerirValor(proposta, -1L, 1, BigDecimal.TEN));
+        propostas.sugerirValor(proposta, linha.getId(), 1, BigDecimal.TEN);
+        assertEquals(1, propostas.listarPropostasPendentes().size());
+        assertTrue(AvisosFinanceiros.historico(gestor, null).avisos().get(0).mensagem().contains("10,00 €"));
+        assertTrue(AvisosFinanceiros.historico(convidado, null).avisos().isEmpty());
         reverterDepoisDe(() -> {
             propostas.responderProposta(proposta, false);
+            assertTrue(AvisosFinanceiros.historico(gestor, null).avisos().get(0).mensagem().contains("recusou"));
+            assertThrows(IllegalStateException.class, () -> propostas.sugerirValor(proposta, linha.getId(), 1, BigDecimal.TEN));
             var recusado = new MembroDaoImpl().procurarPorId(membro.getId()).orElseThrow();
             assertEquals("Rejeitada", recusado.getEstadoParticipacao().getDesignacao());
             assertNull(recusado.getDataSaida());
@@ -445,7 +486,7 @@ class PersistenciaJdbcIT {
         var recente = dao.inserir(new Convite(casa.getId(), tipo, pendente, "novo@example.net",
                 LocalDateTime.now().minusDays(1)));
 
-        var destinatario = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(convidado);
+        var destinatario = GerirConvitesService.paraMySql(convidado);
         assertTrue(destinatario.consultarConvitesRecebidos().isEmpty());
         var expirado = dao.procurarPorId(recebido.getId()).orElseThrow();
         assertEquals("Expirado", expirado.getEstado().getDesignacao());
@@ -455,7 +496,7 @@ class PersistenciaJdbcIT {
         assertThrows(SecurityException.class, () -> destinatario.listarConvitesEnviadosPendentesPersistidos(casa.getId()));
         assertEquals("Pendente", dao.procurarPorId(outro.getId()).orElseThrow().getEstado().getDesignacao());
 
-        var enviados = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor);
+        var enviados = GerirConvitesService.paraMySql(gestor);
         assertThrows(SecurityException.class, () -> destinatario.reenviarConvitePersistido(casa.getId(), recente.getId()));
         assertThrows(SecurityException.class, () -> destinatario.convidarAdultoPersistido(casa.getId(), "novo2@example.net"));
         var vencido = dao.inserir(new Convite(casa.getId(), tipo, pendente, "vencido@example.net", antigo));
@@ -479,13 +520,13 @@ class PersistenciaJdbcIT {
         var dao = new ConviteDaoImpl();
         var modelo = new TemplateNotificacao(new TipoNotificacao("Convite", "Teste"), "Convite", "{gestor}");
         var tentativas = new java.util.ArrayList<String>();
-        var canal = new com.gestaofinanceira.service.gerirConvites.EmailConvite((destino, template, valores) -> {
+        var canal = new com.gestaofinanceira.service.gerirconvites.EmailConvite((destino, template, valores) -> {
             assertFalse(DatabaseConnection.emTransacao());
             assertEquals(1, dao.listarPorAgregado(grupo).size());
             tentativas.add(destino);
             if (tentativas.size() == 1) throw new IllegalStateException("SMTP indisponível");
         }, modelo);
-        var servico = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor, canal);
+        var servico = GerirConvitesService.paraMySql(gestor, canal);
         String destino = "convidado@example.net";
         var resultado = servico.convidarAdultoPersistido(grupo, destino);
         assertFalse(resultado.enviado());
@@ -510,10 +551,10 @@ class PersistenciaJdbcIT {
         gestor.registarContaPersistida("Gestor", EMAIL, SENHA);
         gestor.iniciarSessaoPersistida(EMAIL, SENHA);
         var grupo = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado().getId();
-        var canal = new com.gestaofinanceira.service.gerirConvites.EmailConvite((destino, template, valores) -> {
+        var canal = new com.gestaofinanceira.service.gerirconvites.EmailConvite((destino, template, valores) -> {
             throw new IllegalStateException("SMTP indisponível");
         }, new TemplateNotificacao(new TipoNotificacao("Convite", "Teste"), "Convite", "{gestor}"));
-        var servico = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor, canal);
+        var servico = GerirConvitesService.paraMySql(gestor, canal);
         String destino = "menor@example.net";
         assertThrows(IllegalArgumentException.class,
                 () -> servico.convidarCriancaPersistida(grupo, "Filho", destino, ""));
@@ -547,10 +588,10 @@ class PersistenciaJdbcIT {
         var dao = new ConviteDaoImpl();
         var pendente = estados.procurarPorDesignacao("Pendente").orElseThrow();
         var convite = dao.inserir(new Convite(agregado.getId(), tipo, pendente, EMAIL, LocalDateTime.now().minusMinutes(1)));
-        var servico = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(convidado);
+        var servico = GerirConvitesService.paraMySql(convidado);
 
         assertEquals("Casa", servico.consultarConvitesRecebidos().get(0).agregado());
-        assertTrue(com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor)
+        assertTrue(GerirConvitesService.paraMySql(gestor)
                 .consultarConvitesRecebidos().isEmpty());
 
         // Obriga a escrita da resposta a falhar depois de a participação ser inserida.
@@ -568,7 +609,7 @@ class PersistenciaJdbcIT {
         assertEquals("Aceite", dao.procurarPorId(convite.getId()).orElseThrow().getEstado().getDesignacao());
         assertEquals(2, new MembroDaoImpl().listarPorAgregado(agregado.getId()).size());
 
-        var enviados = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(gestor);
+        var enviados = GerirConvitesService.paraMySql(gestor);
         var outro = dao.inserir(new Convite(agregado.getId(), tipo, pendente, "outro@example.net",
                 LocalDateTime.now().minusMinutes(1)));
         assertThrows(SecurityException.class, () -> servico.listarConvitesEnviadosPendentesPersistidos(agregado.getId()));
@@ -659,7 +700,7 @@ class PersistenciaJdbcIT {
     }
 
     @Test
-    void arranqueTornaVisiveisApenasAsOcorrenciasAtivasAteAoMesAtual() throws Exception {
+    void arranqueTornaVisiveisApenasAsOcorrenciasAtivasAteAoDiaAtual() throws Exception {
         var auth = autenticacao();
         var conta = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA);
         var agregado = conta.getAgregado();
@@ -683,7 +724,7 @@ class PersistenciaJdbcIT {
         assertTrue(dao.eliminar(ocorrencias.get(2).getId()));
         assertFalse(dao.procurarPorId(ocorrencias.get(1).getId()).orElseThrow().isVisivel());
 
-        var hoje = inicio.plusMonths(3).withDayOfMonth(1);
+        var hoje = inicio.plusMonths(3);
         assertThrows(SecurityException.class,
                 () -> new FechoService(recorrencias, administradorAuth).tornarVisiveisNoArranque(agregado.getId(), hoje));
         var servico = new FechoService(recorrencias, auth);
@@ -695,7 +736,9 @@ class PersistenciaJdbcIT {
         }
         assertFalse(dao.procurarPorId(ocorrencias.get(1).getId()).orElseThrow().isVisivel());
 
-        assertEquals(2, servico.tornarVisiveisNoArranque(agregado.getId(), hoje));
+        assertEquals(1, servico.tornarVisiveisNoArranque(agregado.getId(), hoje.minusDays(1)));
+        assertFalse(dao.procurarPorId(ocorrencias.get(3).getId()).orElseThrow().isVisivel());
+        assertEquals(1, servico.tornarVisiveisNoArranque(agregado.getId(), hoje));
         assertEquals(0, servico.tornarVisiveisNoArranque(agregado.getId(), hoje));
         for (int indice : new int[]{0, 1, 3}) {
             var guardada = dao.procurarPorId(ocorrencias.get(indice).getId()).orElseThrow();
@@ -1046,6 +1089,8 @@ class PersistenciaJdbcIT {
         var referencia = new RegistoFaturaService(novaSessao)
                 .consultarReferenciaPdf(casa.getId(), compra.getId()).orElseThrow();
         assertEquals("/teste/compra.pdf", referencia.caminho());
+        assertEquals(rubrica.getId(), faturas.sugerirPorCae(casa.getId(), "47111").orElseThrow().getId());
+        assertTrue(faturas.sugerirPorCae(casa.getId(), "99999").isEmpty());
         assertEquals(nif, dao.procurarPorId(compra.getId()).orElseThrow().getFornecedor().getNif());
         assertEquals(1, fornecedores.listarTodos().size());
         assertEquals(1, documentos.listarTodos().size());
@@ -1175,6 +1220,8 @@ class PersistenciaJdbcIT {
                 mes.atDay(1), "Aviso", null, true, null);
         var excesso = movimentos.registarMovimentoComAlerta(casa, rubrica, new BigDecimal("2.00"),
                 mes.atDay(2), "Excesso", null, true, null);
+        assertEquals(2, AvisosFinanceiros.historico(auth, null).avisos().size());
+        assertTrue(AvisosFinanceiros.historico(auth, null).avisos().get(0).mensagem().contains(excesso.mensagem()));
         assertEquals(Alerta.Tipo.AVISO, aviso.alerta().orElseThrow().tipo());
         assertEquals(Alerta.Tipo.EXCESSO, excesso.alerta().orElseThrow().tipo());
         var fechos = new FechoService(new DespesaRecorrenteService(true), auth);

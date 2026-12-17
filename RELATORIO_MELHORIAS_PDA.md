@@ -1,5 +1,8 @@
 # PDA · Relatório de melhorias e validação
 
+> **Atualização do [PR #65](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/65)** · Consulta o [README](README.md) para os comandos atuais, demonstração MySQL local e Excel. As referências a PRs anteriores abaixo documentam as fases em que foram recolhidas as evidências.
+
+
 16 de dezembro de 2026 · [PR #64](https://github.com/ricardobatista1990/PDA_2026_Grupo1/pull/64) · base develop d8d444c · código a04ed85
 
 ## O que já pode ser demonstrado
@@ -49,7 +52,7 @@ Em T15, duas JVMs abertas ao mesmo tempo usaram contas diferentes na mesma base 
 ## Prioridades antes da entrega
 
 - **PDF digitalizado** — MovimentosController.java, linha 385, fornece ao leitor de imagens uma função que devolve texto vazio. Usar um PDF só com imagem e verificar NIF, data e total. RF-DOC-03 exige OCR. RF-DOC-08 exige ainda verificar a decomposição de recibos de rendimento.
-- **Exportações** — OrcamentosController.java, linhas 138, 166 e 700. RF-REL-01 admite CSV no histórico. RF-REL-02 exige Excel com folhas de orçamento, execução e desvios. RF-REL-03 pede listagens Excel. Confirmar a entrega com ficheiros reabertos e totais comparados. Registar uma dispensa se a equipa tiver acordado outro formato.
+- **Exportações** — O histórico mantém CSV. O orçamento e a análise geram Excel com três folhas. Confirmar no T13 a abertura manual e os totais em cada sistema operativo.
 - **Propostas** — a confirmação e a recusa estão no percurso de PropostasController.java, linha 107. Validar o aviso ao gestor e a sugestão de valores em UC10. Não eliminar o plano do agregado.
 - **Cópias de segurança** — [F02](https://trello.com/c/TRZnThrz). RF-ADM-04 descreve ações do administrador e RNF-FIA-05 pede cópias diárias no servidor, externas à aplicação. São duas verificações diferentes. A equipa deve confirmar o âmbito e ensaiar o restauro numa base descartável.
 - **Permissões e configuração** — comparar RN-05 com os limiares por participação e RF-ADM-02 com as integrações locais. Manter a decisão atual até à confirmação da equipa. Verificar T06 com criança, adulto e gestor e T16 com um administrador de ensaio.
@@ -88,7 +91,7 @@ Cada colega regista em P02 o sistema, a versão e se o diagnóstico passou. Em P
 
 ## Revisão de POO e ensaio da defesa
 
-As aulas 02, 04, 05, 11, 13, 17, 18, 21 e 23 de Materia.zip orientam os temas abaixo. A revisão foi dirigida aos percursos testados. MovimentosController e ViewPreview ultrapassam 1200 linhas cada. Recomendo manter os eventos curtos e extrair a leitura do documento para DocumentoView quando for ligado o OCR. Os cálculos ficam nos serviços. Evitar uma reescrita geral antes da defesa.
+As aulas 02, 04, 05, 11, 13, 17, 18, 21 e 23 de Materia.zip orientam os temas abaixo. A revisão foi dirigida aos percursos testados. MovimentosController e AplicacaoPda ultrapassam 1200 linhas cada. Recomendo manter os eventos curtos e extrair a leitura do documento para DocumentoView quando for ligado o OCR. Os cálculos ficam nos serviços. Evitar uma reescrita geral antes da defesa.
 
 | Percurso para demonstrar | Pergunta | O que explicar |
 |---|---|---|
@@ -131,7 +134,7 @@ Os nomes de ecrã identificam onde testar. Um teste de serviço cobre apenas a o
 | UC14 | Visualizar detalhe do orçamento | RF-ORC-01 | budget / orcamento-detalhe | [T09](https://trello.com/c/BouREHj0) | Verificar lista e detalhe com dois agregados |
 | UC15 | Editar orçamento anual | RF-ORC-06, 07, 09 | orcamento-detalhe | [T09](https://trello.com/c/BouREHj0) | Edição bloqueada e desativação lógica testadas |
 | UC16 | Eliminar orçamento anual | RF-ORC-09 | orcamento-detalhe | [T09](https://trello.com/c/BouREHj0) | Edição bloqueada e desativação lógica testadas |
-| UC17 | Exportar orçamentos para Excel | RF-REL-03 | orcamento-exportar | [T13](https://trello.com/c/9JbfY9YX) | PDF e CSV reabertos. XLSX pendente em RF-REL-03 |
+| UC17 | Exportar orçamentos para Excel | RF-REL-03 | orcamento-exportar | [T13](https://trello.com/c/9JbfY9YX) | PDF e CSV reabertos. XLSX gerado e reaberto com Apache POI. Falta a abertura manual no Excel |
 | UC18 | Registar movimento (manual ou por OCR) | RF-MOV-01, 02, 03, 06, 07, RF-VAL-02, 03, 04, RF-DOC-01, 02, 03, 06, 07, 08, RF-CRI-03 | registar-movimento / ocr-preview | [T07](https://trello.com/c/ehv2zp4l) | Movimento persistido. PDF digitalizado pendente em D04 |
 | UC19 | Validar fornecedor pelo NIF | RF-DOC-04, 05 | registar-movimento | [T07](https://trello.com/c/ehv2zp4l) | API real confirmada. Falta testar cache na interface |
 | UC20 | Gerar alerta | RF-VAL-01, 05, 06, RF-AGR-06 | dashboard | [T08](https://trello.com/c/9jaJDo9U) | Limiares JDBC. Testar fronteiras e destinatários |
@@ -155,7 +158,7 @@ Os nomes de ecrã identificam onde testar. Um teste de serviço cobre apenas a o
 | UC38 | Eliminar objetivos de poupança | RF-POU-07 | goals | [T08](https://trello.com/c/9jaJDo9U) | Metas por agregado testadas. Validar progresso e eliminação na interface |
 | UC39 | Consultar objetivos de poupança | RF-POU-02, 03 | goals | [T08](https://trello.com/c/9jaJDo9U) | Metas por agregado testadas. Validar progresso e eliminação na interface |
 | UC40 | Visualizar detalhe do objetivo | RF-POU-02, 05 | goals | [T08](https://trello.com/c/9jaJDo9U) | Metas por agregado testadas. Validar progresso e eliminação na interface |
-| UC41 | Exportar execução orçamental para Excel | RF-REL-02 | analysis | [T13](https://trello.com/c/9JbfY9YX) | CSV anual e mensal conciliados. Faltam as três folhas Excel |
+| UC41 | Exportar execução orçamental para Excel | RF-REL-02 | analysis | [T13](https://trello.com/c/9JbfY9YX) | CSV anual e mensal conciliados. XLSX com três folhas reaberto em teste automático |
 | UC42 | Criar agregado | RF-AGR-01 | group | [T05](https://trello.com/c/6JIA07YV) | Criação de agregado e reversão testadas |
 | UC43 | Convidar membro | RF-AGR-02, 03, RF-CRI-01 | membros / group | [T05](https://trello.com/c/6JIA07YV) | Falha, reenvio e reversão testados. Confirmar entrega |
 | UC44 | Responder ao convite | RF-AGR-02, 03, RF-CRI-01, RF-ORC-05 | membros / group | [T05](https://trello.com/c/6JIA07YV) | Falha, reenvio e reversão testados. Confirmar entrega |
@@ -185,3 +188,11 @@ Os nomes de ecrã identificam onde testar. Um teste de serviço cobre apenas a o
 | UC68 | Consultar ajuda | RF-AJD-01 | help | [T14](https://trello.com/c/5fod1ME2) | Pesquisa de FAQ e resposta do chatbot em JDBC. Verificar manual |
 | UC69 | Consultar ajuda (chatbot) | RF-AJD-03 | help | [T14](https://trello.com/c/5fod1ME2) | Pesquisa de FAQ e resposta do chatbot em JDBC. Verificar manual |
 | UC70 | Contactar o suporte | RF-AJD-02 | help | [T14](https://trello.com/c/5fod1ME2) | Dois contactos recebidos em SMTP local. Falta entrega externa |
+
+## Validação do PR #65 em 16 de dezembro
+
+A compilação limpa, 132 testes unitários, 44 testes de integração e interface e a verificação de 25 ecrãs passaram no Mac. O teste Excel reabre o ficheiro, confirma os três nomes, as células numéricas, o sinal do desvio e a inclusão opcional dos meses. O teste JavaFX verifica a reconexão, os seletores de rubrica e a navegação durante uma leitura.
+
+Nas páginas com várias consultas, o programa reutiliza a ligação da transação. As listas de movimentos e de linhas de orçamento carregam as rubricas em conjunto. O catálogo é consultado ao abrir o formulário e ao pedir uma atualização. A navegação continua disponível durante as leituras e a aplicação só mostra o resultado se o ecrã ainda estiver aberto. Uma consulta anterior pode atrasar a seguinte.
+
+Medição inicial do commit `e5b7fdf`, antes de retirar a cache de rubricas e o cancelamento de tarefas. No MySQL local, as três contas abriram o painel, movimentos, orçamento, análise, detalhe e exportação. Com 588 movimentos na base e uma passagem por conta, os tempos observados foram 36–91 ms em Movimentos, 21–36 ms em Orçamento e 21–59 ms em Análise. São tempos locais até terminar a leitura da vista. Falta medir a VPN com dois clientes no T15, confirmar a entrega real de mensagens e executar os testes manuais no Windows.

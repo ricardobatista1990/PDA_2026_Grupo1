@@ -101,7 +101,31 @@ final class PropostasController {
         carregar(vista, estado, () -> servico.consultarPropostaPendente(proposta.membroId(), proposta.orcamentoId()), linhas -> {
             estado.setText(proposta.agregado() + " · " + proposta.ano());
             orcamentos.preencherResumo(resumo, linhas, "Proposta de " + proposta.ano(), proposta.agregado());
-            mostrarRubricas(rubricas, linhas);
+            var periodo = mostrarRubricas(rubricas, linhas);
+            if (!linhas.isEmpty()) {
+                var rubrica = new ComboBox<String>();
+                rubrica.setPromptText("Rubrica");
+                for (var linha : linhas) rubrica.getItems().add(linha.getRubrica().getNome());
+                var valor = new TextField();
+                valor.setPromptText("Sugestão mensal (€)");
+                var enviar = new Button("Sugerir ao gestor");
+                enviar.getStyleClass().add("secondary-button");
+                enviar.setOnAction(e -> {
+                    int mes = periodo.getSelectionModel().getSelectedIndex();
+                    int indice = rubrica.getSelectionModel().getSelectedIndex();
+                    String texto = valor.getText().strip().replace(',', '.');
+                    if (mes < 1 || indice < 0 || !texto.matches("[0-9]+([.][0-9]{1,2})?")) {
+                        estado.setText("Seleciona um mês na previsão, uma rubrica e um valor em euros.");
+                        return;
+                    }
+                    executarConta(vista, enviar, estado, () -> {
+                        servico.sugerirValor(proposta, linhas.get(indice).getId(), mes, new BigDecimal(texto));
+                        return "Sugestão enviada ao gestor. A proposta continua pendente.";
+                    }, estado::setText);
+                });
+                rubricas.getChildren().addAll(mensagem("Escolhe um mês acima para sugerir outro valor."),
+                        new FlowPane(8, 8, rubrica, valor, enviar));
+            }
             for (boolean aceitar : new boolean[]{true, false}) {
                 String acao = aceitar ? "Aceitar proposta" : "Recusar proposta";
                 botoes.getChildren().add(confirmar(vista, estado, acao,
@@ -114,7 +138,7 @@ final class PropostasController {
         });
     }
 
-    private void mostrarRubricas(VBox painel, List<LinhaOrcamento> linhas) {
+    private ComboBox<String> mostrarRubricas(VBox painel, List<LinhaOrcamento> linhas) {
         var portugal = Locale.forLanguageTag("pt-PT");
         var moeda = NumberFormat.getCurrencyInstance(portugal);
         var titulo = new Label("Previsão por rubrica");
@@ -141,6 +165,7 @@ final class PropostasController {
         });
         painel.getChildren().setAll(titulo, periodo, valores);
         periodo.getSelectionModel().selectFirst();
+        return periodo;
     }
 
     private void criar(BorderPane vista, Label estado, VBox cartao, PropostaOrcamentoService servico,

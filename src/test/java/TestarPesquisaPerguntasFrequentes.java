@@ -1,5 +1,5 @@
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDao;
-import com.gestaofinanceira.dao.Ajuda_e_Suporte.PerguntaFrequenteDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDao;
+import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
 import com.gestaofinanceira.model.ajudaesuporte.PerguntaFrequente;
 import java.util.List;
 

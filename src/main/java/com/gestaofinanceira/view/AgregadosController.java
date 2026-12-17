@@ -1,12 +1,13 @@
 package com.gestaofinanceira.view;
 
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService;
 import com.gestaofinanceira.service.AvisosFinanceiros;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.Membro;
-import com.gestaofinanceira.service.recuperarPassword.RecuperacaoPasswordService;
+import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.DespesaDivididaService;
-import com.gestaofinanceira.service.gerirConvites.AgregadoService.ResultadoEnvio;
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ResultadoEnvio;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -15,6 +16,7 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
 import java.text.NumberFormat;
@@ -23,7 +25,7 @@ import java.util.Locale;
 import java.util.List;
 import com.gestaofinanceira.controller.analise.Indicadores;
 import com.gestaofinanceira.model.convite.Convite;
-import com.gestaofinanceira.service.gerirConvites.AgregadoService.ConviteRecebido;
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ConviteRecebido;
 import java.util.function.Consumer;
 
 import static com.gestaofinanceira.view.ControlosView.*;
@@ -77,7 +79,7 @@ final class AgregadosController {
 
     private void mostrarGrupos(BorderPane vista, VBox corpo, String ecra, Consumer<String> navegar, List<Grupo> grupos) {
         var estado = (Label) vista.lookup("#page-subtitle");
-        var barra = new FlowPane(10, 6);
+        var barra = new FlowPane(10, 10);
         corpo.getChildren().add(1, barra);
         var servico = conta.servicos().agregados();
         AgregadoService.DetalheAgregado atual = null;
@@ -102,7 +104,7 @@ final class AgregadosController {
             nome.getStyleClass().add("soft-field");
             var criar = new Button("Criar agregado");
             criar.setId("group-create");
-            criar.getStyleClass().add("action-button");
+            criar.getStyleClass().add(grupos.isEmpty() ? "action-button" : "outline-button");
             acao(criar, () -> {
                 var texto = nome.getText();
                 executarConta(vista, criar, estado, () -> servico.criarAgregadoPersistido(texto), resultado -> {
@@ -110,7 +112,7 @@ final class AgregadosController {
                     navegar.accept("membros");
                 });
             });
-            barra.getChildren().addAll(nome, criar);
+            barra.getChildren().add(new HBox(8, nome, criar));
         }
         estado.setText(atual == null ? (grupos.isEmpty() ? "Sem agregado partilhado ativo." : "Escolhe um agregado.")
                 : atual.getAgregado().getNome() + " · " + YearMonth.now());
@@ -125,14 +127,14 @@ final class AgregadosController {
         }
     }
 
-    private record Convites(com.gestaofinanceira.service.gerirConvites.AgregadoService servico,
+    private record Convites(GerirConvitesService servico,
                             List<ConviteRecebido> recebidos, List<Convite> enviados) {}
 
     private void membros(BorderPane vista, Label estado, AgregadoService.DetalheAgregado atual,
                          AgregadoService servico, Consumer<String> navegar) {
         boolean gestor = atual != null && atual.getGestorAtivo().getId().equals(movimentos.partilhado().getId());
         carregarPagina(vista, () -> {
-            var respostas = com.gestaofinanceira.service.gerirConvites.AgregadoService.paraMySql(conta.autenticacao());
+            var respostas = GerirConvitesService.paraMySql(conta.autenticacao());
             var recebidos = respostas.consultarConvitesRecebidos();
             var enviados = gestor ? respostas.listarConvitesEnviadosPendentesPersistidos(atual.getAgregado().getId())
                     : List.<Convite>of();
@@ -231,7 +233,7 @@ final class AgregadosController {
 
     @SuppressWarnings("unchecked")
     private void ligarEnvio(BorderPane vista, Label estado, VBox painel, GridPane formulario, Button enviar,
-                            Long grupoId, com.gestaofinanceira.service.gerirConvites.AgregadoService servico,
+                            Long grupoId, GerirConvitesService servico,
                             Runnable recarregar) {
         var papel = (ComboBox<String>) formulario.lookup("#member-role");
         papel.getItems().setAll("Adulto", "Criança");
@@ -310,7 +312,7 @@ final class AgregadosController {
 
     private void painel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar) {
         var servico = new DespesaDivididaService(conta.autenticacao());
-        carregarPagina(vista, () -> {
+        carregarPagina(vista, conta.usaPersistencia(), () -> {
             var mes = YearMonth.now();
             var linhas = orcamentos.linhasPessoais();
             var totais = movimentos.indicadores(mes, linhas);
@@ -337,13 +339,20 @@ final class AgregadosController {
         ((Label) resumo.getChildren().get(0).lookup(".small")).setText(moeda.format(totais.ganhos()));
         ((Label) resumo.getChildren().get(1).lookup(".small")).setText(moeda.format(totais.gastos()));
         resumo.getChildren().remove(2, 4);
+        LayoutResponsivo.organizarGrelhaSimples(resumo, grelha.getColumnConstraints().size());
         var plano = (VBox) vista.lookup("#group-budget");
         plano.getChildren().remove(1, plano.getChildren().size());
+        var linhas = new VBox();
+        plano.getChildren().add(linhas);
         for (var rubrica : totais.rubricas()) {
-            plano.getChildren().add(mensagem(rubrica.rubrica().getNome() + " · " + moeda.format(rubrica.real())
-                    + " / " + moeda.format(rubrica.orcamentado())));
+            String nome = rubrica.rubrica().getNome();
+            String realizado = moeda.format(rubrica.real());
+            String previsto = moeda.format(rubrica.orcamentado());
+            var linha = linhaValores(nome, realizado + " / " + previsto);
+            detalhe(linha, nome + "\nRealizado " + realizado + "\nPrevisto " + previsto);
+            linhas.getChildren().add(linha);
         }
-        if (totais.rubricas().isEmpty()) plano.getChildren().add(mensagem("Sem valores neste mês."));
+        if (totais.rubricas().isEmpty()) linhas.getChildren().add(mensagem("Sem valores neste mês."));
         plano.getChildren().add(botao("Abrir orçamento", () -> navegar.accept("budget")));
         var despesas = (VBox) vista.lookup("#shared-expenses");
         despesas.getChildren().remove(1, despesas.getChildren().size());

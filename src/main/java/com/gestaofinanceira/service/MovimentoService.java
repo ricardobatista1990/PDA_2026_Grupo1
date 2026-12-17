@@ -167,12 +167,26 @@ public class MovimentoService {
             var historico = new ConsultaMovimentoService(authService).consultar(agregadoId,
                     mes.atDay(1), mes.atEndOfMonth(), movimento.getRubrica(), null, null, null, null, null);
             var alertas = new AlertaService();
-            return new MovimentoComAlerta(movimento, alertas.avaliarMovimento(movimento, historico,
+            var resultado = new MovimentoComAlerta(movimento, alertas.avaliarMovimento(movimento, historico,
                     linhas, alertas.configuracaoDoMembro(membro, configuracoes)));
+            if (resultado.alerta().isPresent()) {
+                new com.gestaofinanceira.dao.AvisoDao().guardar(membro.getUtilizador().getId(),
+                        movimento.getAgregado().getNome() + " · " + movimento.getRubrica().getNome()
+                                + " · " + dataDocumento + " · " + resultado.mensagem());
+            }
+            return resultado;
         });
     }
 
     public record MovimentoComAlerta(Movimento movimento, Optional<Alerta> alerta) {
+        public String mensagem() {
+            if (alerta.isEmpty()) return null;
+            return switch (alerta.get().tipo()) {
+                case AVISO -> "Foi atingido o limiar de aviso para esta rubrica.";
+                case EXCESSO -> "Foi atingido o limiar de excesso para esta rubrica.";
+                case SEM_ORCAMENTO -> "Esta rubrica não tem orçamento para o mês.";
+            };
+        }
     }
 
     /** A preparação do fornecedor corre depois de validar o movimento e dentro da mesma transação. */
