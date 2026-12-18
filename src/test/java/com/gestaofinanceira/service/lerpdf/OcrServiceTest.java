@@ -304,4 +304,53 @@ class OcrServiceTest {
         assertNull(OcrService.procurarNif("Cliente N.I.F.:\n509442013"));
         assertNull(OcrService.procurarNif("Emitente NIF:\n509442013\nFornecedor NIPC:\n501964843"));
     }
+
+    @Test
+    void aceitaQuebrasDentroDoNumeroEBlocoLongo() {
+        String nif = "509442013";
+        for (int i = 1; i < nif.length(); i++) {
+            assertEquals(nif, OcrService.procurarNif("NIF do fornecedor: "
+                    + nif.substring(0, i) + "\n" + nif.substring(i)));
+        }
+        assertEquals(nif, OcrService.procurarNif("Emitente\nLoja\nRua\nPorto\nPortugal\nEmail\nNIF: 509442013"));
+        assertNull(OcrService.procurarNif("Fornecedor NIF: 509\n\n442013"));
+        assertNull(OcrService.procurarNif("Fornecedor NIF: 509\n442014"));
+    }
+
+    @Test
+    void sugereSemConsultarEExcluiOCliente() {
+        var servico = new OcrService(p -> "", p -> "");
+        var proposta = servico.interpretar("Loja Lda\nNIF: 509442013\nNIF Cliente: 501964843",
+                LeituraFatura.ORIGEM_DIGITAL);
+        assertNull(proposta.getNif());
+        assertEquals(java.util.List.of("509442013"), proposta.getNifsPorConfirmar());
+        var conflito = servico.interpretar("Fornecedor NIF: 509442013\nEmitente NIF: 501964843",
+                LeituraFatura.ORIGEM_DIGITAL);
+        assertNull(conflito.getNif());
+        assertEquals(2, conflito.getNifsPorConfirmar().size());
+        var cliente = servico.interpretar("Cliente NIF: 509\n442013", LeituraFatura.ORIGEM_DIGITAL);
+        assertNull(cliente.getNif());
+        assertTrue(cliente.getNifsPorConfirmar().isEmpty());
+    }
+
+    @Test
+    void ocrComplementarNaoSubstituiTotalNemConfirmaSozinho() {
+        var leitura = new OcrService(p -> "Total: 12,50 EUR",
+                p -> "NIF do fornecedor: 509442013\nTotal: 90,00 EUR").lerFatura(Path.of("misto.pdf"));
+        assertEquals(new BigDecimal("12.50"), leitura.getTotal());
+        assertNull(leitura.getNif());
+        assertEquals(java.util.List.of("509442013"), leitura.getNifsPorConfirmar());
+    }
+
+    @Test
+    void imagemCompletaDataOuTotalSemTrocarValoresDigitais() {
+        var leitura = new OcrService(p -> "NIF do fornecedor: 509442013\nData: 10/03/2026",
+                p -> "Data: 01/01/2026\nTotal: 25,50 EUR").lerFatura(Path.of("misto.pdf"));
+        assertEquals(java.time.LocalDate.of(2026, 3, 10), leitura.getData());
+        assertEquals(new BigDecimal("25.50"), leitura.getTotal());
+        var outra = new OcrService(p -> "NIF do fornecedor: 509442013\nTotal: 20,00 EUR",
+                p -> "Data: 10/03/2026\nTotal: 90,00 EUR").lerFatura(Path.of("misto.pdf"));
+        assertEquals(leitura.getData(), outra.getData());
+        assertEquals(new BigDecimal("20.00"), outra.getTotal());
+    }
 }

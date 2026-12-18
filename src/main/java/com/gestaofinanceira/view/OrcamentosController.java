@@ -107,29 +107,69 @@ final class OrcamentosController {
 
     private record DadosAnalise(List<OrcamentoAnual> ativos, MovimentosController.DadosPainel painel) {}
 
+    @SuppressWarnings("unchecked")
     void ligarAnalise(BorderPane vista, Consumer<String> navegar) {
         ControlosView.carregarPagina(vista, movimentos.usaPersistencia(), () -> {
             var ativos = planosPessoais().stream().filter(OrcamentoAnual::isAtivo).toList();
             var detalhes = ativos.stream().flatMap(plano -> consultarLinhas(plano).stream()).toList();
             return new DadosAnalise(ativos, movimentos.lerAnalise(detalhes));
         }, dados -> {
-            movimentos.ligarAnalise(vista, dados.painel(), navegar);
-            if (movimentos.usaPersistencia()) ligarExportacaoExecucao(vista, dados.ativos());
+            var hoje = YearMonth.now();
+            var anos = new java.util.TreeSet<Integer>(java.util.Comparator.reverseOrder());
+            anos.add(hoje.getYear());
+            dados.ativos().forEach(p -> anos.add(p.getAno()));
+            dados.painel().lista().forEach(m -> anos.add(m.getDataDocumento().getYear()));
+            var tipo = (ComboBox<String>) vista.lookup("#analysis-type");
+            var ano = (ComboBox<Integer>) vista.lookup("#analysis-year");
+            var mes = (ComboBox<String>) vista.lookup("#analysis-month");
+            tipo.getItems().setAll("Mensal", "Anual");
+            tipo.getSelectionModel().selectFirst();
+            ano.getItems().setAll(anos);
+            ano.setValue(hoje.getYear());
+            mes.getItems().setAll("Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+                    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro");
+            mes.getSelectionModel().select(hoje.getMonthValue() - 1);
+            var filtros = vista.lookup("#analysis-period");
+            filtros.setManaged(true);
+            filtros.setVisible(true);
+            Runnable atualizar = () -> {
+                boolean anual = "Anual".equals(tipo.getValue());
+                mes.setManaged(!anual);
+                mes.setVisible(!anual);
+                var referencia = YearMonth.of(ano.getValue(), mes.getSelectionModel().getSelectedIndex() + 1);
+                movimentos.ligarAnalise(vista, dados.painel(), navegar, referencia, anual);
+                var fechar = (Button) vista.lookup("#go-fecho");
+                fechar.setDisable(anual ? referencia.getYear() > hoje.getYear() : referencia.isAfter(hoje));
+                fechar.setOnAction(e -> {
+                    atualizarContexto();
+                    periodo = anual ? referencia.withMonth(referencia.getYear() == hoje.getYear()
+                            ? hoje.getMonthValue() : 12) : referencia;
+                    navegar.accept("fecho");
+                });
+                if (movimentos.usaPersistencia()) {
+                    var plano = dados.ativos().stream().filter(p -> p.getAno() == referencia.getYear()).findFirst();
+                    ligarExportacaoExecucao(vista, plano.orElse(null), anual ? null : referencia);
+                }
+            };
+            tipo.setOnAction(e -> atualizar.run());
+            ano.setOnAction(e -> atualizar.run());
+            mes.setOnAction(e -> atualizar.run());
+            atualizar.run();
         });
     }
 
-    private void ligarExportacaoExecucao(BorderPane vista, List<OrcamentoAnual> ativos) {
-        if (ativos.isEmpty()) return;
-
-        var anos = new ComboBox<Integer>();
-        anos.setId("execution-year");
-        anos.setAccessibleText("Ano da execução a exportar");
-        anos.getStyleClass().add("soft-field");
-        for (var plano : ativos) anos.getItems().add(plano.getAno());
-        int atual = YearMonth.now().getYear();
-        anos.setValue(anos.getItems().contains(atual) ? atual : anos.getItems().get(0));
-        var mensal = new CheckBox("Detalhe mensal");
-        mensal.setId("execution-monthly");
+    private void ligarExportacaoExecucao(BorderPane vista, OrcamentoAnual plano, YearMonth mes) {
+        var abrir = (Button) vista.lookup("#show-export");
+        var painel = (VBox) vista.lookup("#analysis-export");
+        painel.setManaged(false);
+        painel.setVisible(false);
+        abrir.setText("Exportar execução");
+        abrir.getStyleClass().setAll("button", "action-button");
+        abrir.setVisible(plano != null);
+        abrir.setManaged(plano != null);
+        if (plano == null) return;
+        var periodoExportado = new Label(mes == null ? "Ano " + plano.getAno() : mes.toString());
+        periodoExportado.setId("execution-year");
         var estado = ControlosView.mensagem("");
         estado.setId("execution-status");
         var formato = new ComboBox<String>();
@@ -142,19 +182,13 @@ final class OrcamentosController {
         exportar.setId("execution-export");
         exportar.getStyleClass().add("action-button");
         ControlosView.acao(exportar, () -> {
-            var plano = ativos.stream().filter(p -> p.getAno() == anos.getValue()).findFirst().orElseThrow();
-            exportarExecucao(vista, exportar, estado, plano, mensal.isSelected(), formato.getValue());
+            exportarExecucao(vista, exportar, estado, plano, mes, formato.getValue());
         });
-
-        var abrir = (Button) vista.lookup("#show-export");
-        var painel = (VBox) vista.lookup("#analysis-export");
-        abrir.setVisible(true);
-        abrir.setManaged(true);
-        var opcoes = new FlowPane(12, 8, new Label("Ano"), anos, new Label("Formato"), formato, mensal, exportar);
+        var opcoes = new FlowPane(12, 8, periodoExportado, new Label("Formato"), formato, exportar);
         opcoes.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         estado.managedProperty().bind(estado.textProperty().isNotEmpty());
         painel.getChildren().setAll(opcoes, estado);
-        abrir.setOnAction(evento -> {
+        ControlosView.acao(abrir, () -> {
             boolean mostrar = !painel.isVisible();
             painel.setManaged(mostrar);
             painel.setVisible(mostrar);
@@ -164,17 +198,19 @@ final class OrcamentosController {
     }
 
     private void exportarExecucao(BorderPane vista, Button botao, Label estado,
-                                  OrcamentoAnual plano, boolean mensal, String formato) {
+                                  OrcamentoAnual plano, YearMonth mes, String formato) {
         var servico = movimentos.servicos().exportarExecucao;
-        ControlosView.executar(vista, botao, estado, () -> servico.exportar(plano.getId(), mensal), resultado -> {
+        ControlosView.executar(vista, botao, estado, () -> mes == null
+                ? servico.exportar(plano.getId(), false) : servico.exportarMes(plano.getId(), mes), resultado -> {
             if (resultado.getLinhas() == 0) {
                 estado.setText("Sem rubricas para exportar em " + resultado.getAno() + ".");
                 return;
             }
             var seletor = new FileChooser();
-            seletor.setTitle("Exportar execução de " + resultado.getAno());
+            String referencia = mes == null ? String.valueOf(resultado.getAno()) : mes.toString();
+            seletor.setTitle("Exportar execução de " + referencia);
             String extensao = "Excel".equals(formato) ? ".xlsx" : ".csv";
-            seletor.setInitialFileName("execucao_" + resultado.getAno() + (mensal ? "_mensal" : "") + extensao);
+            seletor.setInitialFileName("execucao_" + referencia + extensao);
             seletor.getExtensionFilters().add(new FileChooser.ExtensionFilter(formato, "*" + extensao));
             var destino = seletor.showSaveDialog(vista.getScene().getWindow());
             if (destino != null) {
@@ -565,10 +601,19 @@ final class OrcamentosController {
                     }
                     if (lista.isEmpty()) estado.setText("O catálogo não tem rubricas ativas.");
                 }));
-        var acoes = new FlowPane(8, 8, carregar, adicionar, alterar, retirar, confirmar,
-                acaoRascunho(vista, plano, estado, navegar));
-        acoes.getStyleClass().add("responsive-actions");
-        editor.getChildren().addAll(tipo, rubricas, valores, acoes);
+        for (var botao : List.of(adicionar, alterar, retirar)) {
+            botao.visibleProperty().bind(botao.disableProperty().not());
+            botao.managedProperty().bind(botao.visibleProperty());
+        }
+        carregar.setText("Atualizar catálogo");
+        carregar.getStyleClass().setAll("button", "text-link");
+        var desativar = acaoRascunho(vista, plano, estado, navegar);
+        desativar.getStyleClass().setAll("button", "text-link", "danger-title");
+        var edicao = new FlowPane(8, 8, adicionar, alterar, retirar, carregar);
+        var planoAcoes = new FlowPane(12, 8, confirmar, desativar);
+        editor.getChildren().addAll(ControlosView.mensagem("Escolhe o tipo e a rubrica para definir o valor anual."),
+                tipo, rubricas, new Label("Valor anual (€)"), valores, edicao, new javafx.scene.control.Separator(),
+                ControlosView.mensagem("Revê o resumo anual antes de confirmar o orçamento."), planoAcoes);
         ValidacaoCampos.configurarCampoNumerico(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, true);
         carregar.fire();
     }

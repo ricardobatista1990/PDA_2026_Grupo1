@@ -20,6 +20,10 @@ public class LeituraFatura {
 
     private final String origem;
     private String nif;
+    private List<String> nifsPorConfirmar = List.of();
+
+    public List<String> getNifsPorConfirmar() { return nifsPorConfirmar; }
+    void setNifsPorConfirmar(List<String> opcoes) { nifsPorConfirmar = List.copyOf(opcoes); }
     private LocalDate data;
     private BigDecimal total;
     private boolean moedaEstrangeira;

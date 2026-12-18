@@ -667,9 +667,21 @@ final class MovimentosController {
                 campoNif.textProperty().addListener((obs, antigo, novo) -> atualizar.run());
                 var rotulo = new Label("NIF do fornecedor");
                 rotulo.getStyleClass().addAll("caption", "muted");
-                ((VBox) fornecedor.getParent()).getChildren().addAll(rotulo, campoNif, usarNif);
+                var painelNif = (VBox) fornecedor.getParent();
+                painelNif.getChildren().addAll(rotulo, campoNif, usarNif);
                 estado.setText(campoNif.getText().isBlank() ? "Não identificámos o fornecedor. Podes indicar o NIF."
                         : "Confirma que o NIF é do fornecedor antes de aplicar.");
+                if (!leitura.getNifsPorConfirmar().isEmpty()) {
+                    estado.setText("Confirma no PDF qual é o NIF do fornecedor. Escolhe o número ou escreve-o no campo.");
+                    var opcoes = new javafx.scene.layout.FlowPane(8, 6);
+                    for (String numero : leitura.getNifsPorConfirmar()) {
+                        var escolher = new Button(numero);
+                        escolher.getStyleClass().add("outline-button");
+                        escolher.setOnAction(e -> campoNif.setText(numero));
+                        opcoes.getChildren().add(escolher);
+                    }
+                    painelNif.getChildren().add(opcoes);
+                }
             } else {
                 estado.setText("Mantêm-se os dados do fornecedor já preenchidos no formulário.");
             }
@@ -1115,50 +1127,118 @@ final class MovimentosController {
     }
 
     DadosPainel lerAnalise(List<LinhaOrcamento> linhas) {
-        var mes = YearMonth.now();
-        // O gráfico usa seis meses e o acumulado começa em janeiro.
-        var janeiro = mes.withMonth(1);
-        var inicio = mes.minusMonths(5).isBefore(janeiro) ? mes.minusMonths(5) : janeiro;
-        return lerPainel(linhas, new FiltroMovimentos().periodo(inicio.atDay(1), mes.atEndOfMonth()));
+        return lerPainel(linhas, new FiltroMovimentos());
     }
 
-    void ligarNotificacoes(BorderPane vista) {
-        if (conta.usaPersistencia()) carregarAvisos(vista, null);
+    private VBox linhaAviso(com.gestaofinanceira.dao.AvisoDao.Aviso aviso, boolean compacto) {
+        var data = new Label(aviso.data().format(DateTimeFormatter.ofPattern("dd MMM uuuu · HH:mm", PORTUGAL)));
+        data.getStyleClass().addAll("caption", "muted");
+        String[] partes = aviso.mensagem().split(" · ", 3);
+        var titulo = new Label(partes.length == 3 ? partes[0] + " · " + partes[1] : partes[0]);
+        titulo.setWrapText(true);
+        titulo.getStyleClass().addAll("small", "strong");
+        var linha = new VBox(4, data, titulo);
+        if (partes.length > 1) linha.getChildren().add(ControlosView.mensagem(partes[partes.length - 1]));
+        linha.getStyleClass().add("notification-row");
+        if (compacto) {
+            linha.setPrefWidth(280);
+            linha.setMaxWidth(280);
+            linha.getChildren().forEach(no -> ((Label) no).setMaxHeight(40));
+        }
+        return linha;
     }
 
-    private void carregarAvisos(BorderPane vista, Long antesDe) {
-        var avisos = (VBox) vista.lookup("#notification-list");
-        ControlosView.carregarPagina(vista, () -> AvisosFinanceiros.historico(autenticacao(), antesDe), pagina -> {
-            if (antesDe == null) avisos.getChildren().clear();
-            else avisos.getChildren().remove(avisos.lookup("#more-notifications"));
-            var formato = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-            for (var aviso : pagina.avisos()) {
-                var data = new Label(aviso.data().format(formato));
-                data.getStyleClass().addAll("caption", "muted");
-                var linha = new VBox(4, data, ControlosView.mensagem(aviso.mensagem()));
-                linha.getStyleClass().add("notification-row");
-                avisos.getChildren().add(linha);
+    void mostrarRecentes(BorderPane vista, javafx.scene.control.ContextMenu menu, javafx.scene.control.MenuItem mais) {
+        var estado = ControlosView.mensagem("Sem notificações.");
+        var lista = new VBox(8, estado);
+        lista.setPrefWidth(280);
+        menu.getItems().setAll(new javafx.scene.control.CustomMenuItem(lista, false),
+                new javafx.scene.control.SeparatorMenuItem(), mais);
+        if (!conta.usaPersistencia()) return;
+        ControlosView.executar(vista, null, estado, () -> AvisosFinanceiros.recentes(autenticacao()), avisos -> {
+            if (avisos.isEmpty()) {
+                estado.setText("Sem notificações.");
+                return;
             }
-            if (avisos.getChildren().isEmpty()) avisos.getChildren().add(ControlosView.mensagem("Sem notificações."));
-            if (pagina.temMais()) {
-                long ultimo = pagina.avisos().get(pagina.avisos().size() - 1).id();
-                var mais = ControlosView.botao("Carregar mais", () -> carregarAvisos(vista, ultimo));
-                mais.setId("more-notifications");
-                avisos.getChildren().add(mais);
-            }
+            lista.getChildren().clear();
+            avisos.forEach(aviso -> lista.getChildren().add(linhaAviso(aviso, true)));
         });
     }
 
-    void ligarAnalise(BorderPane vista, DadosPainel dados, Consumer<String> navegar) {
+    void ligarNotificacoes(BorderPane vista) {
+        if (!conta.usaPersistencia()) return;
+        var lista = (VBox) vista.lookup("#notification-list");
+        var hoje = LocalDate.now();
+        ControlosView.carregarPagina(vista, () -> AvisosFinanceiros.historico(autenticacao(), null), pagina -> {
+            lista.getChildren().clear();
+            acrescentarAvisos(vista, lista, pagina, hoje, null);
+        });
+    }
+
+    static String grupoAviso(LocalDate data, LocalDate hoje) {
+        if (data.equals(hoje)) return "Hoje";
+        if (!data.isBefore(hoje.with(java.time.DayOfWeek.MONDAY))) return "Esta semana";
+        if (YearMonth.from(data).equals(YearMonth.from(hoje))) return "Este mês";
+        if (data.getYear() == hoje.getYear()) return "Este ano";
+        return String.valueOf(data.getYear());
+    }
+
+    private void acrescentarAvisos(BorderPane vista, VBox lista, com.gestaofinanceira.dao.AvisoDao.Pagina pagina,
+                                   LocalDate hoje, String grupoAnterior) {
+        String grupo = grupoAnterior;
+        for (var aviso : pagina.avisos()) {
+            String periodo = grupoAviso(aviso.data().toLocalDate(), hoje);
+            if (!periodo.equals(grupo)) {
+                var titulo = new Label(periodo);
+                titulo.getStyleClass().addAll("section-title", "notification-period");
+                lista.getChildren().add(titulo);
+                grupo = periodo;
+            }
+            lista.getChildren().add(linhaAviso(aviso, false));
+        }
+        if (lista.getChildren().isEmpty()) lista.getChildren().add(ControlosView.mensagem("Sem notificações."));
+        if (!pagina.temMais()) return;
+
+        var ultimoGrupo = grupo;
+        long ultimo = pagina.avisos().get(pagina.avisos().size() - 1).id();
+        var mais = new Button("Ver mais");
+        mais.setId("more-notifications");
+        mais.getStyleClass().add("outline-button");
+        var estado = ControlosView.mensagem("");
+        estado.managedProperty().bind(estado.textProperty().isNotEmpty());
+        lista.getChildren().addAll(mais, estado);
+        ControlosView.acao(mais, () -> ControlosView.executar(vista, mais, estado,
+                () -> AvisosFinanceiros.historico(autenticacao(), ultimo), seguinte -> {
+                    var scroll = vista.getCenter() instanceof javafx.scene.control.ScrollPane painel ? painel : null;
+                    double posicao = scroll == null ? 0 : scroll.getVvalue() * alturaDeslocavel(scroll);
+                    lista.getChildren().removeAll(mais, estado);
+                    acrescentarAvisos(vista, lista, seguinte, hoje, ultimoGrupo);
+                    if (scroll != null) {
+                        scroll.applyCss();
+                        scroll.layout();
+                        scroll.setVvalue(posicao / alturaDeslocavel(scroll));
+                    }
+                }));
+    }
+
+    private double alturaDeslocavel(javafx.scene.control.ScrollPane scroll) {
+        return Math.max(1, scroll.getContent().getLayoutBounds().getHeight() - scroll.getViewportBounds().getHeight());
+    }
+
+    void ligarAnalise(BorderPane vista, DadosPainel dados, Consumer<String> navegar, YearMonth referencia, boolean anual) {
         var participacao = membro();
         var agregado = participacao.getAgregado();
         LocalDate hoje = LocalDate.now();
-        YearMonth mes = YearMonth.from(hoje);
-        var lista = dados.lista();
+        YearMonth mes = anual ? referencia.withMonth(12) : referencia;
+        var inicioGrafico = anual ? mes.withMonth(1) : mes.minusMonths(5);
+        var inicio = inicioGrafico.isBefore(mes.withMonth(1)) ? inicioGrafico : mes.withMonth(1);
+        var lista = dados.lista().stream().filter(m -> !m.getDataDocumento().isBefore(inicio.atDay(1))
+                && !m.getDataDocumento().isAfter(mes.atEndOfMonth())).toList();
         var linhasOrcamento = dados.linhas();
-        var totais = analise.doMes(agregado, mes, lista, linhasOrcamento);
+        var totais = anual ? analise.doAno(agregado, mes.getYear(), lista, linhasOrcamento)
+                : analise.doMes(agregado, mes, lista, linhasOrcamento);
         boolean temOrcamento = linhasOrcamento.stream().anyMatch(linha -> linha.getOrcamentoAnual().getAno() == mes.getYear());
-        texto(vista, "page-subtitle", mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", PORTUGAL)) + " · " + agregado.getNome());
+        texto(vista, "page-subtitle", (anual ? "Ano " + mes.getYear() : mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", PORTUGAL))) + " · " + agregado.getNome());
         texto(vista, "analysis-expenses", moeda(totais.gastos()));
         texto(vista, "analysis-budget", temOrcamento ? moeda(totais.gastosOrcamentados()) : "—");
         texto(vista, "analysis-difference-title", "Desvio dos gastos");
@@ -1166,11 +1246,11 @@ final class MovimentosController {
         var cartaoDesvio = vista.lookup("#analysis-difference").getParent();
         ControlosView.detalhe(cartaoDesvio, temOrcamento
                 ? "Gasto previsto menos gasto realizado. Um valor negativo indica que gastaste mais do que o previsto."
-                : "Ainda não há previsão de gastos para este mês.");
-        if (!temOrcamento || totais.desvioGastos().signum() == 0) {
-            cartaoDesvio.getStyleClass().remove("deviation-card");
-        } else if (totais.desvioGastos().signum() < 0) {
-            cartaoDesvio.getStyleClass().add("negative");
+                : "Ainda não há previsão de gastos para este período.");
+        cartaoDesvio.getStyleClass().removeAll("negative", "deviation-card");
+        if (temOrcamento && totais.desvioGastos().signum() != 0) {
+            cartaoDesvio.getStyleClass().add("deviation-card");
+            if (totais.desvioGastos().signum() < 0) cartaoDesvio.getStyleClass().add("negative");
         }
         VBox categorias = (VBox) vista.lookup("#category-execution");
         var painel = (VBox) vista.lookup("#forecast-alerts");
@@ -1187,7 +1267,7 @@ final class MovimentosController {
             if (rubrica.orcamentado().signum() <= 0) {
                 estados.put(linha, null);
                 linha.getChildren().add(ControlosView.mensagem(nome + " · " + moeda(rubrica.real()) + " · Sem orçamento"));
-                var itens = alertas.movimentosDaRubrica(agregado, rubrica.rubrica(), mes, lista);
+                var itens = alertas.movimentosDaRubrica(agregado, rubrica.rubrica(), totais.inicio(), totais.fim(), lista);
                 if (!itens.isEmpty()) {
                     adicionarAlerta(painel, nome, "Sem orçamento · " + moeda(rubrica.real()), itens, navegar)
                             .getStyleClass().add("warning");
@@ -1209,67 +1289,85 @@ final class MovimentosController {
             preencherExecucao(linha, rubrica, cor);
             if (cor != CorSemaforo.VERDE) {
                 adicionarAlerta(painel, nome + " · " + taxa, estadoAlerta(cor) + " · " + valores,
-                        alertas.movimentosDaRubrica(agregado, rubrica.rubrica(), mes, lista), navegar)
+                        alertas.movimentosDaRubrica(agregado, rubrica.rubrica(), totais.inicio(), totais.fim(), lista), navegar)
                         .getStyleClass().add(estiloAlerta(cor));
             }
         }
-        if (conta.usaPersistencia()) {
-            FiltroExecucaoView.ligar(categorias, estados, participacao, autenticacao(), configuracao, mes.getYear());
-        }
-        FiltroExecucaoView.alternarFundos(categorias);
         if (categorias.getChildren().size() == 1) {
-            categorias.getChildren().add(ControlosView.mensagem("Sem gastos registados neste mês."));
+            categorias.getChildren().add(ControlosView.mensagem("Sem gastos registados neste período."));
         }
         if (painel.getChildren().size() == 1) {
-            painel.getChildren().add(ControlosView.mensagem(temOrcamento ? "Sem alertas de execução este mês."
-                    : "Sem orçamento anual associado ao mês em análise."));
+            painel.getChildren().add(ControlosView.mensagem(temOrcamento ? "Sem alertas de execução neste período."
+                    : "Sem orçamento anual associado ao período em análise."));
         }
-        var limites = ControlosView.mensagem("Aviso a partir de " + configuracao.getLimiarAviso()
-                + "% · Excesso a partir de " + configuracao.getLimiarExcesso() + "%");
+        var limites = ControlosView.mensagem("Aviso ≥ " + configuracao.getLimiarAviso()
+                + "%   ·   Excesso ≥ " + configuracao.getLimiarExcesso() + "%");
         limites.setId("analysis-thresholds");
-        var totalPrevisto = new Label(moeda(analise.previsaoFimDeMes(agregado, null, hoje, lista)));
+        boolean atual = anual ? mes.getYear() == hoje.getYear() : mes.equals(YearMonth.from(hoje));
+        String unidade = anual ? "ano" : "mês";
+        String tituloPrevisao = atual ? "Previsão de gastos para o fim do " + unidade : "Total executado no " + unidade;
+        var valorPrevisto = totais.gastos();
+        if (atual) {
+            valorPrevisto = anual ? analise.previsaoFimDeAno(agregado, hoje, lista)
+                    : analise.previsaoFimDeMes(agregado, null, hoje, lista);
+        }
+        var totalPrevisto = new Label(moeda(valorPrevisto));
         totalPrevisto.getStyleClass().add("section-title");
-        var previsao = new VBox(6, ControlosView.mensagem("Previsão de gastos para o fim do mês"), totalPrevisto);
+        var previsao = new VBox(6, ControlosView.mensagem(tituloPrevisao), totalPrevisto);
         previsao.getStyleClass().add("soft-summary");
         painel.getChildren().add(1, previsao);
         if (temOrcamento) {
-            var acumulado = analise.calcular(agregado, mes.withMonth(1), mes, lista, linhasOrcamento);
-            var desvios = new VBox(8,
-                    ControlosView.linhaValores("Desvio orçamental", comSinal(totais.desvioTotal())),
-                    ControlosView.linhaValores("Desvio desde janeiro", comSinal(acumulado.desvioTotal())));
+            var desvios = new VBox(8, ControlosView.linhaValores("Desvio orçamental", comSinal(totais.desvioTotal())));
+            if (!anual) {
+                var acumulado = analise.calcular(agregado, mes.withMonth(1), mes, lista, linhasOrcamento);
+                desvios.getChildren().add(ControlosView.linhaValores("Desvio desde janeiro", comSinal(acumulado.desvioTotal())));
+            }
             desvios.setId("analysis-deviations");
             ControlosView.detalhe(desvios, "Saldo previsto menos saldo real. Um desvio positivo significa que o saldo ficou abaixo do previsto.");
             painel.getChildren().add(2, desvios);
         }
         painel.getChildren().add(limites);
+        var atualizarResumo = FiltroExecucaoView.prepararResumo(categorias, painel, botao(vista, "analysis-expand"));
+        if (conta.usaPersistencia()) {
+            FiltroExecucaoView.ligar(categorias, estados, participacao, autenticacao(), configuracao,
+                    mes.getYear(), atualizarResumo);
+        }
 
         @SuppressWarnings("unchecked")
         LineChart<String, Number> grafico = (LineChart<String, Number>) vista.lookup("#monthly-expenses-chart");
         ((NumberAxis) grafico.getYAxis()).setAutoRanging(true);
-        var medida = new ComboBox<String>();
-        medida.setId("analysis-measure");
-        medida.getItems().addAll("Gastos", "Rendimentos", "Saldo");
-        medida.getSelectionModel().selectFirst();
-        medida.setAccessibleText("Indicador mensal");
-        medida.getStyleClass().add("soft-field");
         var cartao = (VBox) grafico.getParent();
-        cartao.getChildren().add(1, medida);
+        ComboBox<String> medida = escolha(vista, "analysis-measure");
+        if (medida == null) {
+            medida = new ComboBox<String>();
+            medida.setId("analysis-measure");
+            medida.getItems().addAll("Gastos", "Rendimentos", "Saldo");
+            medida.getSelectionModel().selectFirst();
+            medida.setAccessibleText("Indicador mensal");
+            medida.getStyleClass().add("soft-field");
+            cartao.getChildren().add(1, medida);
+            ligarComparacao(vista, cartao, participacao, linhasOrcamento);
+        }
+        escolha(vista, "comparison-period").setValue(anual ? "Ano" : "Mês");
+        ((DatePicker) vista.lookup("#comparison-date")).setValue(referencia.atDay(1));
         var meses = new ArrayList<Indicadores>();
-        for (YearMonth periodo = mes.minusMonths(5); !periodo.isAfter(mes); periodo = periodo.plusMonths(1)) {
+        for (YearMonth periodo = inicioGrafico; !periodo.isAfter(mes); periodo = periodo.plusMonths(1)) {
             meses.add(analise.doMes(agregado, periodo, lista, List.of()));
         }
-        medida.setOnAction(e -> atualizarGrafico(vista, grafico, medida.getValue(), meses));
+        var seletor = medida;
+        medida.setOnAction(e -> atualizarGrafico(vista, grafico, seletor.getValue(), meses));
         atualizarGrafico(vista, grafico, medida.getValue(), meses);
-        ligarComparacao(vista, cartao, participacao, linhasOrcamento);
         var comparacao = (VBox) vista.lookup("#analysis-flows");
+        comparacao.getChildren().remove(2, comparacao.getChildren().size());
+        ((Label) comparacao.getChildren().get(1)).setText("Movimentos reais · " + inicioGrafico + " a " + mes + " · euros");
         if (meses.stream().allMatch(m -> m.ganhos().signum() == 0 && m.gastos().signum() == 0)) {
-            comparacao.getChildren().add(ControlosView.mensagem("Ainda não há movimentos nos últimos seis meses."));
+            comparacao.getChildren().add(ControlosView.mensagem("Ainda não há movimentos no intervalo apresentado."));
         } else {
             var barras = new BarChart<String, Number>(new CategoryAxis(), new NumberAxis());
             barras.setAnimated(false);
             barras.setMinWidth(0);
             barras.setPrefHeight(230);
-            barras.setAccessibleText("Rendimentos e gastos reais dos últimos seis meses");
+            barras.setAccessibleText("Rendimentos e gastos reais do intervalo apresentado");
             barras.getStyleClass().add("margem-chart");
             for (String nome : List.of("Rendimentos", "Gastos")) {
                 var serie = new XYChart.Series<String, Number>();
@@ -1308,7 +1406,7 @@ final class MovimentosController {
         grafico.getYAxis().setLabel(medida + " (€)");
         grafico.getData().setAll(List.of(serie));
         ControlosView.detalhesGrafico(serie);
-        grafico.setAccessibleText(medida + " nos últimos seis meses · " + resumo);
+        grafico.setAccessibleText(medida + " no intervalo apresentado · " + resumo);
         var legenda = (Label) vista.lookup("#analysis-chart-caption");
         legenda.setWrapText(true);
         legenda.setText(resumo.toString());

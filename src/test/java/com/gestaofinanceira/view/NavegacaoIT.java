@@ -112,6 +112,7 @@ class NavegacaoIT {
         servico.confirmarOrcamento(plano.getId());
         new MovimentoService(auth).registarMovimento(casa, agua, new java.math.BigDecimal("13.20"),
                 java.time.LocalDate.now(), "Fatura", "Loja", true);
+        verificarAjudaEAvisos(conta);
         verificarMetas(conta);
         verificarExecucaoEHistorico(conta);
         verificarContaERegisto(conta);
@@ -138,6 +139,73 @@ class NavegacaoIT {
             vista.applyCss();
             vista.layout();
             return vista;
+        });
+    }
+
+    @Test
+    void gruposDoHistorico() {
+        var hoje = java.time.LocalDate.of(2026, 12, 18);
+        assertEquals("Hoje", MovimentosController.grupoAviso(hoje, hoje));
+        assertEquals("Esta semana", MovimentosController.grupoAviso(hoje.minusDays(4), hoje));
+        assertEquals("Este mês", MovimentosController.grupoAviso(hoje.minusDays(5), hoje));
+        assertEquals("Este ano", MovimentosController.grupoAviso(hoje.minusMonths(1), hoje));
+        assertEquals("2025", MovimentosController.grupoAviso(hoje.minusYears(1), hoje));
+    }
+
+    private void verificarAjudaEAvisos(ContaController conta) throws Exception {
+        try (var base = DatabaseConnection.getConnection(); var sql = base.createStatement()) {
+            sql.execute("INSERT INTO categoria_ajuda VALUES (1, 'Conta', NULL, TRUE)");
+            sql.execute("INSERT INTO pergunta_frequente VALUES (1, 1, 'Como mudar a palavra-passe?', 'Abre o perfil.', TRUE),"
+                    + "(2, 1, 'Como alterar o endereço de correio eletrónico associado à minha conta pessoal?', 'Edita o perfil.', TRUE)");
+        }
+        var ajuda = carregar("ajuda", v -> new AjudaController().ligar(v, conta));
+        aguardar(() -> !ajuda.lookup("#faq-find").isDisabled());
+        naInterface(() -> {
+            assertEquals(1, ajuda.lookupAll(".faq-group").size());
+            assertEquals(2, ajuda.lookupAll(".titled-pane").size());
+            var pergunta = (TitledPane) ajuda.lookup(".titled-pane");
+            assertFalse(pergunta.isExpanded());
+            pergunta.setExpanded(true);
+            ajuda.resize(650, 400);
+            ajuda.applyCss();
+            ajuda.layout();
+            assertTrue(pergunta.isExpanded());
+            ((TextField) ajuda.lookup("#faq-search")).setText("perfil");
+            ((Button) ajuda.lookup("#faq-clear-search")).fire();
+            assertTrue(((TextField) ajuda.lookup("#faq-search")).getText().isEmpty());
+            return null;
+        });
+        aguardar(() -> !ajuda.lookup("#faq-find").isDisabled());
+        var dao = new com.gestaofinanceira.dao.AvisoDao();
+        var id = conta.sessao().orElseThrow().getUtilizador().getId();
+        int existentes = dao.listar(id, null).avisos().size();
+        for (int i = 1; i <= 28; i++) dao.guardar(id, "Aviso " + i + " · Casa · Limite atingido");
+        var movimentos = new MovimentosController(conta);
+        var historico = carregar("notificacoes", movimentos::ligarNotificacoes);
+        var lista = naInterface(() -> {
+            assertEquals(25, historico.lookupAll(".notification-row").size());
+            ((ScrollPane) historico.getCenter()).setVvalue(1);
+            historico.layout();
+            ((Button) historico.lookup("#more-notifications")).fire();
+            var menu = new ContextMenu();
+            var mais = new MenuItem("Ver mais");
+            movimentos.mostrarRecentes(historico, menu, mais);
+            assertSame(mais, menu.getItems().get(2));
+            return (VBox) ((CustomMenuItem) menu.getItems().get(0)).getContent();
+        });
+        aguardar(() -> historico.lookup("#more-notifications") == null);
+        aguardar(() -> lista.getChildren().size() == 3);
+        naInterface(() -> {
+            historico.layout();
+            var scroll = (ScrollPane) historico.getCenter();
+            assertTrue(scroll.getVvalue() > 0 && scroll.getVvalue() < 1, "Manter a leitura ao expandir");
+            assertEquals(existentes + 28, historico.lookupAll(".notification-row").size());
+            assertEquals(1, historico.lookupAll(".notification-period").size());
+            for (int i = 0; i < 3; i++) {
+                var linha = (VBox) lista.getChildren().get(i);
+                assertEquals("Aviso " + (28 - i) + " · Casa", ((Label) linha.getChildren().get(1)).getText());
+            }
+            return null;
         });
     }
 
@@ -311,6 +379,52 @@ class NavegacaoIT {
         });
     }
 
+    private void verificarResumoAnalise() throws Exception {
+        naInterface(() -> {
+            BorderPane vista = FXMLLoader.load(getClass().getResource("analise.fxml"));
+            new Scene(vista, 1360, 765);
+            var categorias = (VBox) vista.lookup("#category-execution");
+            var painel = (VBox) vista.lookup("#forecast-alerts");
+            var botao = (Button) vista.lookup("#analysis-expand");
+            categorias.getChildren().clear();
+            painel.getChildren().clear();
+            for (int i = 0; i < 12; i++) {
+                var linha = new VBox(new Label("Rubrica " + i));
+                linha.getStyleClass().add("budget-row");
+                categorias.getChildren().add(linha);
+                var aviso = new VBox(new Label("Aviso " + i));
+                aviso.getStyleClass().add("alert-entry");
+                painel.getChildren().add(aviso);
+            }
+            var atualizar = FiltroExecucaoView.prepararResumo(categorias, painel, botao);
+            vista.applyCss();
+            vista.layout();
+            var grafico = vista.lookup("#monthly-expenses-chart");
+            double topo = grafico.localToScene(0, 0).getY();
+            assertEquals(categorias.getBoundsInParent().getMaxY(), painel.getBoundsInParent().getMaxY(), 1);
+            assertEquals(6, botao.getLayoutY() - painel.getBoundsInParent().getMaxY(), 1);
+            assertEquals(3, categorias.getChildren().stream().filter(n -> n.isManaged()).count());
+            assertEquals(1, painel.getChildren().stream().filter(n -> n.isManaged()).count());
+            botao.fire();
+            vista.layout();
+            assertTrue(grafico.localToScene(0, 0).getY() > topo);
+            assertTrue(categorias.getChildren().stream().allMatch(n -> n.isVisible()));
+            assertTrue(painel.getChildren().stream().allMatch(n -> n.isVisible()));
+            botao.fire();
+            vista.layout();
+            assertEquals(topo, grafico.localToScene(0, 0).getY(), 1);
+            categorias.getChildren().get(0).getStyleClass().add("filtered-out");
+            atualizar.run();
+            assertFalse(categorias.getChildren().get(0).isVisible());
+            assertTrue(categorias.getChildren().get(3).isVisible());
+            categorias.getChildren().clear();
+            painel.getChildren().clear();
+            FiltroExecucaoView.prepararResumo(categorias, painel, botao);
+            assertFalse(botao.isManaged());
+            return null;
+        });
+    }
+
     private void verificarExecucaoEHistorico(ContaController conta) throws Exception {
         var movimentos = new MovimentosController(conta);
         var orcamentos = new OrcamentosController(movimentos);
@@ -367,7 +481,10 @@ class NavegacaoIT {
             assertTrue(((Label) prevista.getChildren().get(2)).getText().contains("120,00"));
             return null;
         });
-        var analise = carregar("analise", vista -> orcamentos.ligarAnalise(vista, ecra -> {}));
+        var analise = carregar("analise", vista -> {
+            vista.lookup("#show-export").setDisable(true);
+            orcamentos.ligarAnalise(vista, ecra -> {});
+        });
         naInterface(() -> {
             var exportar = (Button) analise.lookup("#show-export");
             var opcoes = analise.lookup("#analysis-export");
@@ -397,6 +514,30 @@ class NavegacaoIT {
             var mesAtual = grafico.getData().get(0).getData().get(5);
             assertEquals(-13.2, ((Number) mesAtual.getYValue()).doubleValue(), 0.001);
             assertTrue(mesAtual.getNode().getAccessibleHelp().contains("13,20"));
+            var modo = (ComboBox<?>) analise.lookup("#analysis-type");
+            var meses = (ComboBox<?>) analise.lookup("#analysis-month");
+            assertEquals(java.time.LocalDate.now().getMonthValue() - 1, meses.getSelectionModel().getSelectedIndex());
+            ((ComboBox<?>) analise.lookup("#execution-state")).getSelectionModel().selectLast();
+            modo.getSelectionModel().selectLast();
+            assertFalse(meses.isManaged());
+            assertEquals(12, grafico.getData().get(0).getData().size());
+            assertEquals(1, ((VBox) analise.lookup("#analysis-deviations")).getChildren().size());
+            assertEquals("Excesso", ((ComboBox<?>) analise.lookup("#execution-state")).getValue());
+            assertTrue(((Label) analise.lookup("#page-subtitle")).getText().startsWith("Ano "));
+            modo.getSelectionModel().selectFirst();
+            meses.getSelectionModel().select(3);
+            assertTrue(meses.isManaged());
+            assertTrue(((Label) analise.lookup("#page-subtitle")).getText().startsWith("abril "));
+            assertEquals(1, analise.lookupAll("#execution-state").size());
+            assertTrue(((Label) analise.lookup("#execution-year")).getText().endsWith("-04"));
+            meses.getSelectionModel().selectFirst();
+            ((Button) analise.lookup("#go-fecho")).fire();
+            assertEquals(6, grafico.getData().get(0).getData().size());
+            return null;
+        });
+        var fechoAnalise = carregar("fecho", vista -> orcamentos.ligarFechos(vista, ecra -> {}));
+        naInterface(() -> {
+            assertEquals(java.time.YearMonth.now().withMonth(1), ((ComboBox<?>) fechoAnalise.lookup("#close-period")).getValue());
             return null;
         });
         var historico = carregar("movimentos", vista -> movimentos.ligarHistorico(vista, ecra -> {}));
@@ -525,6 +666,7 @@ class NavegacaoIT {
                 assertFalse(naInterface(repetir::isVisible));
                 assertEquals("teste@example.invalid", naInterface(() -> ((TextField) vista.lookup("#" + id + "-email")).getText()));
             }
+            verificarResumoAnalise();
             verificarRubricas();
             verificarNovaTentativa();
             naInterface(() -> {

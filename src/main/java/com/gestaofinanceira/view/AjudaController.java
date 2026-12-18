@@ -58,7 +58,16 @@ final class AjudaController {
         });
         limparPesquisa.setId("faq-clear-search");
         limparPesquisa.disableProperty().bind(pesquisar.disabledProperty().or(pesquisa.textProperty().isEmpty()));
-        cartao.getChildren().add(1, new FlowPane(8, 8, filtro, limparPesquisa, limpar));
+        filtro.setMaxWidth(Double.MAX_VALUE);
+        filtro.setMinWidth(0);
+        javafx.scene.layout.HBox.setHgrow(filtro, javafx.scene.layout.Priority.ALWAYS);
+        limpar.getStyleClass().setAll("button", "text-link");
+        limparPesquisa.getStyleClass().setAll("button", "text-link");
+        var linhaFiltro = new javafx.scene.layout.HBox(8, filtro, limpar);
+        linhaFiltro.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        cartao.getChildren().add(1, linhaFiltro);
+        cartao.getChildren().add(3, limparPesquisa);
+        pesquisa.setMinWidth(0);
         var editor = new VBox(8);
         if (gerir) {
             var nova = ControlosView.botao("Nova pergunta",
@@ -88,13 +97,24 @@ final class AjudaController {
                             return;
                         }
                         resultados.getChildren().clear();
+                        var grupos = new java.util.LinkedHashMap<String, VBox>();
                         for (var pergunta : perguntas) {
-                            var titulo = new Label(pergunta.getPergunta());
-                            titulo.setWrapText(true);
-                            titulo.getStyleClass().addAll("small", "strong");
-                            var linha = new VBox(4, ControlosView.mensagem(pergunta.getCategoriaNome()),
-                                    titulo, ControlosView.mensagem(pergunta.getResposta()));
-                            resultados.getChildren().add(linha);
+                            var grupo = grupos.computeIfAbsent(pergunta.getCategoriaNome(), nome -> {
+                                var categoria = new Label(nome);
+                                categoria.setWrapText(true);
+                                categoria.getStyleClass().addAll("caption", "strong");
+                                var bloco = new VBox(8, categoria);
+                                bloco.getStyleClass().add("faq-group");
+                                resultados.getChildren().add(bloco);
+                                return bloco;
+                            });
+                            var linha = new VBox(8, ControlosView.mensagem(pergunta.getResposta()));
+                            var perguntaVisivel = new javafx.scene.control.TitledPane(pergunta.getPergunta(), linha);
+                            perguntaVisivel.setWrapText(true);
+                            perguntaVisivel.setAnimated(false);
+                            perguntaVisivel.setExpanded(perguntas.size() == 1);
+                            perguntaVisivel.setMaxWidth(Double.MAX_VALUE);
+                            grupo.getChildren().add(perguntaVisivel);
                             if (gerir) {
                                 var botoes = new FlowPane(8, 6);
                                 String texto = pergunta.isAtivo() ? "Desativar" : "Ativar";
@@ -160,7 +180,7 @@ final class AjudaController {
     }
 
     private void ligarSugestao(BorderPane vista, VBox painel, AjudaESuporteService ajuda) {
-        var titulo = new Label("Resposta das perguntas frequentes");
+        var titulo = new Label("Encontra uma resposta");
         titulo.getStyleClass().add("section-title");
         titulo.setWrapText(true);
         var duvida = new TextField();
@@ -178,7 +198,7 @@ final class AjudaController {
         });
         duvida.disableProperty().bind(sugerir.disabledProperty());
         duvida.setOnAction(e -> sugerir.fire());
-        painel.getChildren().addAll(0, List.of(titulo, duvida, sugerir, resposta));
+        painel.getChildren().addAll(0, List.of(titulo, duvida, sugerir, resposta, new javafx.scene.control.Separator()));
     }
 
     private void editar(BorderPane vista, VBox editor, AjudaESuporteService ajuda, Sessao sessao,

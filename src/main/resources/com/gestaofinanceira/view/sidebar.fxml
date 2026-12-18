@@ -60,10 +60,6 @@
             <ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/agregado.png"/></ImageView>
             <Label styleClass="menu-text" text="Agregado"/>
         </HBox>
-        <HBox id="nav-settings" accessibleRole="BUTTON" accessibleText="Abrir definições" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">
-            <ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/definicoes.png"/></ImageView>
-            <Label styleClass="menu-text" text="Definições"/>
-        </HBox>
     </VBox>
     <Region VBox.vgrow="ALWAYS"/>
     <Region styleClass="nav-divider"/>

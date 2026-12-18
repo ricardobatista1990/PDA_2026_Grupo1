@@ -80,6 +80,14 @@ public class ExportarExecucaoService {
 
     /** Exporta apenas um orçamento de um agregado a que a conta guardada tem acesso. */
     public ResultadoExecucao exportar(Long orcamentoId, boolean detalheMensal) {
+        return exportar(orcamentoId, detalheMensal, null);
+    }
+
+    public ResultadoExecucao exportarMes(Long orcamentoId, YearMonth mes) {
+        return exportar(orcamentoId, true, Objects.requireNonNull(mes));
+    }
+
+    private ResultadoExecucao exportar(Long orcamentoId, boolean detalheMensal, YearMonth selecionado) {
         if (autenticacao == null) {
             throw new IllegalStateException("Usa o exportador ligado ao MySQL.");
         }
@@ -105,7 +113,7 @@ public class ExportarExecucaoService {
             List<LinhaOrcamento> linhas = new LinhaOrcamentoDaoImpl().listarPorOrcamento(orcamentoId);
             List<Movimento> movimentos = new MovimentoDaoImpl().listarPorAgregadoEPeriodo(agregadoId,
                     LocalDate.of(ano, 1, 1), LocalDate.of(ano, 12, 31));
-            return montarResultado(orcamento, linhas, movimentos, detalheMensal);
+            return montarResultado(orcamento, linhas, movimentos, detalheMensal, selecionado);
         });
     }
 
@@ -130,13 +138,16 @@ public class ExportarExecucaoService {
             throw new IllegalArgumentException("O orçamento foi eliminado e não pode ser exportado.");
         }
         validarMembro(membro, orcamento.getAgregado());
-        return montarResultado(orcamento, linhas, movimentos, detalheMensal);
+        return montarResultado(orcamento, linhas, movimentos, detalheMensal, null);
     }
 
-    private ResultadoExecucao montarResultado(OrcamentoAnual orcamento, List<LinhaOrcamento> linhas,
-                                               List<Movimento> movimentos, boolean detalheMensal) {
+    ResultadoExecucao montarResultado(OrcamentoAnual orcamento, List<LinhaOrcamento> linhas,
+                                               List<Movimento> movimentos, boolean detalheMensal, YearMonth selecionado) {
         Agregado agregado = orcamento.getAgregado();
         int ano = orcamento.getAno();
+        if (selecionado != null && selecionado.getYear() != ano) {
+            throw new IllegalArgumentException("O mês não pertence ao ano do orçamento.");
+        }
         Indicadores doAno = analise.doAno(agregado, ano, movimentos, linhas);
 
         StringBuilder csv = new StringBuilder(CelulaExecucaoCsv.BOM_UTF8);
@@ -149,7 +160,9 @@ public class ExportarExecucaoService {
                 escritas++;
             }
         } else {
-            for (int m = 1; m <= 12; m++) {
+            int primeiro = selecionado == null ? 1 : selecionado.getMonthValue();
+            int ultimo = selecionado == null ? 12 : primeiro;
+            for (int m = primeiro; m <= ultimo; m++) {
                 YearMonth mes = YearMonth.of(ano, m);
                 Indicadores doMes = analise.doMes(agregado, mes, movimentos, linhas);
                 meses.add(doMes);

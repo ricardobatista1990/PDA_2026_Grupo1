@@ -1318,13 +1318,17 @@
 .margem #analysis-summary .deviation-card .label { -fx-text-fill: -margem-navigation; }
 .margem #analysis-summary .deviation-card.negative { -fx-background-color: -margem-error-bg; }
 .margem #analysis-summary .deviation-card.negative .label { -fx-text-fill: -margem-error-text; }
-.margem #category-heading { -fx-padding: 0 0 12; }
+.margem #analysis-grid { -fx-vgap: 6; }
+.margem #forecast-heading { -fx-min-height: 38; }
+.margem #category-heading { -fx-padding: 0 0 8; -fx-min-height: 46; }
+.margem #analysis-thresholds { -fx-font-size: 12px; }
+.margem #analysis-expand { -fx-min-height: 32; -fx-padding: 4 12; }
 .margem #analysis-deviations { -fx-spacing: 4; }
 .margem #analysis-deviations .data-row { -fx-padding: 4 0; -fx-min-height: 0; -fx-border-width: 0; }
 .margem #analysis-deviations .label, .margem #forecast-alerts .alert-entry .muted { -fx-font-size: 13px; }
 .margem #forecast-alerts .alert-entry { -fx-spacing: 0; -fx-padding: 0 0 8; }
 .margem #forecast-alerts .alert-entry .text-link { -fx-font-family: "Inter SemiBold"; }
-.margem #forecast-alerts { -fx-spacing: 12; }
+.margem #forecast-alerts { -fx-spacing: 8; }
 .margem.narrow #analysis-summary > VBox { -fx-padding: 8; }
 .margem.narrow #analysis-summary .metric-value { -fx-font-size: 17px; }
 .margem.narrow #analysis-actions { -fx-spacing: 4; }
@@ -1333,3 +1337,82 @@
 .margem #analysis-grid .budget-row .caption { -fx-font-size: 12px; }
 .margem #forecast-alerts .text-link.negative { -fx-text-fill: -margem-error-text; }
 .margem #forecast-alerts .text-link.warning { -fx-text-fill: -margem-warning-text; }
+
+
+/* Conta, ajuda e avisos */
+.margem #logout, .margem .logout-button {
+    -fx-background-color: -margem-error-text;
+    -fx-text-fill: white;
+    -fx-background-radius: 8;
+    -fx-padding: 10 16;
+    -fx-cursor: hand;
+    -fx-alignment: center;
+}
+.margem #logout:hover, .margem #logout:focused,
+.margem .logout-button:hover, .margem .logout-button:focused {
+    -fx-background-color: derive(-margem-error-text, -20%);
+}
+.margem .faq-group {
+    -fx-padding: 12 0 4;
+    -fx-border-color: -margem-border;
+    -fx-border-width: 1 0 0;
+}
+.margem .faq-group > .label { -fx-text-fill: -margem-action-hover; }
+.margem .faq-group .titled-pane { -fx-text-fill: -margem-text; }
+.margem .faq-group .titled-pane > .title {
+    -fx-background-color: -margem-neutral;
+    -fx-background-radius: 8;
+    -fx-padding: 12;
+    -fx-cursor: hand;
+}
+.margem .faq-group .titled-pane:hover > .title,
+.margem .faq-group .titled-pane:focused > .title,
+.margem .faq-group .titled-pane:expanded > .title { -fx-background-color: -margem-soft; }
+.margem .faq-group .titled-pane > .content {
+    -fx-background-color: -margem-card;
+    -fx-border-width: 0;
+    -fx-padding: 8 12 12;
+}
+.margem #faq-clear, .margem #faq-clear-search { -fx-padding: 6 8; -fx-min-width: 126; }
+.margem #notification-list .notification-row {
+    -fx-background-color: -margem-neutral;
+    -fx-background-radius: 8;
+    -fx-border-color: -margem-soft;
+    -fx-border-width: 0 0 0 4;
+    -fx-padding: 12 16;
+}
+.header-menu { -fx-padding: 8; -fx-background-radius: 12; }
+.header-menu .menu-item { -fx-padding: 8 12; -fx-background-radius: 6; }
+.header-menu .menu-item:focused { -fx-background-color: #e5f3ee; }
+.header-menu .menu-item:focused .label { -fx-text-fill: #005b55; }
+.header-menu .notification-row { -fx-padding: 4; }
+.header-menu .notification-row .strong { -fx-font-weight: bold; }
+.header-menu .notification-row .caption { -fx-font-size: 11px; }
+
+.margem .notification-period {
+    -fx-padding: 12 0 4;
+    -fx-text-fill: -margem-action-hover;
+    -fx-font-family: "Poppins SemiBold";
+}
+
+.margem.dialog-pane.deactivate-dialog {
+    -fx-background-radius: 16;
+    -fx-background-insets: 20;
+    -fx-padding: 44;
+    -fx-effect: dropshadow(gaussian, rgba(15,35,42,0.24), 18, 0.06, 0, 4);
+}
+.margem.deactivate-dialog > .content { -fx-padding: 0 0 20; }
+.margem.deactivate-dialog .button-bar > .container { -fx-padding: 0; }
+.margem.deactivate-dialog .section-title { -fx-font-size: 19px; -fx-font-family: "Poppins SemiBold"; }
+.margem.deactivate-dialog .warning-mark {
+    -fx-min-width: 40;
+    -fx-min-height: 40;
+    -fx-alignment: center;
+    -fx-background-radius: 20;
+    -fx-background-color: -margem-error-bg;
+    -fx-text-fill: -margem-error-text;
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+}
+.margem.deactivate-dialog .button { -fx-min-height: 40; -fx-font-size: 13px; }
+.margem.deactivate-dialog .outline-button:focused { -fx-effect: null; -fx-border-width: 1.5; }

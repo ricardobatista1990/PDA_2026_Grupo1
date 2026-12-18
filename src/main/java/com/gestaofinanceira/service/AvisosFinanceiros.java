@@ -25,6 +25,11 @@ public final class AvisosFinanceiros {
         return new AvisoDao().listar(sessao.getUtilizador().getId(), antesDe);
     }
 
+    public static List<AvisoDao.Aviso> recentes(AuthService auth) {
+        var sessao = auth.obterSessaoAtiva().orElseThrow(() -> new SecurityException("Inicia sessão."));
+        return new AvisoDao().recentes(sessao.getUtilizador().getId());
+    }
+
     private static boolean guardar(List<Utilizador> pessoas, String mensagem) {
         try {
             DatabaseConnection.inTransaction(() -> {

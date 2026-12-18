@@ -132,6 +132,15 @@ public class AnaliseService {
      * @param rubrica {@code null} para todos os gastos, ou uma rubrica para só essa
      */
     public BigDecimal previsaoFimDeMes(Agregado agregado, Rubrica rubrica, LocalDate hoje, List<Movimento> movimentos) {
+        return prever(agregado, rubrica, hoje, movimentos, false);
+    }
+
+    public BigDecimal previsaoFimDeAno(Agregado agregado, LocalDate hoje, List<Movimento> movimentos) {
+        return prever(agregado, null, hoje, movimentos, true);
+    }
+
+    private BigDecimal prever(Agregado agregado, Rubrica rubrica, LocalDate hoje,
+                              List<Movimento> movimentos, boolean anual) {
         if (agregado == null || hoje == null) {
             throw new IllegalArgumentException("O agregado e a data de hoje são obrigatórios.");
         }
@@ -139,7 +148,7 @@ public class AnaliseService {
         BigDecimal ateHoje = zero();
         if (movimentos != null) {
             for (Movimento m : movimentos) {
-                if (conta(m, agregado, mes, mes)
+                if (conta(m, agregado, anual ? mes.withMonth(1) : mes, mes)
                         && !isRendimento(m.getRubrica())
                         && (rubrica == null || mesmo(m.getRubrica(), rubrica))
                         && !m.getDataDocumento().isAfter(hoje)) {
@@ -147,9 +156,9 @@ public class AnaliseService {
                 }
             }
         }
-        int diasDecorridos = hoje.getDayOfMonth();          // nunca é 0: o dia 1 já conta
-        int diasDoMes = mes.lengthOfMonth();
-        return ateHoje.multiply(BigDecimal.valueOf(diasDoMes))
+        int diasDecorridos = anual ? hoje.getDayOfYear() : hoje.getDayOfMonth();          // nunca é 0: o dia 1 já conta
+        int diasPeriodo = anual ? hoje.lengthOfYear() : mes.lengthOfMonth();
+        return ateHoje.multiply(BigDecimal.valueOf(diasPeriodo))
                 .divide(BigDecimal.valueOf(diasDecorridos), 2, RoundingMode.HALF_UP);
     }
 

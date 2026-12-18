@@ -63,8 +63,8 @@ final class LayoutResponsivo {
             }
             case "goals" -> organizarGrelhaFiltros(vistaAtiva.lookup(".goal-form-grid"), columns);
             case "analysis" -> organizarGrelha(vistaAtiva, "#analysis-grid", columns, columns == 3
-                    ? new int[][] {{0, 0, 2}, {0, 2, 1}, {1, 0, 3}}
-                    : new int[][] {{0, 0, columns}, {1, 0, columns}, {2, 0, columns}});
+                    ? new int[][] {{0, 0, 2}, {0, 2, 1}, {1, 0, 3}, {2, 0, 3}}
+                    : new int[][] {{0, 0, columns}, {1, 0, columns}, {2, 0, columns}, {3, 0, columns}});
             case "group" -> {
                 organizarGrelha(vistaAtiva, "#group-grid", columns, celulasAgregado(columns));
                 organizarGrelhaSimples((GridPane) vistaAtiva.lookup("#group-summary"), columns == 3 ? 4 : columns);
@@ -153,7 +153,7 @@ final class LayoutResponsivo {
         int lastRow = positions[positions.length - 1][0];
         for (int row = 0; row <= lastRow; row++) {
             var constraint = new RowConstraints();
-            if (row == (columns == 3 ? 1 : lastRow - 1)) {
+            if (row == ("#analysis-grid".equals(selector) ? lastRow : columns == 3 ? 1 : lastRow - 1)) {
                 constraint.setVgrow(Priority.ALWAYS);
             }
             grid.getRowConstraints().add(constraint);

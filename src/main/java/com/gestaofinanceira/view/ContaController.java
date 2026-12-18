@@ -11,7 +11,7 @@ import com.gestaofinanceira.service.Sessao;
 import javafx.concurrent.Task;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonBar;
+import javafx.scene.layout.HBox;
 import javafx.scene.control.ButtonType;
 import javafx.scene.layout.VBox;
 import javafx.scene.control.Label;
@@ -233,7 +233,8 @@ final class ContaController {
         nome.setText(conta.getNome());
         email.setText(conta.getEmail());
         nif.setText(conta.getNif());
-        estado.setText(persistencia ? "Confirma a palavra-passe para alterar o perfil."
+        estado.managedProperty().bind(estado.textProperty().isNotEmpty());
+        estado.setText(persistencia ? ""
                 : "As alterações ficam em memória até fechares a aplicação.");
         ControlosView.acao(guardar, () -> {
             String nomeConta = nome.getText();
@@ -276,18 +277,8 @@ final class ContaController {
         }
 
         ControlosView.acao(botao, () -> {
-            var confirmar = new ButtonType("Desativar conta", ButtonBar.ButtonData.OK_DONE);
-            var cancelar = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
-            var aviso = new Alert(Alert.AlertType.CONFIRMATION,
-                    "Perdes o acesso e as tuas participações ativas e pendentes serão encerradas. "
-                    + "O histórico financeiro será preservado. Reativar a conta não repõe as participações.",
-                    cancelar, confirmar);
-            aviso.initOwner(vista.getScene().getWindow());
-            aviso.setTitle("Desativar conta");
-            aviso.setHeaderText("Desativar a conta de " + sessao().orElseThrow().getUtilizador().getEmail() + "?");
-            ((Button) aviso.getDialogPane().lookupButton(confirmar)).setDefaultButton(false);
-            ((Button) aviso.getDialogPane().lookupButton(cancelar)).setDefaultButton(true);
-            if (aviso.showAndWait().orElse(cancelar) != confirmar) return;
+            var aviso = confirmarDesativacao(vista, sessao().orElseThrow().getUtilizador().getEmail());
+            if (aviso.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
             ControlosView.executarConta(vista, botao, estado, () -> autenticacao().eliminarContaPersistida(true),
                     conta -> {
                         servicos = null;
@@ -296,6 +287,41 @@ final class ContaController {
                         navegar.accept("entrar");
                     });
         });
+    }
+
+    static Alert confirmarDesativacao(BorderPane vista, String email) {
+        var aviso = new Alert(Alert.AlertType.CONFIRMATION);
+        aviso.initStyle(javafx.stage.StageStyle.TRANSPARENT);
+        ControlosView.prepararConfirmacao(vista, aviso, "Desativar conta");
+        aviso.setTitle("Desativar conta");
+        aviso.setHeaderText(null);
+        var painel = aviso.getDialogPane();
+        painel.getScene().setFill(javafx.scene.paint.Color.TRANSPARENT);
+        painel.getStyleClass().add("deactivate-dialog");
+        painel.setPrefWidth(464);
+
+        var icone = new Label("!");
+        icone.getStyleClass().add("warning-mark");
+        var titulo = new Label("Desativar conta?");
+        titulo.getStyleClass().add("section-title");
+        var endereco = ControlosView.mensagem(email);
+        endereco.setMinWidth(0);
+        var identidade = new VBox(4, titulo, endereco);
+        var topo = new HBox(12, icone, identidade);
+        topo.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        var efeito = ControlosView.mensagem("Vais perder o acesso à conta e sair dos agregados. "
+                + "As participações pendentes também serão encerradas.");
+        var historico = ControlosView.mensagem("O histórico financeiro fica guardado. "
+                + "Se reativares a conta, terás de voltar a aderir aos agregados.");
+        painel.setContent(new VBox(16, topo, efeito, historico));
+
+        var confirmar = (Button) painel.lookupButton(ButtonType.OK);
+        confirmar.getStyleClass().setAll("button", "logout-button");
+        confirmar.setDefaultButton(false);
+        var cancelar = (Button) painel.lookupButton(ButtonType.CANCEL);
+        cancelar.setDefaultButton(true);
+        aviso.setOnShown(e -> cancelar.requestFocus());
+        return aviso;
     }
 
     private TextField campo(BorderPane vista, String id) {

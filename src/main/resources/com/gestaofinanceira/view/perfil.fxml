@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Separator?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.control.PasswordField?>
@@ -20,7 +21,9 @@
                         <VBox spacing="4" GridPane.rowIndex="1"><Label text="NIF (opcional)" styleClass="caption, muted"/><TextField id="profile-nif" promptText="9 algarismos" styleClass="soft-field"/></VBox>
                         <VBox spacing="4" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Idioma" styleClass="caption, muted"/><Label text="Português · Portugal" styleClass="small" minHeight="38"/></VBox>
                     </GridPane>
+                    <Separator/>
                     <Label text="Segurança" styleClass="section-title"/>
+                    <Label text="Confirma as alterações com a palavra-passe atual. Só precisas de preencher a nova se a quiseres mudar." wrapText="true" styleClass="small, muted"/>
                     <GridPane hgap="12" vgap="12" styleClass="form-grid">
                         <VBox spacing="4"><Label text="Palavra-passe atual" styleClass="caption, muted"/><PasswordField id="profile-password" styleClass="soft-field"/></VBox>
                         <VBox spacing="4" GridPane.columnIndex="1"><Label text="Nova palavra-passe (opcional)" styleClass="caption, muted"/><PasswordField id="profile-new-password" styleClass="soft-field"/></VBox>
@@ -32,8 +35,10 @@
                     <VBox spacing="4" styleClass="settings-links">
                         <Button id="go-definicoes" text="Preferências e segurança" maxWidth="Infinity"/>
                         <Button id="go-recuperar-senha" text="Recuperar palavra-passe" maxWidth="Infinity"/>
-                        <Button id="logout" text="Terminar sessão" maxWidth="Infinity"/>
                     </VBox>
+                    <Separator/>
+                    <Label text="Sessão neste dispositivo" styleClass="small, strong"/>
+                    <Button id="logout" styleClass="logout-button" text="Terminar sessão" maxWidth="Infinity"/>
                 </VBox>
             </GridPane>
         </VBox>

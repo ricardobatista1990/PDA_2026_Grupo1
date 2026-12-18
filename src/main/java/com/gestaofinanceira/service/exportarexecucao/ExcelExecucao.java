@@ -36,7 +36,9 @@ final class ExcelExecucao {
     static void escrever(ResultadoExecucao resultado, Path destino) throws IOException {
         try (var livro = new XSSFWorkbook()) {
             var excel = new ExcelExecucao(livro);
-            excel.periodo(String.valueOf(resultado.getAno()), resultado.getTotaisDoAno());
+            if (resultado.getMeses().size() != 1) {
+                excel.periodo(String.valueOf(resultado.getAno()), resultado.getTotaisDoAno());
+            }
             for (var mes : resultado.getMeses()) excel.periodo(mes.inicio().toString(), mes);
             try (var saida = Files.newOutputStream(destino)) {
                 livro.write(saida);

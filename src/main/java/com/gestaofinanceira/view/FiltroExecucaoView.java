@@ -7,18 +7,24 @@ import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.service.AuthService;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Button;
+import javafx.scene.Node;
 import javafx.scene.layout.VBox;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Filtra apenas a execução por categoria. O gráfico e a previsão continuam a resumir o mês. */
+/** Filtra apenas a execução por categoria. O gráfico e a previsão continuam a resumir o período. */
 final class FiltroExecucaoView {
     private FiltroExecucaoView() {}
 
     static void ligar(VBox painel, Map<VBox, AlertaLinha> linhas, Membro membro, AuthService auth,
-                      ConfiguracaoAlertas limites, int ano) {
+                      ConfiguracaoAlertas limites, int ano, Runnable atualizar) {
+        var cabecalho = (javafx.scene.layout.HBox) painel.getChildren().get(0);
+        var anterior = (ComboBox<?>) cabecalho.lookup("#execution-state");
+        String estado = anterior == null ? "Todos" : anterior.getValue().toString();
+        cabecalho.getChildren().remove(anterior);
         if (linhas.isEmpty()) return;
         var pessoa = membro.getUtilizador();
         var grupo = membro.getAgregado();
@@ -44,23 +50,63 @@ final class FiltroExecucaoView {
         var vazio = ControlosView.mensagem("Sem rubricas neste estado.");
         vazio.setVisible(false);
         vazio.managedProperty().bind(vazio.visibleProperty());
-        ((javafx.scene.layout.HBox) painel.getChildren().get(0)).getChildren().add(filtro);
+        cabecalho.getChildren().add(filtro);
         painel.getChildren().add(vazio);
-        filtro.setOnAction(evento -> {
+        Runnable aplicar = () -> {
             try {
                 var resultado = consulta.consultarAlertas(sessao, opcao, ano, filtro.getValue());
                 boolean todos = "Todos".equals(filtro.getValue());
                 for (var entrada : linhas.entrySet()) {
                     boolean mostrar = todos || entrada.getValue() != null && resultado.contains(entrada.getValue());
-                    entrada.getKey().setVisible(mostrar);
-                    entrada.getKey().setManaged(mostrar);
+                    if (mostrar) entrada.getKey().getStyleClass().remove("filtered-out");
+                    else if (!entrada.getKey().getStyleClass().contains("filtered-out")) {
+                        entrada.getKey().getStyleClass().add("filtered-out");
+                    }
                 }
-                alternarFundos(painel);
+                atualizar.run();
                 vazio.setVisible(!todos && resultado.isEmpty());
             } catch (SecurityException erro) {
                 painel.getChildren().setAll(ControlosView.mensagem("Volta a iniciar sessão para consultar a execução."));
             }
+        };
+        filtro.setValue(estado);
+        filtro.setOnAction(evento -> aplicar.run());
+        aplicar.run();
+    }
+
+    static Runnable prepararResumo(VBox categorias, VBox painel, Button botao) {
+        var expandido = new javafx.beans.property.SimpleBooleanProperty(false);
+        var alertas = painel.getChildren().stream().filter(n -> n.getStyleClass().contains("alert-entry")).toList();
+        Runnable atualizar = () -> {
+            int rubricas = 0;
+            for (var linha : categorias.getChildren()) {
+                if (!linha.getStyleClass().contains("budget-row")) continue;
+                boolean incluida = !linha.getStyleClass().contains("filtered-out");
+                if (incluida) rubricas++;
+                mostrar(linha, incluida && (expandido.get() || rubricas <= 3));
+            }
+            alternarFundos(categorias);
+            for (int i = 0; i < alertas.size(); i++) mostrar(alertas.get(i), expandido.get() || i == 0);
+            mostrar(botao, rubricas > 3 || alertas.size() > 1);
+            botao.setText(expandido.get() ? "Recolher detalhes" : "Ver todos os detalhes");
+            botao.getGraphic().setRotate(expandido.get() ? 180 : 0);
+        };
+        var seta = new javafx.scene.shape.SVGPath();
+        seta.setContent("M0 0 L6 6 L12 0 L12 3 L6 9 L0 3 Z");
+        seta.fillProperty().bind(botao.textFillProperty());
+        botao.setGraphic(seta);
+        botao.setGraphicTextGap(8);
+        ControlosView.acao(botao, () -> {
+            expandido.set(!expandido.get());
+            atualizar.run();
         });
+        atualizar.run();
+        return atualizar;
+    }
+
+    private static void mostrar(Node no, boolean visivel) {
+        no.setVisible(visivel);
+        no.setManaged(visivel);
     }
 
     static void alternarFundos(VBox painel) {
