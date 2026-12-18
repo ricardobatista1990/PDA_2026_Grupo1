@@ -27,19 +27,25 @@
                     <Button id="movement-refresh" text="Atualizar rubricas" styleClass="text-link"/>
                 </HBox>
                 <GridPane hgap="12" vgap="10" styleClass="form-grid">
-                    <VBox spacing="5"><Label text="Tipo" styleClass="caption, muted"/><ComboBox id="movement-type" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.columnIndex="1"><Label text="Data do documento (obrigatória)" styleClass="caption, muted"/><DatePicker id="movement-date" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="1"><Label text="Descrição (obrigatória)" styleClass="caption, muted"/><TextField id="movement-description" promptText="Compras do mês" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Valor em euros (obrigatório)" styleClass="caption, muted"/><TextField id="movement-amount" promptText="0,00" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="2"><Label text="Rubrica (obrigatória)" styleClass="caption, muted"/><ComboBox id="movement-rubric" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="1"><Label text="Nome comercial (opcional)" styleClass="caption, muted"/><TextField id="movement-commercial-name" promptText="Ex.: Mercado Central" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="3"><Label text="Fornecedor (opcional)" styleClass="caption, muted"/><TextField id="movement-supplier" promptText="Escreve o nome do fornecedor" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="3" GridPane.columnIndex="1"><Label text="Documento PDF (opcional)" styleClass="caption, muted"/><HBox alignment="CENTER_LEFT" spacing="10" styleClass="file-field"><Button id="movement-pdf" text="Escolher PDF" styleClass="outline-button"/><Label text="Nenhum ficheiro anexado" styleClass="caption, muted"/></HBox></VBox>
+                    <VBox spacing="4"><Label text="Tipo" styleClass="caption, muted"/><ComboBox id="movement-type" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                    <VBox spacing="4" GridPane.columnIndex="1"><Label text="Data do documento (obrigatória)" styleClass="caption, muted"/><DatePicker id="movement-date" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                    <VBox spacing="4" GridPane.rowIndex="1"><Label text="Descrição (obrigatória)" styleClass="caption, muted"/><TextField id="movement-description" promptText="Compras do mês" styleClass="soft-field"/></VBox>
+                    <VBox spacing="4" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Valor em euros (obrigatório)" styleClass="caption, muted"/><TextField id="movement-amount" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="4" GridPane.rowIndex="2"><Label text="Rubrica (obrigatória)" styleClass="caption, muted"/><ComboBox id="movement-rubric" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                    <VBox spacing="4" GridPane.rowIndex="2" GridPane.columnIndex="1"><Label text="Nome comercial (opcional)" styleClass="caption, muted"/><TextField id="movement-commercial-name" promptText="Ex.: Mercado Central" styleClass="soft-field"/></VBox>
+                    <VBox id="supplier-panel" spacing="8" GridPane.rowIndex="3"><Label text="NIF do fornecedor (opcional)" styleClass="caption, muted"/></VBox>
+                    <VBox spacing="8" GridPane.rowIndex="3" GridPane.columnIndex="1">
+                        <Label text="Registar a partir de uma fatura em PDF (opcional)" wrapText="true" styleClass="caption, muted"/>
+                        <FlowPane hgap="8" vgap="8">
+                            <Button id="movement-pdf" text="Escolher PDF" styleClass="outline-button"/>
+                            <Button id="movement-pdf-remove" text="Retirar anexo" visible="false" managed="false" styleClass="text-link"/>
+                        </FlowPane>
+                        <Label id="movement-ocr-status" wrapText="true" text="Revê os dados antes de os aplicar." styleClass="caption, muted"/>
+                    </VBox>
                 </GridPane>
-                <Label text="Nota (opcional) · visível a quem pode consultar este movimento" styleClass="caption, muted"/>
+                <Label wrapText="true" text="Nota (opcional) · visível a quem pode consultar este movimento" styleClass="caption, muted"/>
                 <TextArea id="movement-note" prefRowCount="2" wrapText="true"/>
                 <CheckBox id="movement-necessary" text="Marcar esta despesa como necessária"/>
-                <HBox spacing="10"><Button id="go-ocr-preview" text="Ler PDF" styleClass="outline-button"/><Label id="movement-ocr-status" text="Revê os dados lidos antes de aplicar." styleClass="caption, muted"/></HBox>
             </VBox>
             <TitledPane id="movement-options" text="Opções adicionais · recorrência e partilha" expanded="false" styleClass="optional-section">
                 <content><GridPane hgap="16" vgap="16" styleClass="responsive-grid">

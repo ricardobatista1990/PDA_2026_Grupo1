@@ -255,12 +255,20 @@ public class FechoService {
         }
         List<Movimento> doAgregado = doAgregado(agregado, movimentos);
 
-        // 2) Contas que não alteram nada
-        Indicadores relatorio = analise.doMes(agregado, mes, doAgregado, linhas);
-        List<Movimento> excessos = justificacoes.excessosPorJustificar(agregado, mes, doAgregado, linhas,
-                configuracao, justificacoesGravadas);
+        // A sessão pode ter ficado aberta durante o vencimento de uma mensalidade.
+        List<Movimento> visiveis = recorrentes.tornarVisiveisAte(agora.toLocalDate(), doAgregado);
+        Indicadores relatorio;
+        List<Movimento> excessos;
+        try {
+            relatorio = analise.doMes(agregado, mes, doAgregado, linhas);
+            excessos = justificacoes.excessosPorJustificar(agregado, mes, doAgregado, linhas,
+                    configuracao, justificacoesGravadas);
+        } catch (RuntimeException erro) {
+            for (Movimento movimento : visiveis) movimento.setVisivel(false);
+            throw erro;
+        }
 
-        // 3) Alterar
+        // Associar os movimentos só depois de calcular o relatório.
         boolean novo = existente == null;
         FechoMensal fecho;
         if (novo) {
@@ -277,7 +285,6 @@ public class FechoService {
                 associados.add(m);
             }
         }
-        List<Movimento> visiveis = recorrentes.tornarVisiveisAte(agora.toLocalDate(), doAgregado);
 
         return new ResultadoFechoMes(fecho, novo, associados, visiveis, excessos, relatorio);
     }

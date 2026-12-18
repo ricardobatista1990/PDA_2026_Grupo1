@@ -299,7 +299,7 @@ public class ObjetivosPoupancaService {
     private void editarInterno(Sessao sessao, ObjetivoPoupanca atual, OrcamentoAnual novoOrcamento,
                                String novaDescricao, BigDecimal novoValorAlvo, LocalDate novoPrazo) {
         List<Participacao> atuais = participacoesAtuais(sessao, "editar objetivos de poupanca");
-        OrcamentoAnual orcamentoAtual = exigirOrcamentoExistente(atual.getOrcamentoAnual());
+        OrcamentoAnual orcamentoAtual = exigirOrcamentoValido(atual.getOrcamentoAnual());
         exigirGestor(atuais, orcamentoAtual.getAgregado(), "editar objetivos de poupanca");
 
         OrcamentoAnual orcamentoDestino = exigirOrcamentoValido(novoOrcamento);
@@ -335,7 +335,7 @@ public class ObjetivosPoupancaService {
 
     private void alternarAtivoInterno(Sessao sessao, ObjetivoPoupanca atual) {
         List<Participacao> atuais = participacoesAtuais(sessao, "alterar o estado de objetivos de poupanca");
-        OrcamentoAnual orcamento = exigirOrcamentoExistente(atual.getOrcamentoAnual());
+        OrcamentoAnual orcamento = exigirOrcamentoValido(atual.getOrcamentoAnual());
         exigirGestor(atuais, orcamento.getAgregado(), "alterar o estado de objetivos de poupanca");
 
         ObjetivoPoupanca candidato = new ObjetivoPoupanca(

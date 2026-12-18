@@ -314,6 +314,6 @@ public class CatalogoRubricasService {
     }
 
     private static Rubrica copiar(Rubrica r) {
-        return new Rubrica(r.getId(), r.getNome(), r.getTipoRubrica(), r.isAtivo());
+        return new Rubrica(r.getId(), r.getNome(), r.getTipoRubrica(), r.isAtivo(), r.getCategoriaCatalogo());
     }
 }

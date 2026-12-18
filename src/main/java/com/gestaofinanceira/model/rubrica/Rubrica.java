@@ -6,20 +6,27 @@ import com.gestaofinanceira.model.ValidacaoId;
 import java.util.Objects;
 
 /**
- * Rubrica do sistema. A categoria deriva sempre do TipoRubrica (regra M06);
- * não existe uma categoria independente que possa divergir do tipo.
+ * getCategoria() deriva do tipo (M06). A classificação de faturas usa a categoria do catálogo SQL.
  */
 public class Rubrica implements EntidadeIdentificavel {
     private Long id;
     private String nome;
     private TipoRubrica tipoRubrica;
     private boolean ativo;
+    private final String categoriaCatalogo;
+
+    public String getCategoriaCatalogo() { return categoriaCatalogo; }
 
     public Rubrica(String nome, TipoRubrica tipoRubrica) {
         this(null, nome, tipoRubrica, true);
     }
 
     public Rubrica(Long id, String nome, TipoRubrica tipoRubrica, boolean ativo) {
+        this(id, nome, tipoRubrica, ativo, "");
+    }
+
+    public Rubrica(Long id, String nome, TipoRubrica tipoRubrica, boolean ativo, String categoriaCatalogo) {
+        this.categoriaCatalogo = categoriaCatalogo == null ? "" : categoriaCatalogo.strip();
         ValidacaoId.validar(id);
         this.id = id;
         this.nome = validarTexto(nome, "O nome", 100);

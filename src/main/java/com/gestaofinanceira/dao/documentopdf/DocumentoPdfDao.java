@@ -6,4 +6,7 @@ import java.util.Optional;
 
 public interface DocumentoPdfDao extends GenericDao<DocumentoPdf> {
     Optional<DocumentoPdf> procurarPorMovimento(Long movimentoId);
+
+    void guardarConteudo(Long id, byte[] pdf);
+    Optional<byte[]> consultarConteudo(Long id);
 }

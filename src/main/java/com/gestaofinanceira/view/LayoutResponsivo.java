@@ -48,19 +48,25 @@ final class LayoutResponsivo {
         }
 
         switch (ecraAtivo) {
+            case "perfil" -> organizarGrelha(vistaAtiva, "#profile-grid", columns, columns == 3
+                    ? new int[][]{{0, 0, 2}, {0, 2, 1}}
+                    : new int[][]{{0, 0, columns}, {1, 0, columns}});
             case "budget" -> organizarGrelha(vistaAtiva, "#budget-grid", columns, celulasOrcamento(columns));
             case "settings" -> {
                 organizarGrelhaDefinicoes(vistaAtiva, columns);
-                organizarGrelhaSimples((GridPane) vistaAtiva.lookup("#settings-alert-grid"), columns == 3 ? 3 : columns);
+                if (columns == 2) {
+                    organizarGrelha(vistaAtiva, "#settings-alert-grid", 2,
+                            new int[][] {{0, 0, 2}, {1, 0, 1}, {1, 1, 1}});
+                } else {
+                    organizarGrelhaSimples((GridPane) vistaAtiva.lookup("#settings-alert-grid"), columns);
+                }
             }
-            case "goals" -> {
-                organizarGrelha(vistaAtiva, "#goals-grid", columns, celulasObjetivos(columns));
-                organizarGrelhaSimples((GridPane) vistaAtiva.lookup("#goal-cards"), columns);
-                organizarGrelhaFiltros(vistaAtiva.lookup(".goal-form-grid"), columns);
-            }
-            case "analysis" -> organizarGrelha(vistaAtiva, "#analysis-grid", columns, celulasAnaliseEAgregado(columns));
+            case "goals" -> organizarGrelhaFiltros(vistaAtiva.lookup(".goal-form-grid"), columns);
+            case "analysis" -> organizarGrelha(vistaAtiva, "#analysis-grid", columns, columns == 3
+                    ? new int[][] {{0, 0, 2}, {0, 2, 1}, {1, 0, 3}}
+                    : new int[][] {{0, 0, columns}, {1, 0, columns}, {2, 0, columns}});
             case "group" -> {
-                organizarGrelha(vistaAtiva, "#group-grid", columns, celulasAnaliseEAgregado(columns));
+                organizarGrelha(vistaAtiva, "#group-grid", columns, celulasAgregado(columns));
                 organizarGrelhaSimples((GridPane) vistaAtiva.lookup("#group-summary"), columns == 3 ? 4 : columns);
             }
             case "movements" -> organizarGrelhaFiltros(vistaAtiva.lookup(".filter-grid"), Math.max(2, columns));
@@ -103,6 +109,8 @@ final class LayoutResponsivo {
             GridPane.setColumnIndex(security, 2);
             GridPane.setColumnSpan(security, 1);
         } else if (columns == 2) {
+            grid.getColumnConstraints().get(0).setPercentWidth(60);
+            grid.getColumnConstraints().get(1).setPercentWidth(40);
             grid.getRowConstraints().add(new RowConstraints());
             GridPane.setRowIndex(preferences, 0);
             GridPane.setColumnIndex(preferences, 0);
@@ -121,15 +129,7 @@ final class LayoutResponsivo {
         }
     }
 
-    private int[][] celulasObjetivos(int columns) {
-        return switch (columns) {
-            case 3 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {1, 0, 3}, {2, 0, 3}};
-            case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 2}, {2, 0, 2}, {3, 0, 2}};
-            default -> new int[][] {{0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}, {4, 0, 1}};
-        };
-    }
-
-    private int[][] celulasAnaliseEAgregado(int columns) {
+    private int[][] celulasAgregado(int columns) {
         return switch (columns) {
             case 3 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {1, 0, 2}, {1, 2, 1}, {2, 0, 3}};
             case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 2}, {2, 0, 2}, {3, 0, 2}, {4, 0, 2}};
@@ -275,13 +275,13 @@ final class LayoutResponsivo {
         var grid = (GridPane) dashboard.lookup("#dashboard-grid");
 
         // Cada grupo é {linha, coluna, largura em colunas}.
-        // A sequência é a do FXML: indicadores, orçamento, atividade, resumo e ações.
+        // A sequência é a do FXML: indicadores, saldo, atividade, resumo e ações.
         int[][] cells = switch (columns) {
             case 3 -> new int[][] {
                 {0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {1, 0, 2}, {1, 2, 1}, {2, 0, 2}, {2, 2, 1}
             };
             case 2 -> new int[][] {
-                {0, 0, 1}, {0, 1, 1}, {1, 0, 2}, {2, 0, 1}, {2, 1, 1}, {3, 0, 2}, {4, 0, 2}
+                {0, 0, 1}, {0, 1, 1}, {1, 0, 2}, {2, 0, 2}, {3, 0, 2}, {4, 0, 2}, {5, 0, 2}
             };
             default -> new int[][] {
                 {0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}, {4, 0, 1}, {5, 0, 1}, {6, 0, 1}

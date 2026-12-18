@@ -24,6 +24,7 @@ import java.time.YearMonth;
 import java.util.Locale;
 import java.util.List;
 import com.gestaofinanceira.controller.analise.Indicadores;
+import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ConviteRecebido;
 import java.util.function.Consumer;
@@ -50,7 +51,11 @@ final class AgregadosController {
         corpo.getChildren().setAll(botao("Escolher agregado", () -> navegar.accept("membros")));
     }
 
-    private record Grupo(AgregadoService.DetalheAgregado detalhe, Membro proprio, boolean escolhido) {}
+    private record Grupo(AgregadoService.DetalheAgregado detalhe, Membro proprio, boolean escolhido) {
+        @Override public String toString() {
+            return detalhe.getAgregado().getNome();
+        }
+    }
 
     private List<Grupo> lerGrupos(Membro anterior) {
         var servico = conta.servicos().agregados();
@@ -83,19 +88,30 @@ final class AgregadosController {
         corpo.getChildren().add(1, barra);
         var servico = conta.servicos().agregados();
         AgregadoService.DetalheAgregado atual = null;
-        for (var grupo : grupos) {
-            String nomeGrupo = grupo.detalhe().getAgregado().getNome();
-            var escolher = botao(nomeGrupo, () -> {
-                movimentos.selecionarAgregado(grupo.proprio());
+        if (!grupos.isEmpty()) {
+            var seletor = new ComboBox<Grupo>();
+            seletor.setId("group-selector");
+            seletor.setPromptText("Escolher agregado");
+            seletor.setAccessibleText("Agregado ativo");
+            seletor.setPrefWidth(240);
+            seletor.getStyleClass().add("soft-field");
+            seletor.getItems().setAll(grupos);
+            for (var grupo : grupos) {
+                if (grupo.escolhido()) {
+                    atual = grupo.detalhe();
+                    movimentos.selecionarAgregado(grupo.proprio());
+                    seletor.setValue(grupo);
+                    if (vista.lookup("#context-subtitle") instanceof Label titulo) {
+                        titulo.setText(atual.getAgregado().getNome());
+                    }
+                }
+            }
+            seletor.setOnAction(e -> {
+                if (seletor.getValue() == null) return;
+                movimentos.selecionarAgregado(seletor.getValue().proprio());
                 navegar.accept(ecra);
             });
-            barra.getChildren().add(escolher);
-            if (grupo.escolhido()) {
-                atual = grupo.detalhe();
-                movimentos.selecionarAgregado(grupo.proprio());
-                escolher.setDisable(true);
-                if (vista.lookup("#context-subtitle") instanceof Label titulo) titulo.setText(nomeGrupo);
-            }
+            barra.getChildren().add(seletor);
         }
         if (conta.adulto()) {
             var nome = new TextField();
@@ -112,7 +128,16 @@ final class AgregadosController {
                     navegar.accept("membros");
                 });
             });
-            barra.getChildren().add(new HBox(8, nome, criar));
+            var formulario = new FlowPane(8, 8, nome, criar);
+            if (grupos.isEmpty()) {
+                barra.getChildren().add(formulario);
+            } else {
+                var novo = new javafx.scene.control.TitledPane("Criar outro agregado", formulario);
+                novo.setExpanded(false);
+                novo.setAnimated(false);
+                novo.getStyleClass().add("optional-section");
+                barra.getChildren().add(novo);
+            }
         }
         estado.setText(atual == null ? (grupos.isEmpty() ? "Sem agregado partilhado ativo." : "Escolhe um agregado.")
                 : atual.getAgregado().getNome() + " · " + YearMonth.now());
@@ -308,7 +333,8 @@ final class AgregadosController {
         nova.requestFocus();
     }
 
-    private record DadosGrupo(Indicadores totais, boolean comPlano, List<DespesaDivididaService.ParcelaPendente> parcelas) {}
+    private record DadosGrupo(Indicadores totais, boolean comPlano, ConfiguracaoAlertas alertas,
+                              List<DespesaDivididaService.ParcelaPendente> parcelas) {}
 
     private void painel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar) {
         var servico = new DespesaDivididaService(conta.autenticacao());
@@ -317,7 +343,8 @@ final class AgregadosController {
             var linhas = orcamentos.linhasPessoais();
             var totais = movimentos.indicadores(mes, linhas);
             boolean comPlano = linhas.stream().anyMatch(l -> l.getOrcamentoAnual().getAno() == mes.getYear());
-            return new DadosGrupo(totais, comPlano, servico.listarParcelasPendentes(grupo));
+            return new DadosGrupo(totais, comPlano, movimentos.configuracaoAlertas(movimentos.membro()),
+                    servico.listarParcelasPendentes(grupo));
         }, dados -> mostrarPainel(vista, estado, grupo, navegar, servico, dados));
     }
 
@@ -333,7 +360,7 @@ final class AgregadosController {
         for (int i = 0; i < valores.length; i++) {
             var bloco = grelha.getChildren().get(i);
             ((Label) bloco.lookup(".metric-value")).setText(valores[i]);
-            if (i == 2) ((Label) bloco.lookup(".caption")).setText("Desvio do orçamento");
+            if (i == 2) ((Label) bloco.lookup(".caption")).setText("Desvio dos gastos");
         }
         var resumo = (GridPane) vista.lookup("#group-summary");
         ((Label) resumo.getChildren().get(0).lookup(".small")).setText(moeda.format(totais.ganhos()));
@@ -342,15 +369,10 @@ final class AgregadosController {
         LayoutResponsivo.organizarGrelhaSimples(resumo, grelha.getColumnConstraints().size());
         var plano = (VBox) vista.lookup("#group-budget");
         plano.getChildren().remove(1, plano.getChildren().size());
-        var linhas = new VBox();
+        var linhas = new VBox(12);
         plano.getChildren().add(linhas);
         for (var rubrica : totais.rubricas()) {
-            String nome = rubrica.rubrica().getNome();
-            String realizado = moeda.format(rubrica.real());
-            String previsto = moeda.format(rubrica.orcamentado());
-            var linha = linhaValores(nome, realizado + " / " + previsto);
-            detalhe(linha, nome + "\nRealizado " + realizado + "\nPrevisto " + previsto);
-            linhas.getChildren().add(linha);
+            linhas.getChildren().add(movimentos.linhaExecucao(rubrica, dados.alertas()));
         }
         if (totais.rubricas().isEmpty()) linhas.getChildren().add(mensagem("Sem valores neste mês."));
         plano.getChildren().add(botao("Abrir orçamento", () -> navegar.accept("budget")));

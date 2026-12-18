@@ -399,6 +399,7 @@ public class MovimentoService {
                 Movimento atual = procurarMovimentoGuardado(movimento);
                 Movimento candidato = prepararAlteracao(atual, procurarRubricaGuardada(rubrica), valor,
                         dataDocumento, descricao, nomeComercial, necessario);
+                verificarVersaoLida(movimento, atual);
                 if (!movimentoDao.atualizar(candidato)) {
                     throw new DaoException("O movimento deixou de existir.");
                 }
@@ -450,6 +451,7 @@ public class MovimentoService {
             DatabaseConnection.inTransaction(() -> {
                 Movimento guardado = procurarMovimentoGuardado(movimento);
                 validarAlteravel(guardado);
+                verificarVersaoLida(movimento, guardado);
                 if (!movimentoDao.eliminar(guardado.getId())) {
                     throw new DaoException("O movimento deixou de existir.");
                 }
@@ -467,6 +469,18 @@ public class MovimentoService {
         Movimento guardado = procurarMovimentoGuardado(movimento);
         validarAlteravel(guardado);
         return guardado;
+    }
+
+    // A linha já está bloqueada. Compara os campos editáveis com os que o formulário abriu.
+    private void verificarVersaoLida(Movimento lido, Movimento atual) {
+        if (!Objects.equals(lido.getRubrica().getId(), atual.getRubrica().getId())
+                || lido.getValor().compareTo(atual.getValor()) != 0
+                || !lido.getDataDocumento().equals(atual.getDataDocumento())
+                || !lido.getDescricao().equals(atual.getDescricao())
+                || !Objects.equals(lido.getNomeComercial(), atual.getNomeComercial())
+                || !Objects.equals(lido.isNecessario(), atual.isNecessario())) {
+            throw new IllegalStateException("O movimento foi alterado noutra sessão. Volta ao histórico e abre-o de novo.");
+        }
     }
 
     private Movimento procurarMovimentoGuardado(Movimento movimento) {

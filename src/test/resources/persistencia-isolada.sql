@@ -118,6 +118,25 @@ CREATE TABLE documento_pdf (
     movimento_id BIGINT NOT NULL UNIQUE REFERENCES movimento(id),
     nome_ficheiro VARCHAR(255) NOT NULL, caminho VARCHAR(500) NOT NULL
 );
+CREATE TABLE cae_categoria (
+    cae CHAR(5) PRIMARY KEY,
+    categoria VARCHAR(100) NOT NULL
+);
+INSERT INTO cae_categoria (cae, categoria) VALUES
+    ('01111','Alimentação'), ('47111','Alimentação'), ('56111','Alimentação'),
+    ('47191','Compras'), ('47121','Compras'), ('47401','Compras'),
+    ('46510','Compras'), ('47730','Saúde');
+
+CREATE TABLE cae_rubrica (
+    cae CHAR(5) PRIMARY KEY,
+    rubrica_id BIGINT NOT NULL REFERENCES rubrica(id)
+);
+
+CREATE TABLE documento_pdf_conteudo (
+    documento_pdf_id BIGINT PRIMARY KEY REFERENCES documento_pdf(id) ON DELETE CASCADE,
+    conteudo BLOB NOT NULL
+);
+
 CREATE TABLE motivo_justificacao (
     id BIGINT AUTO_INCREMENT PRIMARY KEY, designacao VARCHAR(100) NOT NULL UNIQUE, descricao VARCHAR(255) NOT NULL
 );

@@ -52,6 +52,8 @@
                         <Button id="movement-export" text="Exportar CSV" styleClass="outline-button"/>
                     </HBox>
                     <Label id="movement-history-status" wrapText="true" styleClass="small, muted" managed="false"/>
+                    <VBox id="movement-plot" minWidth="0" visible="false" managed="false"/>
+                    <HBox id="movement-pages" alignment="CENTER_LEFT" spacing="8" managed="false" visible="false"/>
                     <VBox id="movement-rows" spacing="5" VBox.vgrow="ALWAYS">
                         <HBox id="movement-row-market" accessibleRole="BUTTON" accessibleText="Abrir detalhe do movimento Mercado Central" focusTraversable="true" alignment="CENTER_LEFT" spacing="13" styleClass="history-row">
                             <StackPane styleClass="transaction-icon"><ImageView fitWidth="24" fitHeight="24" preserveRatio="true"><Image url="@icons/mercado-central.png"/></ImageView></StackPane>

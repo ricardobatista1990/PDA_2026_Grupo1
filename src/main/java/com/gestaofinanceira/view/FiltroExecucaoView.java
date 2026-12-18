@@ -44,7 +44,7 @@ final class FiltroExecucaoView {
         var vazio = ControlosView.mensagem("Sem rubricas neste estado.");
         vazio.setVisible(false);
         vazio.managedProperty().bind(vazio.visibleProperty());
-        painel.getChildren().add(1, filtro);
+        ((javafx.scene.layout.HBox) painel.getChildren().get(0)).getChildren().add(filtro);
         painel.getChildren().add(vazio);
         filtro.setOnAction(evento -> {
             try {
@@ -55,10 +55,21 @@ final class FiltroExecucaoView {
                     entrada.getKey().setVisible(mostrar);
                     entrada.getKey().setManaged(mostrar);
                 }
+                alternarFundos(painel);
                 vazio.setVisible(!todos && resultado.isEmpty());
             } catch (SecurityException erro) {
                 painel.getChildren().setAll(ControlosView.mensagem("Volta a iniciar sessão para consultar a execução."));
             }
         });
+    }
+
+    static void alternarFundos(VBox painel) {
+        boolean alternada = false;
+        for (var linha : painel.getChildren()) {
+            if (!linha.isVisible() || !linha.getStyleClass().contains("budget-row")) continue;
+            linha.getStyleClass().remove("budget-row-alt");
+            if (alternada) linha.getStyleClass().add("budget-row-alt");
+            alternada = !alternada;
+        }
     }
 }

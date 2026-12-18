@@ -19,8 +19,8 @@ import java.util.regex.Pattern;
  * <ol>
  *   <li>Só aceita ficheiros {@code .pdf};</li>
  *   <li>Tenta ler o texto diretamente (<b>PDF digital</b>);</li>
- *   <li>Se quase não houver texto, é um <b>PDF digitalizado</b>: usa o OCR;</li>
- *   <li>Procura no texto o <b>NIF</b>, a <b>data</b> e o <b>total</b> (e sugere o nome comercial);</li>
+ *   <li>Lê o QR fiscal localmente e usa OCR se faltarem texto e QR;</li>
+ *   <li>Dá prioridade ao emitente, data e total do QR fiscal quando disponível;</li>
  *   <li>Se tudo falhar, devolve uma leitura vazia para preenchimento <b>manual</b>.</li>
  * </ol>
  * Nada é gravado aqui: o resultado é uma proposta que o utilizador confirma depois.
@@ -33,6 +33,10 @@ public class OcrService {
     private static final Pattern NIF = Pattern.compile(
             "(?i)\\b(?:NIF|NIPC|contribuinte)\\b([^0-9:\\r\\n|;]{0,30}(?::[ \\t]*)?)"
                     + "(?<![A-Za-z0-9])((?:PT[ \\t.-]*)?\\d{3}(?:(?:[ \\t]+|[.-])?\\d{3}){2})(?![A-Za-z0-9])");
+    private static final Pattern MATRICULA = Pattern.compile(
+            "(?iu)\\bNIPC\\h+e\\h+matr[ií]cula\\h+na\\h+C\\.?R\\.?C\\.?\\h+n[.º°o]*\\h*(?=\\d{9}\\b)");
+    private static final Pattern REGISTO_COMERCIAL = Pattern.compile(
+            "(?iu)\\b(?:C\\.?R\\.?C\\.?|reg(?:isto|\\.) comercial|conservatória do registo comercial)\\b");
     private static final Pattern SUFIXO_POSTERIOR = Pattern.compile(
             "^ ?(?:\\(([^()\\r\\n]{1,30})\\)|[-/] ?([A-Za-z\\u00C0-\\u00FF]+(?: [A-Za-z\\u00C0-\\u00FF]+){0,2}))[.,]?$");
     private static final Pattern ROTULO_FORNECEDOR = Pattern.compile(
@@ -47,7 +51,8 @@ public class OcrService {
             "entidade", "emissora", "empresa", "sujeito", "passivo", "final");
     private static final int LINHAS_CONTEXTO_SECCAO = 5;
     private static final Pattern DATA_DMA = Pattern.compile("\\b(\\d{2})[-/.](\\d{2})[-/.](\\d{4})\\b");
-    private static final Pattern DATA_AMD = Pattern.compile("\\b(\\d{4})-(\\d{2})-(\\d{2})\\b");
+    private static final Pattern DATA_AMD = Pattern.compile("\\b(\\d{4})[-/](\\d{2})[-/](\\d{2})\\b");
+    private static final Pattern DATA = Pattern.compile(DATA_DMA.pattern() + "|" + DATA_AMD.pattern());
     private static final Pattern IVA_INCLUIDO = Pattern.compile(
             "(?:\\biva\\s+incl(?:uido\\b|\\.?)|\\b(?:com\\s+iva|c/\\s*iva)\\b)");
     private static final Pattern PALAVRA_IVA = Pattern.compile("\\biva\\b");
@@ -101,14 +106,29 @@ public class OcrService {
 
         String texto = lerSemFalhar(leitorDigital, ficheiro);
         String origem = LeituraFatura.ORIGEM_DIGITAL;
-        if (!temTexto(texto)) {
+        var codigos = QrFiscal.ler(ficheiro);
+        if (codigos.size() > 1) {
+            throw new IllegalArgumentException("O PDF contém várias faturas. Seleciona uma fatura de cada vez.");
+        }
+        var qr = codigos.stream().findFirst();
+        if (!temTexto(texto) && qr.isEmpty()) {
             texto = lerSemFalhar(leitorOcr, ficheiro);
             origem = LeituraFatura.ORIGEM_OCR;
         }
-        if (!temTexto(texto)) {
+        if (!temTexto(texto) && qr.isEmpty()) {
             return new LeituraFatura(LeituraFatura.ORIGEM_MANUAL);
         }
-        return interpretar(texto, origem);
+        var leitura = interpretar(texto, origem);
+        if (qr.isPresent()) {
+            var dados = qr.get();
+            leitura.setNif(dados.nif());
+            if (texto != null && leitura.getNomeComercial() == null) {
+                leitura.setNomeComercial(nomeJuntoAoNif(texto, dados.nif()));
+            }
+            leitura.setData(dados.data());
+            if (!leitura.isMoedaEstrangeira()) leitura.setTotal(dados.total());
+        }
+        return leitura;
     }
 
     /**
@@ -124,6 +144,7 @@ public class OcrService {
         leitura.setMoedaEstrangeira(temMoedaEstrangeira(texto));
         if (!leitura.isMoedaEstrangeira()) leitura.setTotal(procurarTotal(texto));
         leitura.setNomeComercial(primeiraLinha(texto));
+        leitura.setIndicioRubrica(ClassificacaoFatura.indicio(texto));
         return leitura;
     }
 
@@ -148,11 +169,19 @@ public class OcrService {
         if (texto == null || texto.isBlank()) {
             return null;
         }
-        String[] linhas = texto.split("\\R");
+        // PDFs com pontuação, espaços não separáveis ou o número na linha seguinte.
+        String normalizado = texto.replace('\u00a0', ' ').replace('\u202f', ' ')
+                .replaceAll("(?i)\\bN\\.I\\.F\\b\\.?", "NIF")
+                .replaceAll("(?i)\\bN\\.I\\.P\\.C\\b\\.?", "NIPC")
+                .replaceAll("(?i)(\\b(?:NIF|NIPC|contribuinte)\\b[^0-9\\r\\n|;]{0,30})\\R\\h*(?=(?:PT\\h*)?\\d{3})", "$1 ");
+        String[] linhas = normalizado.split("\\R");
         String fornecedorValido = null;
 
         for (int i = 0; i < linhas.length; i++) {
             String linha = linhas[i];
+            // O rodapé de algumas lojas usa o NIPC como número de matrícula.
+            boolean matricula = MATRICULA.matcher(linha).find() && !ROTULO_CLIENTE.matcher(linha).find();
+            if (matricula) linha = MATRICULA.matcher(linha).replaceFirst("NIPC: ");
             Matcher m = NIF.matcher(linha);
             int limiteAnterior = 0;
             while (m.find()) {
@@ -166,6 +195,16 @@ public class OcrService {
                 limiteAnterior = m.end();
 
                 PapelNif papel = classificarPapelNif(entreRotuloENumero, antesNaLinha, depoisNaLinha, linhas, i);
+                if (papel == PapelNif.DESCONHECIDO && nif.startsWith("5")
+                        && entreRotuloENumero.matches("[ :.-]*") && !temConflitoRotulos(linha)
+                        && (blocoSocietario(linhas, i) || (matricula && linha.substring(m.end())
+                            .matches("(?iu).*capital\\s+social\\b.*")))) {
+                    papel = PapelNif.FORNECEDOR;
+                }
+                if (papel == PapelNif.DESCONHECIDO && antesNaLinha.isBlank() && entreRotuloENumero.matches("[ :.-]*")
+                        && linha.substring(m.end()).isBlank() && coincideComRegistoComercial(linhas, i, nif)) {
+                    papel = PapelNif.FORNECEDOR;
+                }
                 if (papel != PapelNif.FORNECEDOR || !NifService.isNifPortuguesValido(nif)) {
                     continue;
                 }
@@ -176,6 +215,23 @@ public class OcrService {
             }
         }
         return fornecedorValido;
+    }
+
+    private static boolean blocoSocietario(String[] linhas, int i) {
+        return i + 2 < linhas.length
+                && linhas[i + 1].strip().matches("(?iu)capital\\s+social\\b.*")
+                && REGISTO_COMERCIAL.matcher(linhas[i + 2]).find()
+                && !ROTULO_CLIENTE.matcher(linhas[i]).find();
+    }
+
+    // Algumas lojas repetem o número da matrícula no cabeçalho, antes da secção do cliente.
+    private static boolean coincideComRegistoComercial(String[] linhas, int indice, String nif) {
+        if (indice < 1 || indice > 12 || !nif.startsWith("5")) return false;
+        for (int i = 0; i < indice; i++) {
+            if (ROTULO_CLIENTE.matcher(normalizarParaPesquisa(linhas[i])).find()) return false;
+        }
+        String registo = linhas[indice - 1].strip();
+        return REGISTO_COMERCIAL.matcher(registo).find() && registo.replaceAll("\\D", "").equals(nif);
     }
 
     private static PapelNif classificarPapelNif(String entreRotuloENumero, String antesNaLinha,
@@ -337,27 +393,32 @@ public class OcrService {
         return sufixo.group(1) != null ? sufixo.group(1) : sufixo.group(2);
     }
 
-    /** A primeira data válida; dá preferência às linhas com a palavra "data". */
+    /** A emissão é a data do movimento. Uma data de vencimento isolada exige revisão manual. */
     static LocalDate procurarData(String texto) {
-        if (texto == null) {
-            return null;
-        }
-        String[] linhas = texto.split("\\R");
-        for (String linha : linhas) {
-            if (linha.toLowerCase(Locale.ROOT).contains("data")) {
-                LocalDate data = dataNaLinha(linha);
-                if (data != null) {
-                    return data;
-                }
+        if (texto == null) return null;
+        LocalDate primeira = null;
+        LocalDate comRotulo = null;
+        String rotuloAnterior = "";
+        for (String linha : texto.split("\\R")) {
+            Matcher datasNaLinha = DATA.matcher(linha);
+            int inicio = 0;
+            while (datasNaLinha.find()) {
+                // Numa linha com duas datas, cada uma usa apenas o texto que a precede.
+                String rotulo = normalizarParaPesquisa(linha.substring(inicio, datasNaLinha.start()));
+                // Por vezes o OCR coloca a data sozinha na linha seguinte.
+                if (inicio == 0 && rotulo.isBlank()) rotulo = rotuloAnterior;
+                inicio = datasNaLinha.end();
+                LocalDate data = dataNaLinha(datasNaLinha.group());
+                if (data == null || rotulo.contains("vencimento") || rotulo.contains("pagamento")
+                        || rotulo.contains("data limite") || rotulo.contains("validade")) continue;
+                if (rotulo.contains("emissao") || rotulo.contains("data da fatura")
+                        || rotulo.contains("data do documento")) return data;
+                if (comRotulo == null && rotulo.contains("data")) comRotulo = data;
+                if (primeira == null) primeira = data;
             }
+            rotuloAnterior = inicio == 0 ? normalizarParaPesquisa(linha) : "";
         }
-        for (String linha : linhas) {
-            LocalDate data = dataNaLinha(linha);
-            if (data != null) {
-                return data;
-            }
-        }
-        return null;
+        return comRotulo != null ? comRotulo : primeira;
     }
 
     /**
@@ -369,7 +430,23 @@ public class OcrService {
             return null;
         }
         BigDecimal total = null;
-        for (String linha : texto.split("\\R")) {
+        BigDecimal explicito = null;
+        String[] linhas = texto.split("\\R");
+        Pattern totalFinal = Pattern.compile("(?iu)\\btotal(?:\\s+(?:pago|a pagar))?\\s*:?\\s*(?:€\\s*)?\\d[\\d .]*[.,]\\d{2}\\s*(?:€|EUR)?\\s*$");
+        for (int i = 0; i < linhas.length; i++) {
+            String linha = linhas[i];
+            Matcher finalLinha = totalFinal.matcher(linha);
+            if (finalLinha.find()) {
+                String prefixo = linha.substring(0, finalLinha.start()).strip();
+                if (prefixo.matches("(?iu).*\\b(?:sub|iva|imposto|desconto)\\s*:?")) continue;
+                explicito = ultimoValor(finalLinha.group());
+                continue;
+            }
+            if (linha.strip().matches("(?iu)total(?:\\s+(?:pago|a pagar))?\\s*:?") && i + 1 < linhas.length
+                    && linhas[i + 1].strip().matches("(?iu)\\d[\\d .]*[.,]\\d{2}\\s*(?:€|EUR)?")) {
+                explicito = ultimoValor(linhas[i + 1]);
+                continue;
+            }
             String normalizada = normalizarParaPesquisa(linha);
             if (!normalizada.contains("total") || normalizada.contains("subtotal")) {
                 continue;
@@ -383,7 +460,7 @@ public class OcrService {
                 total = valor;
             }
         }
-        return total;
+        return explicito != null ? explicito : total;
     }
 
     private static LocalDate dataNaLinha(String linha) {
@@ -438,9 +515,24 @@ public class OcrService {
         return anterior < 0 || !Character.isLetterOrDigit(linha.charAt(anterior));
     }
 
+    private static String nomeJuntoAoNif(String texto, String nif) {
+        String[] linhas = texto.split("\\R");
+        for (int i = 0; i < linhas.length; i++) {
+            if (!linhas[i].replaceAll("\\D", "").contains(nif)) continue;
+            for (int j = i; j >= Math.max(0, i - 7); j--) {
+                String nome = linhas[j].split("(?iu)\\s+[-–]\\s+(?:NIPC|NIF)\\b", 2)[0].strip();
+                if (ROTULO_CLIENTE.matcher(nome).find()) break;
+                if (nome.matches("(?iu).{2,240}\\b(?:Lda\\.?|S\\.A\\.?)")) return nome;
+            }
+        }
+        return null;
+    }
+
     private static String primeiraLinha(String texto) {
         for (String linha : texto.split("\\R")) {
             String limpa = linha.trim();
+            if (limpa.matches("(?iu)(?:nif|nipc|contribuinte|cliente)\\b.*")) return null;
+            if (limpa.matches("(?iu)(?:segunda via|duplicado|original|nif|nipc|factura|fatura)\\s*:?")) return null;
             if (!limpa.isEmpty()) {
                 return limpa.length() > 255 ? limpa.substring(0, 255) : limpa;
             }

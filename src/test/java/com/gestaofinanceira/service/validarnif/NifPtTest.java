@@ -3,6 +3,7 @@ package com.gestaofinanceira.service.validarnif;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import com.gestaofinanceira.service.lerpdf.CategoriasCae;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -39,13 +40,25 @@ class NifPtTest {
     }
 
     @Test
-    void aceitaCaeUnicoMasRecusaRespostasIncompletasOuDeOutraEmpresa() {
+    void aceitaCaeUnicoOuAusenteMasRecusaOutraEmpresa() {
         String unico = RESPOSTA.replace("[\"62010\",\"63120\",\"62020\",\"46510\"]", "62010");
         assertEquals(List.of("62010"), NifPt.interpretar(NIF, unico).codigos());
-        assertNull(NifPt.interpretar(NIF, unico.replace("62010", "null")));
+        var parcial = NifPt.interpretar(NIF, unico.replace("62010", "null"));
+        assertEquals(NOME, parcial.nome());
+        assertTrue(parcial.caePrincipal().isEmpty());
+        assertNull(parcial.confirmar(NIF, NOME, ""));
         assertNull(NifPt.interpretar(NIF, unico.replace(":509442013", ":501964843")));
         assertNull(NifPt.interpretar(NIF, unico.replace("true", "false")));
         assertNull(NifPt.interpretar(NIF, "{\"result\":\"success\",\"records\":[]}"));
+    }
+
+    @Test
+    void distingueLimitePorMinutoDeOutrasRecusas() {
+        assertThrows(NifPt.LimiteMinuto.class, () -> NifPt.interpretar(NIF,
+                "{\"result\":\"error\",\"message\":\"Limit per minute reached. Please, try again later.\"}"));
+        var erro = assertThrows(IllegalArgumentException.class, () -> NifPt.interpretar(NIF,
+                "{\"result\":\"error\",\"message\":\"Invalid key\"}"));
+        assertFalse(erro instanceof NifPt.LimiteMinuto);
     }
 
     @Test
@@ -54,5 +67,50 @@ class NifPtTest {
                 "{\"result\":\"error\",\"message\":\"detalhe remoto\"}"));
         assertFalse(erro.getMessage().contains("detalhe remoto"));
         assertThrows(IllegalArgumentException.class, () -> NifPt.interpretar(NIF, "<html>"));
+    }
+
+    @Test
+    void identificaAtividadePrincipalAntesDeConsultarOCatalogo() {
+        var resposta = RESPOSTA.replace("62010", "56111").replace("63120", "47730");
+        assertEquals("56111", NifPt.interpretar(NIF, resposta).caePrincipal());
+        var marcado = resposta.replace("\"cae\":", "\"cae_principal\":47730,\"cae\":");
+        assertEquals("47730", NifPt.interpretar(NIF, marcado).caePrincipal());
+    }
+
+    @Test
+    void identificaComprasPeloCodigoAntigoMesmoComAtividadesSecundarias() {
+        var empresa = NifPt.interpretar(NIF, RESPOSTA.replace("62010", "47191").replace("63120", "47540"));
+        assertEquals("47191", empresa.caePrincipal());
+        var sugestao = new CategoriasCae.Sugestao("Compras");
+        var gasto = new com.gestaofinanceira.model.rubrica.TipoRubrica(2L, "Gasto", "Gastos");
+        var outras = new com.gestaofinanceira.model.rubrica.Rubrica(1L, "Outras despesas", gasto, true, "Outros");
+        var compras = new com.gestaofinanceira.model.rubrica.Rubrica(2L, "Outras compras", gasto, true, "Compras");
+        var roupa = new com.gestaofinanceira.model.rubrica.Rubrica(3L, "Roupa e calçado", gasto, true, "Compras");
+        assertTrue(sugestao.correspondencias(List.of(outras)).isEmpty());
+        assertEquals(List.of(compras), sugestao.correspondencias(List.of(outras, compras)));
+        assertEquals(List.of(compras, roupa), sugestao.correspondencias(List.of(compras, roupa)));
+    }
+
+    @Test
+    void limpaEntidadesEConservaAOrdemSemDuplicados() {
+        var empresa = NifPt.interpretar(NIF, """
+                {"result":"success","records":{"509442013":{"nif":"509442013",
+                "title":"<b>Caf&eacute;</b>&nbsp; &amp; Filhos","activity":"Restaura&#231;&#227;o","status":"active",
+                "cae":["47.111",47111,1111,null,{},false,"00000","erro"]}}}
+                """);
+        assertEquals("Café & Filhos", empresa.nome());
+        assertEquals("Restauração", empresa.atividade());
+        assertEquals("active", empresa.estado());
+        assertEquals(List.of("47111", "01111"), empresa.codigos());
+        assertTrue(empresa.principalInferido());
+    }
+
+    @Test
+    void naoPromoveSecundarioSePrincipalForInvalido() {
+        var empresa = NifPt.interpretar(NIF, RESPOSTA.replace("\"cae\":", "\"cae_principal\":\"?\",\"cae\":"));
+        assertTrue(empresa.caePrincipal().isEmpty());
+        assertFalse(empresa.principalInferido());
+        assertNull(NifPt.interpretar(NIF, RESPOSTA.replace(NOME, "<br>")));
+        assertNull(NifPt.interpretar(NIF, RESPOSTA.replace(":509442013", ":null")));
     }
 }

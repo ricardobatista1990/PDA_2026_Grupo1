@@ -11,6 +11,9 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
+import javafx.scene.control.ScrollPane;
 import javafx.util.Duration;
 
 import java.text.NumberFormat;
@@ -40,7 +43,13 @@ final class ControlosView {
     }
 
     static void detalhe(Node elemento, String texto) {
+        elemento.setAccessibleHelp(texto);
+        if (elemento.getProperties().get("margem.detalhe") instanceof Tooltip existente) {
+            existente.setText(texto);
+            return;
+        }
         var dica = new Tooltip(texto);
+        elemento.getProperties().put("margem.detalhe", dica);
         dica.setWrapText(true);
         dica.setMaxWidth(310);
         dica.setShowDelay(Duration.millis(300));
@@ -50,8 +59,13 @@ final class ControlosView {
     static void detalhesGrafico(XYChart.Series<String, Number> serie) {
         var moeda = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-PT"));
         for (var ponto : serie.getData()) {
-            String texto = ponto.getXValue() + " · " + moeda.format(ponto.getYValue());
-            detalhe(ponto.getNode(), texto);
+            String nome = serie.getName();
+            String texto = (nome == null || nome.isBlank() ? "" : nome + " · ")
+                    + ponto.getXValue() + " · " + moeda.format(ponto.getYValue());
+            if (ponto.getNode() != null) detalhe(ponto.getNode(), texto);
+            else ponto.nodeProperty().addListener((obs, anterior, no) -> {
+                if (no != null) detalhe(no, texto);
+            });
         }
     }
 
@@ -73,36 +87,67 @@ final class ControlosView {
 
     /** As leituras do ecrã podem partilhar a ligação sem bloquear a barra de navegação. */
     static <T> void carregarPagina(BorderPane vista, boolean mysql, Callable<T> consulta, Consumer<T> mostrar) {
-        var conteudo = vista.getCenter();
-        var estado = mensagem("");
-        estado.setPadding(new javafx.geometry.Insets(12));
-        vista.setBottom(estado);
+        // Na primeira leitura ainda não existe ScrollPane. Nas seguintes, reutiliza a camada.
+        Node centro = vista.getCenter();
+        if (centro instanceof ScrollPane scroll && scroll.getContent() instanceof StackPane) {
+            centro = scroll.getContent();
+        }
+        StackPane camada;
+        if (centro instanceof StackPane existente) {
+            camada = existente;
+        } else {
+            vista.setCenter(null);
+            camada = new StackPane(centro);
+            vista.setCenter(camada);
+        }
+        var conteudo = camada.getChildren().get(0);
         conteudo.setVisible(false);
+        conteudo.setManaged(false);
+        var estado = mensagem("");
+        estado.setId("page-load-status");
+        var linhas = new VBox(12, new Region(), new Region(), new Region());
+        linhas.getStyleClass().add("loading-lines");
+        for (var linha : linhas.getChildren()) linha.getStyleClass().add("loading-line");
+        ((Region) linhas.getChildren().get(0)).setMaxWidth(180);
+        ((Region) linhas.getChildren().get(2)).setMaxWidth(280);
+        var espera = new VBox(16, linhas, estado);
+        espera.getStyleClass().add("loading-panel");
+        espera.setMaxSize(460, Region.USE_PREF_SIZE);
+        camada.getChildren().add(espera);
         Callable<T> leitura = mysql ? () -> DatabaseConnection.inTransaction(consulta::call) : consulta;
-        carregar(vista, estado, leitura, resultado -> {
+        executar(vista, null, estado, leitura, resultado -> {
+            camada.getChildren().remove(espera);
+            conteudo.setManaged(true);
             conteudo.setVisible(true);
-            vista.setBottom(null);
             mostrar.accept(resultado);
+        }, false, () -> {
+            var repetir = botao("Tentar novamente", () -> {
+                camada.getChildren().remove(espera);
+                carregarPagina(vista, mysql, consulta, mostrar);
+            });
+            repetir.setId("page-retry");
+            espera.getChildren().setAll(estado, repetir);
         });
     }
 
     /** Leitura inicial sem botão. O resultado só se aplica à vista que fez o pedido. */
     static <T> void carregar(BorderPane vista, Label estado, Callable<T> consulta, Consumer<T> sucesso) {
-        executar(vista, null, estado, consulta, sucesso, false);
+        executar(vista, null, estado, consulta, sucesso, false, null);
     }
 
     static <T> void executar(BorderPane vista, Button botao, Label estado,
                              Callable<T> operacao, Consumer<T> sucesso) {
-        executar(vista, botao, estado, operacao, sucesso, false);
+        executar(vista, botao, estado, operacao, sucesso, false, null);
     }
 
     static <T> void executarConta(BorderPane vista, Button botao, Label estado,
                                   Callable<T> operacao, Consumer<T> sucesso) {
-        executar(vista, botao, estado, operacao, sucesso, true);
+        executar(vista, botao, estado, operacao, sucesso, true, null);
     }
 
     private static <T> void executar(BorderPane vista, Button botao, Label estado,
-                                     Callable<T> operacao, Consumer<T> sucesso, boolean bloquearVista) {
+                                     Callable<T> operacao, Consumer<T> sucesso, boolean bloquearVista,
+                                     Runnable aoFalhar) {
         var tarefa = new Task<T>() {
             @Override
             protected T call() throws Exception {
@@ -114,7 +159,7 @@ final class ControlosView {
             vista.setDisable(true);
         }
         estado.getStyleClass().remove("feedback-error");
-        estado.setText("A processar…");
+        estado.setText(botao == null ? "A carregar…" : "A processar…");
         tarefa.setOnSucceeded(e -> {
             if (botao != null) botao.setDisable(false);
             if (bloquearVista) {
@@ -136,6 +181,7 @@ final class ControlosView {
                         || erro instanceof IllegalStateException && erro.getCause() == null
                         ? erro.getMessage() : "Não foi possível concluir a operação. Verifica a ligação e tenta novamente.";
                 erro(estado, mensagem);
+                if (aoFalhar != null) aoFalhar.run();
             }
         });
         executarEmSegundoPlano(tarefa);
@@ -153,13 +199,28 @@ final class ControlosView {
         return botao;
     }
 
+    static void prepararConfirmacao(BorderPane vista, javafx.scene.control.Alert aviso, String acao) {
+        aviso.initOwner(vista.getScene().getWindow());
+        var painel = aviso.getDialogPane();
+        painel.getStylesheets().add(ControlosView.class.getResource("margem.css").toExternalForm());
+        painel.getStyleClass().add("margem");
+        if (vista.getStyleClass().contains("agregado")) painel.getStyleClass().add("agregado");
+        aviso.setGraphic(null);
+        var confirmar = (Button) painel.lookupButton(javafx.scene.control.ButtonType.OK);
+        confirmar.setText(acao);
+        confirmar.getStyleClass().add("action-button");
+        var cancelar = (Button) painel.lookupButton(javafx.scene.control.ButtonType.CANCEL);
+        cancelar.setText("Cancelar");
+        cancelar.getStyleClass().add("outline-button");
+    }
+
     static Button confirmar(BorderPane vista, Label estado, String texto, String pergunta,
                             Runnable operacao, Runnable sucesso) {
         var botao = new Button(texto);
         botao.getStyleClass().add("outline-button");
         acao(botao, () -> {
             var aviso = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION);
-            aviso.initOwner(vista.getScene().getWindow());
+            prepararConfirmacao(vista, aviso, "Confirmar");
             aviso.setHeaderText(pergunta);
             if (aviso.showAndWait().orElse(null) == javafx.scene.control.ButtonType.OK) {
                 executarConta(vista, botao, estado, () -> {

@@ -21,7 +21,6 @@ import java.util.Map;
 import java.util.Objects;
 import javafx.application.Application;
 import javafx.application.Platform;
-import javafx.beans.binding.Bindings;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
@@ -44,7 +43,6 @@ import javafx.scene.layout.VBox;
 import javafx.scene.Node;
 import javafx.scene.layout.HBox;
 import javafx.scene.text.Font;
-import javafx.scene.text.Text;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
 
@@ -62,6 +60,7 @@ public final class AplicacaoPda extends Application {
             Map.entry("criar-conta", "criar-conta.fxml"),
             Map.entry("recuperar-senha", "recuperar-senha.fxml"),
             Map.entry("perfil", "perfil.fxml"),
+            Map.entry("notifications", "notificacoes.fxml"),
             Map.entry("membros", "membros.fxml"),
             Map.entry("propostas", "propostas.fxml"),
             Map.entry("proposta-detalhe", "proposta-detalhe.fxml"),
@@ -220,7 +219,7 @@ public final class AplicacaoPda extends Application {
             contextoAgregado = true;
         }
         if (demonstracao && nomeEcra.equals("dashboard")) {
-            adaptarSemaforo(view);
+            painelDemo(view);
         }
         if (contextoAgregado) {
             definirContextoAgregado(view);
@@ -338,9 +337,14 @@ public final class AplicacaoPda extends Application {
                 }
             }
             case "criar-conta" -> conta.ligarRegisto(vista, navegar);
+            case "notifications" -> {
+                definirTexto(vista, "#page-subtitle", "Histórico de avisos da tua conta");
+                movimentos.ligarNotificacoes(vista);
+            }
             case "perfil" -> {
+                ligarSaida(vista, navegar);
                 definirTexto(vista, "#page-subtitle", conta.usaPersistencia()
-                        ? "Dados da conta guardados no MySQL" : "Dados da conta nesta execução");
+                        ? "Dados pessoais e acesso à conta" : "Dados da conta nesta execução");
                 conta.ligarPerfil(vista, navegar);
             }
             case "help" -> {
@@ -366,21 +370,17 @@ public final class AplicacaoPda extends Application {
             case "dashboard" -> movimentos.ligarPainel(vista, navegar, orcamentos::linhasPessoais);
             case "analysis" -> orcamentos.ligarAnalise(vista, navegar);
             case "goals" -> movimentos.ligarPoupanca(vista, orcamentos::linhasPessoais);
-            case "budget" -> orcamentos.ligarResumo(vista);
+            case "budget" -> orcamentos.ligarResumo(vista, navegar);
             case "orcamento-detalhe" -> orcamentos.ligarDetalhe(vista, navegar);
             case "orcamento-exportar" -> orcamentos.ligarExportacao(vista);
             case "fecho" -> orcamentos.ligarFechos(vista, navegar);
             case "settings" -> {
-                definirTexto(vista, "#page-subtitle", "Conta e opções de gestão");
+                definirTexto(vista, "#page-subtitle", "Preferências financeiras, avisos e segurança da conta");
+                var atalho = vista.lookup(conta.administrador() ? "#go-membros" : "#go-utilizadores-admin");
+                ((GridPane) atalho.getParent()).getChildren().remove(atalho);
                 ligarPreferencias(vista);
                 conta.ligarDesativacao(vista, navegar);
-                ControlosView.acao((Button) vista.lookup("#logout"), () -> {
-                    propostas.limpar();
-                    conta.terminarSessao();
-                    contextoAgregado = false;
-                    movimentos.selecionarAgregado(null);
-                    navegar.accept("entrar");
-                });
+                ligarSaida(vista, navegar);
             }
             case "recuperar-senha" -> {
                 if (conta.usaPersistencia()) RecuperacaoView.ligar(vista, navegar);
@@ -455,10 +455,19 @@ public final class AplicacaoPda extends Application {
         throw new IllegalStateException("Falta a linha de configuração de " + nome + ".");
     }
 
+    private void ligarSaida(BorderPane vista, java.util.function.Consumer<String> navegar) {
+        ControlosView.acao((Button) vista.lookup("#logout"), () -> {
+            propostas.limpar();
+            conta.terminarSessao();
+            contextoAgregado = false;
+            movimentos.selecionarAgregado(null);
+            navegar.accept("entrar");
+        });
+    }
+
     private void ligarPreferencias(BorderPane vista) {
         var status = (Label) vista.lookup(".settings-status");
         var guardar = (Button) vista.lookup("#settings-save");
-        vista.lookup("#settings-currency").setDisable(true);
         for (String id : List.of("settings-worker-type", "settings-income", "budget-alert-mode",
                 "budget-warning-percent", "budget-warning-euros")) {
             Node campo = vista.lookup("#" + id);
@@ -467,7 +476,17 @@ public final class AplicacaoPda extends Application {
             if (campo instanceof ComboBox<?> escolha) escolha.setValue(null);
         }
         if (!conta.usaPersistencia() || (contextoAgregado ? movimentos.partilhado() == null : !conta.temPessoal())) {
-            status.setText("Seleciona uma participação ativa para guardar preferências.");
+            for (String id : List.of("#settings-fields", "#settings-save-row")) {
+                var bloco = vista.lookup(id);
+                bloco.setVisible(false);
+                bloco.setManaged(false);
+            }
+            boolean escolher = conta.usaPersistencia() && !conta.administrador();
+            status.setText(escolher ? "Escolhe um agregado para definir o rendimento e os avisos de orçamento."
+                    : "As preferências de orçamento estão disponíveis para membros com uma participação ativa.");
+            var abrir = vista.lookup("#go-group");
+            abrir.setVisible(escolher);
+            abrir.setManaged(escolher);
             guardar.setDisable(true);
             return;
         }
@@ -513,8 +532,8 @@ public final class AplicacaoPda extends Application {
                     : ConfiguracaoAlertas.LIMIAR_AVISO_PREDEFINIDO));
             campoExcesso.setText(Integer.toString(personalizados ? configuracao.getLimiarExcesso()
                     : ConfiguracaoAlertas.LIMIAR_EXCESSO_PREDEFINIDO));
-            status.setText(personalizados ? "Os limites personalizados aplicam-se a esta participação."
-                    : "Os avisos usam os limites predefinidos. Os limites personalizados ficam guardados.");
+            status.setText(personalizados ? "Estes limites aplicam-se apenas à tua participação."
+                    : "Os limites personalizados ficam guardados enquanto usas os predefinidos.");
         };
         modo.setOnAction(e -> mostrarLimites.run());
         mostrarLimites.run();
@@ -532,7 +551,7 @@ public final class AplicacaoPda extends Application {
                     var servico = conta.servicos().agregados();
                     servico.guardarPreferenciasPersistidas(membro.getAgregado().getId(), membro.getId(),
                             tipoEscolhido, valor, aviso, excesso, ativo);
-                    return "Preferências guardadas no MySQL.";
+                    return "Preferências guardadas.";
                 }, mensagem -> {
                     configuracao.definirLimiares(aviso, excesso);
                     configuracao.setAtivo(ativo);
@@ -553,7 +572,7 @@ public final class AplicacaoPda extends Application {
             case "recuperar-senha" -> "A recuperação por e-mail só está disponível no modo com base de dados.";
             case "ocr-preview" -> "Escolhe um PDF no formulário de registo para rever os campos do documento.";
             case "utilizadores-admin" -> "A administração requer uma sessão persistida de Administrador.";
-            default -> conta.usaPersistencia() ? "Este fluxo ainda não está integrado no modo MySQL."
+            default -> conta.usaPersistencia() ? "Esta funcionalidade ainda não está disponível."
                     : "Este ecrã requer uma conta e um agregado ligados à base de dados.";
         };
         definirTexto(vista, "#page-subtitle", "Funcionalidade indisponível nesta execução");
@@ -602,6 +621,7 @@ public final class AplicacaoPda extends Application {
             case "criar-conta" -> "Criar conta";
             case "recuperar-senha" -> "Recuperar palavra-passe";
             case "perfil" -> "Perfil";
+            case "notifications" -> "Notificações";
             case "membros" -> "Membros e convites";
             case "propostas" -> "Propostas de orçamento";
             case "proposta-detalhe" -> "Rever proposta de orçamento";
@@ -637,7 +657,7 @@ public final class AplicacaoPda extends Application {
                 case "perfil" -> "Dados demonstrativos · o NIF é opcional e guardar ainda não altera a conta";
                 case "propostas" -> "Planeamento anual por rubrica · valores de exemplo";
                 case "orcamento-detalhe" -> "2026 · previsão anual por rubrica e valores mensais calculados";
-                case "budget" -> "Plano anual e execução do mês selecionado · dados de demonstração";
+                case "budget" -> "Plano anual por rubrica · dados de demonstração";
                 case "registar-movimento" -> "Dados de exemplo · o PDF é opcional e não é enviado nem guardado";
                 case "movimento-detalhe" -> "Dados demonstrativos · nenhum valor é gravado";
                 case "fecho" -> "Fecho mensal e anual são ações separadas";
@@ -712,7 +732,7 @@ public final class AplicacaoPda extends Application {
             alertas.setVisible(false);
         }
         Map<String, String> destinations = Map.ofEntries(
-                Map.entry("header-alerts", "analysis"),
+                Map.entry("header-alerts", "notifications"),
                 Map.entry("header-profile", "perfil"),
                 Map.entry("nav-dashboard", contextoAgregado ? "group" : "dashboard"),
                 Map.entry("nav-movements", "movements"),
@@ -745,7 +765,7 @@ public final class AplicacaoPda extends Application {
                 Map.entry("go-fecho", "fecho"),
                 Map.entry("go-rubricas", "rubricas"),
                 Map.entry("go-orcamento-exportar", "orcamento-exportar"),
-                Map.entry("go-ocr-preview", "ocr-preview"),
+                Map.entry("movement-pdf", "ocr-preview"),
                 Map.entry("go-integracoes", "integracoes"),
                 Map.entry("go-utilizadores-admin", "utilizadores-admin"));
 
@@ -847,15 +867,10 @@ public final class AplicacaoPda extends Application {
                 "Este mês", "Novembro de 2026", "Últimos 3 meses", "Ano 2026"), "Novembro de 2026");
         definirOpcoes(view, "movement-category-filter", List.of(
                 "Todas", "Alimentação", "Habitação", "Transportes", "Serviços", "Trabalho"), "Todas");
-        definirOpcoes(view, "budget-year", List.of("2025", "2026", "2027"), "2026");
-        definirOpcoes(view, "budget-month", List.of(
-                "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
-                "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"), "Novembro");
-        for (String id : List.of("budget-year", "budget-month")) {
-            if (view.lookup("#" + id) instanceof ComboBox<?> period) {
+        if (demonstracao) {
+            definirOpcoes(view, "budget-year", List.of("2025", "2026", "2027"), "2026");
+            if (view.lookup("#budget-year") instanceof ComboBox<?> period) {
                 period.setDisable(true);
-                period.setAccessibleHelp("O período está fixo nos dados desta demonstração.");
-                period.setTooltip(new Tooltip("O período está fixo nos dados desta demonstração."));
             }
         }
         definirOpcoes(view, "movement-type", List.of(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO), TipoRubrica.GASTO);
@@ -865,11 +880,9 @@ public final class AplicacaoPda extends Application {
                 "Não se repete", "Semanal", "Mensal", "Anual"), "Não se repete");
         definirOpcoes(view, "movement-split", List.of(
                 "Divisão igual", "Por percentagem", "Por valor"), "Divisão igual");
-        definirOpcoes(view, "profile-language", List.of("Português · Portugal", "English"), "Português · Portugal");
         definirOpcoes(view, "settings-worker-type", List.of(
                 "Conta de outrem", "Trabalhador independente"), "Conta de outrem");
         definirOpcoes(view, "budget-alert-mode", List.of("Ativados", "Desativados"), "Ativados");
-        definirOpcoes(view, "settings-currency", List.of("Euro (€)"), "Euro (€)");
         definirOpcoes(view, "proposal-year", List.of("2025", "2026", "2027"), "2026");
         definirOpcoes(view, "rubric-type", List.of(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO), TipoRubrica.GASTO);
         definirOpcoes(view, "export-format", List.of("PDF", "Excel"), "PDF");
@@ -1011,7 +1024,7 @@ public final class AplicacaoPda extends Application {
             alerta.initOwner(scene.getWindow());
             alerta.setHeaderText("Não foi possível abrir o ecrã.");
             alerta.setContentText(erro instanceof SecurityException ? erro.getMessage()
-                    : "Verifica a ligação ao MySQL e tenta novamente.");
+                    : "Verifica a ligação e tenta novamente.");
             alerta.showAndWait();
         } catch (IOException exception) {
             throw new IllegalStateException("Não foi possível abrir o ecrã " + destination, exception);
@@ -1051,8 +1064,10 @@ public final class AplicacaoPda extends Application {
         vistaAtiva.lookup("#header-profile").getOnMouseClicked().handle(null);
         if (!ecraAtivo.equals("perfil")) throw new IllegalStateException("O avatar não abriu o perfil.");
         vistaAtiva.lookup("#header-alerts").getOnMouseClicked().handle(null);
-        if (!ecraAtivo.equals("analysis")) throw new IllegalStateException("O sino não abriu a análise.");
-        System.out.println("Atalhos do perfil e da análise verificados");
+        if (!ecraAtivo.equals("notifications") || vistaAtiva.lookup("#notification-list") == null) {
+            throw new IllegalStateException("O sino não abriu as notificações.");
+        }
+        System.out.println("Atalhos do perfil e das notificações verificados");
         mostrarEcra("movements", contextScene);
         verificarLimpezaFiltros();
         mostrarEcra("dashboard", contextScene);
@@ -1268,7 +1283,7 @@ public final class AplicacaoPda extends Application {
                 || vistaAtiva.lookup("#movement-visible") == null
                 || vistaAtiva.lookup("#movement-date") == null
                 || vistaAtiva.lookup("#movement-rubric") == null
-                || vistaAtiva.lookup("#movement-supplier") == null)) {
+                || vistaAtiva.lookup("#movement-commercial-name") == null)) {
             throw new IllegalStateException("O formulário não tem todos os campos pedidos no cartão V04.");
         }
         if (nomeEcra.equals("analysis")
@@ -1310,16 +1325,20 @@ public final class AplicacaoPda extends Application {
         }
     }
 
-    private void adaptarSemaforo(BorderPane dashboard) {
-        var label = (Label) dashboard.lookup("#traffic-light-value");
-        String fullText = label.getText();
-        String percentage = fullText.substring(fullText.lastIndexOf('·') + 1).strip();
-        var textMeasure = new Text(fullText);
-        label.textProperty().bind(Bindings.createStringBinding(() -> {
-            textMeasure.setFont(label.getFont());
-            return textMeasure.getLayoutBounds().getWidth() <= label.getWidth()
-                    ? fullText : percentage;
-        }, label.widthProperty(), label.fontProperty()));
+    private void painelDemo(BorderPane vista) {
+        var periodo = (ComboBox<?>) vista.lookup("#dashboard-period");
+        periodo.setPromptText("Ano de 2026 · demonstração");
+        periodo.setDisable(true);
+        var sinal = (Label) vista.lookup("#traffic-light-value");
+        sinal.setText("71,67%");
+        sinal.getParent().getStyleClass().add("positive");
+        ControlosView.detalhe(sinal.getParent(), "Execução dos gastos · 71,67%");
+        var serie = new XYChart.Series<String, Number>();
+        int[] saldos = {1280, 1480, 1150, 1330, 1405, 1420, 1280, 1360, 1080, 1210, 1185, 0};
+        for (int i = 0; i < saldos.length; i++) {
+            serie.getData().add(new XYChart.Data<>(MovimentosController.MESES_PAINEL.get(i), saldos[i]));
+        }
+        MovimentosController.colunasPainel(vista, serie);
     }
 
     public static void main(String[] args) {

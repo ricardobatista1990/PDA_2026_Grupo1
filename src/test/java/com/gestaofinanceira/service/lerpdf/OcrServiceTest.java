@@ -19,6 +19,17 @@ import org.junit.jupiter.api.Test;
 class OcrServiceTest {
 
     @Test
+    void distingueEmissaoDeVencimentoEPagamento() {
+        var emissao = LocalDate.of(2026, 12, 16);
+        assertEquals(emissao, OcrService.procurarData("Data de vencimento: 16/01/2027\nData de emissão: 16/12/2026"));
+        assertEquals(emissao, OcrService.procurarData("Vencimento 16/01/2027 | Emissão 2026-12-16"));
+        assertEquals(emissao, OcrService.procurarData("Emissão 16-12-2026   Data limite: 16-01-2027"));
+        assertNull(OcrService.procurarData("Data limite de pagamento: 16/01/2027"));
+        assertNull(OcrService.procurarData("Data de vencimento\n16/01/2027"));
+        assertEquals(emissao, OcrService.procurarData("Entrega 15/12/2026\nEmissão\n2026-12-16"));
+    }
+
+    @Test
     void soPreencheTotaisEmEuros() {
         var servico = new OcrService(pdf -> "", pdf -> "");
         for (String texto : java.util.List.of("Currency: USD\nTotal 23,45", "USD\nTotal 23,45", "Total 23,45 USD", "Total £23.45", "Total CHF 23,45",
@@ -276,5 +287,21 @@ class OcrServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.lerFatura(Path.of("fatura.png")));
         assertThrows(IllegalArgumentException.class, () -> new OcrService(null, p -> ""));
         assertThrows(IllegalArgumentException.class, () -> new OcrService(p -> "", null));
+    }
+
+    @Test
+    void distingueMatriculaDaLojaDoNifDoCliente() {
+        String cabecalho = "Loja SA\nRegistada CRC Porto sob nº 509442013\nNIF: PT509442013\n";
+        assertEquals("509442013", OcrService.procurarNif(cabecalho + "Fatura Original\nCliente: Exemplo\nNIF: PT501964843"));
+        assertNull(OcrService.procurarNif("Cliente:\n" + cabecalho));
+        assertNull(OcrService.procurarNif(cabecalho.replace("nº 509442013", "nº 501964843")));
+    }
+
+    @Test
+    void leNifComPontuacaoOuEmDuasLinhasSemConfundirCliente() {
+        assertEquals("509442013", OcrService.procurarNif("N.I.F. do emitente:\nPT 509\u00a0442\u202f013"));
+        assertEquals("509442013", OcrService.procurarNif("Fornecedor N.I.P.C.: 509442013\nCliente NIF:\n501964843"));
+        assertNull(OcrService.procurarNif("Cliente N.I.F.:\n509442013"));
+        assertNull(OcrService.procurarNif("Emitente NIF:\n509442013\nFornecedor NIPC:\n501964843"));
     }
 }

@@ -92,21 +92,31 @@ final class ValidacaoCampos {
     }
 
     static void configurarCampoNif(BorderPane view) {
-        if (!(view.lookup("#profile-nif") instanceof TextField field)) {
-            return;
-        }
-        field.setPromptText("9 algarismos (opcional)");
-        field.setTooltip(new Tooltip("O NIF é opcional e deve conter exatamente nove algarismos."));
-        field.setTextFormatter(new TextFormatter<String>(change ->
-                change.getControlNewText().matches("\\d{0,9}") ? change : null));
-        field.focusedProperty().addListener((observable, wasFocused, isFocused) -> {
-            if (!isFocused) {
-                String nif = field.getText();
-                definirErroCampo(field, !nif.isEmpty() && nif.length() != 9,
-                        "O NIF deve conter exatamente nove algarismos.");
-            } else {
-                definirErroCampo(field, false, "");
-                field.setTooltip(new Tooltip("O NIF é opcional e deve conter exatamente nove algarismos."));
+        if (view.lookup("#profile-nif") instanceof TextField field) configurarNifPessoal(field);
+    }
+
+    static void configurarNifPessoal(TextField campo) {
+        String ajuda = "O NIF é opcional e deve conter exatamente nove algarismos.";
+        campo.setPromptText("NIF opcional · 9 dígitos");
+        campo.setAccessibleHelp(ajuda);
+        campo.setTooltip(new Tooltip(ajuda));
+        campo.setTextFormatter(new TextFormatter<String>(alteracao -> {
+            if (!alteracao.isContentChange()) return alteracao;
+            if (!alteracao.getControlNewText().matches("\\d{0,9}")) {
+                definirErroCampo(campo, true, "Entrada recusada. Usa até nove algarismos, sem espaços.");
+                return null;
+            }
+            if (campo.getStyleClass().contains("input-invalid")) {
+                definirErroCampo(campo, false, "");
+                campo.setAccessibleHelp(ajuda);
+                campo.setTooltip(new Tooltip(ajuda));
+            }
+            return alteracao;
+        }));
+        campo.focusedProperty().addListener((obs, antes, foco) -> {
+            String nif = campo.getText();
+            if (!foco && nif != null && !nif.isEmpty() && nif.length() != 9) {
+                definirErroCampo(campo, true, "O NIF deve conter exatamente nove algarismos.");
             }
         });
     }

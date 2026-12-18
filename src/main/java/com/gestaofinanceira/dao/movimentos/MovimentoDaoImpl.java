@@ -264,6 +264,13 @@ public class MovimentoDaoImpl implements MovimentoDao {
             if (lista.isEmpty()) {
                 for (var rubrica : rubricaDao.listarTodos()) referencias.rubricas.put(rubrica.getId(), rubrica);
             }
+            // Dez anos de histórico podem ter 120 fechos. Lê o conjunto uma vez por agregado.
+            long fechoId = rs.getLong("fecho_mensal_id");
+            if (!rs.wasNull() && !referencias.fechos.containsKey(fechoId)) {
+                for (var fecho : fechoMensalDao.listarPorAgregado(rs.getLong("agregado_id"))) {
+                    referencias.fechos.put(fecho.getId(), fecho);
+                }
+            }
             lista.add(mapear(rs, referencias));
         }
         return lista;
