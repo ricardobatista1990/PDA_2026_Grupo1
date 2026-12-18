@@ -12,9 +12,18 @@ public final class RegistoMovimento {
     private RegistoMovimento() {}
 
     public static Movimento comNota(String nota, Supplier<Movimento> operacao) {
+        return comNota(nota, null, operacao);
+    }
+
+    public static Movimento comNota(String nota, String notaOriginal, Supplier<Movimento> operacao) {
         return DatabaseConnection.inTransaction(() -> {
             var movimento = operacao.get();
-            if (nota != null) new NotaMovimentoDao().guardar(movimento.getId(), nota);
+            if (nota == null) return movimento;
+            var dao = new NotaMovimentoDao();
+            if (notaOriginal != null && !notaOriginal.equals(dao.ler(movimento.getId()))) {
+                throw new IllegalStateException("A nota foi alterada noutra sessão. Volta a abrir o movimento.");
+            }
+            dao.guardar(movimento.getId(), nota);
             return movimento;
         });
     }

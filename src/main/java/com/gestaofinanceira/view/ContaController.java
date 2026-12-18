@@ -44,7 +44,7 @@ final class ContaController {
     }
 
     ServicosMySql servicos() {
-        if (servicos == null) throw new IllegalStateException("Inicia sessão no MySQL para continuar.");
+        if (servicos == null) throw new IllegalStateException("Inicia sessão para continuar.");
         return servicos;
     }
 
@@ -111,7 +111,7 @@ final class ContaController {
     private void verificarBase(Label estado, String instrucao, Button repetir) {
         repetir.setVisible(false);
         estado.getStyleClass().remove("feedback-error");
-        String aviso = "A verificar a ligação ao MySQL…";
+        String aviso = "A verificar a ligação…";
         estado.setText(aviso);
         var tarefa = new Task<String>() {
             @Override
@@ -124,7 +124,7 @@ final class ContaController {
                         }
                         // Carrega os catálogos na mesma ligação que confirmou o destino.
                         autenticacao();
-                        return DatabaseConnection.demonstracaoLocal() ? "Demonstração local" : nome;
+                        return DatabaseConnection.demonstracaoLocal() ? "Demonstração local" : "Ligação disponível";
                     }
                 });
             }
@@ -132,7 +132,7 @@ final class ContaController {
         tarefa.setOnSucceeded(e -> {
             // Uma resposta tardia não deve apagar mensagens do formulário.
             if (aviso.equals(estado.getText())) {
-                estado.setText("MySQL · " + tarefa.getValue() + " · " + instrucao);
+                estado.setText(tarefa.getValue() + " · " + instrucao);
             }
         });
         tarefa.setOnFailed(e -> {
@@ -151,7 +151,7 @@ final class ContaController {
         TextField senha = campo(vista, "login-password");
         Button entrar = (Button) vista.lookup("#login-submit");
         Label estado = (Label) vista.lookup("#login-status");
-        indicarBase(vista, estado, "Entra com uma conta desta base.");
+        indicarBase(vista, estado, "Introduz o e-mail e a palavra-passe.");
         if (contaDesativada) {
             estado.setText("Conta desativada. A sessão foi encerrada.");
             contaDesativada = false;
@@ -195,7 +195,7 @@ final class ContaController {
         TextField confirmar = campo(vista, "register-confirm");
         Button criar = (Button) vista.lookup("#register-submit");
         Label estado = (Label) vista.lookup("#register-status");
-        indicarBase(vista, estado, "A conta e o agregado pessoal serão guardados nesta base.");
+        indicarBase(vista, estado, "A tua conta inclui um espaço pessoal.");
         ControlosView.acao(criar, () -> {
             if (!senha.getText().equals(confirmar.getText())) {
                 ControlosView.erro(estado, "As palavras-passe têm de coincidir.");
@@ -233,8 +233,7 @@ final class ContaController {
         nome.setText(conta.getNome());
         email.setText(conta.getEmail());
         nif.setText(conta.getNif());
-        vista.lookup("#profile-language").setDisable(true);
-        estado.setText(persistencia ? "As alterações de perfil serão guardadas no MySQL."
+        estado.setText(persistencia ? "Confirma a palavra-passe para alterar o perfil."
                 : "As alterações ficam em memória até fechares a aplicação.");
         ControlosView.acao(guardar, () -> {
             String nomeConta = nome.getText();
@@ -258,7 +257,7 @@ final class ContaController {
                 nome.setText(atualizado.getNome());
                 email.setText(atualizado.getEmail());
                 nif.setText(atualizado.getNif());
-                estado.setText(persistencia ? "Perfil atualizado no MySQL." : "Perfil atualizado nesta execução.");
+                estado.setText(persistencia ? "Perfil atualizado." : "Perfil atualizado nesta execução.");
             });
         });
     }
@@ -272,7 +271,7 @@ final class ContaController {
         painel.getChildren().add(estado);
         if (!persistencia || administrador()) {
             estado.setText(administrador() ? "Um administrador não pode desativar a própria conta."
-                    : "A desativação requer uma conta guardada no MySQL.");
+                    : "Só podes desativar uma conta permanente.");
             return;
         }
 

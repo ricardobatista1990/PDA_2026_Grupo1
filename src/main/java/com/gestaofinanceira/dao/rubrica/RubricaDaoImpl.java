@@ -161,7 +161,23 @@ public class RubricaDaoImpl implements RubricaDao {
                 rs.getLong("id"),
                 rs.getString("nome"),
                 tipo,
-                rs.getBoolean("ativo")
+                rs.getBoolean("ativo"),
+                rs.getString("categoria")
         );
+    }
+
+    public Optional<Rubrica> procurarPorCae(String cae) {
+        String sql = BASE_SELECT + "JOIN cae_rubrica m ON m.rubrica_id = r.id "
+                + "WHERE m.cae = ? AND r.ativo = TRUE AND tr.designacao IN ('Gasto','Despesa')";
+        try (var conn = DatabaseConnection.getConnection(); var ps = conn.prepareStatement(sql)) {
+            ps.setString(1, cae);
+            try (var rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            // Instalações anteriores à migração continuam a usar o histórico.
+            if ("42S02".equals(e.getSQLState())) return Optional.empty();
+            throw new DaoException("Erro ao consultar a atividade da empresa.", e);
+        }
     }
 }

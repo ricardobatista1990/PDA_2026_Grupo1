@@ -11,7 +11,7 @@
     <HBox alignment="CENTER_LEFT" spacing="16" styleClass="page-title-row">
         <Label id="page-title" text="Movimentos" minWidth="0" maxWidth="Infinity" HBox.hgrow="ALWAYS" wrapText="true" styleClass="page-title"/>
         <HBox alignment="CENTER" spacing="12" styleClass="page-header-actions">
-            <HBox id="header-alerts" alignment="CENTER" accessibleRole="BUTTON" accessibleText="Abrir análise e alertas" styleClass="header-shortcut">
+            <HBox id="header-alerts" alignment="CENTER" accessibleRole="BUTTON" accessibleText="Abrir notificações" styleClass="header-shortcut">
                 <ImageView fitWidth="21" fitHeight="21" preserveRatio="true"><Image url="@icons/notificacoes.png"/></ImageView>
             </HBox>
             <Label id="header-profile" text="R" accessibleRole="BUTTON" accessibleText="Abrir perfil" styleClass="avatar"/>

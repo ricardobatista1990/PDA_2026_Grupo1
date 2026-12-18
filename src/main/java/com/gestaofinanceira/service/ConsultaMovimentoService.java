@@ -222,4 +222,11 @@ public class ConsultaMovimentoService {
     private static boolean mesmo(Object a, Object b, Number idA, Number idB) {
         return a == b || (idA != null && idB != null && idA.longValue() == idB.longValue());
     }
+
+    public Optional<Rubrica> consultarRubricaCae(Long agregadoId, String cae) {
+        return DatabaseConnection.inTransaction(() -> {
+            procurarParticipacao(agregadoId);
+            return new com.gestaofinanceira.dao.rubrica.RubricaDaoImpl().procurarPorCae(cae);
+        });
+    }
 }

@@ -16,16 +16,21 @@
         <fx:include fx:id="pageHeader" source="page-header.fxml"/>
         <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
 
-            <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-movements" text="Voltar ao histórico" styleClass="outline-button"/><Button id="go-registar-movimento" text="Registar outro" styleClass="action-button"/><Button id="movement-edit" text="Editar" styleClass="outline-button"/><Button id="movement-remove" text="Desativar" styleClass="outline-button"/></FlowPane>
+            <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-movements" text="Voltar ao histórico" styleClass="outline-button"/><Button id="go-registar-movimento" text="Registar outro" styleClass="action-button"/><Button id="movement-edit" text="Editar" styleClass="outline-button"/><Button id="movement-remove" text="Eliminar movimento" styleClass="danger-button"/></FlowPane>
             <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
-                <VBox spacing="10" styleClass="card"><Label id="movement-detail-name" text="Mercado Central" styleClass="section-title"/>
+                <VBox spacing="10" styleClass="card"><Label id="movement-detail-name" wrapText="true" text="Mercado Central" styleClass="section-title"/>
+                    <Label id="movement-detail-author" wrapText="true" styleClass="small, muted"/>
+                    <Label id="movement-detail-commercial" wrapText="true" visible="false" managed="false" styleClass="small"/>
+                    <Label id="movement-detail-supplier" wrapText="true" visible="false" managed="false" styleClass="small, muted"/>
                     <HBox styleClass="data-row"><Label text="Tipo"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-type" text="Gasto"/></HBox>
                     <HBox styleClass="data-row"><Label text="Data do documento"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-date" text="17 nov 2026"/></HBox>
                     <HBox styleClass="data-row"><Label text="Valor"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-amount" text="−42,50 €" styleClass="negative"/></HBox>
                     <HBox styleClass="data-row"><Label text="Rubrica"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-category" text="Alimentação"/></HBox>
                 </VBox>
                 <VBox spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Documento e partilha" styleClass="section-title"/>
-                    <HBox styleClass="data-row"><Label text="PDF"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-document" text="Sem anexo" styleClass="muted"/></HBox>
+                    <Label id="movement-detail-document" wrapText="true" text="Sem anexo" styleClass="small, muted"/>
+                    <Button id="movement-open-pdf" text="Abrir PDF" styleClass="outline-button" managed="false" visible="false"/>
+                    <Label id="movement-document-status" wrapText="true" styleClass="caption, muted"/>
                     <HBox styleClass="data-row"><Label text="Divisão"/><Region HBox.hgrow="ALWAYS"/><Label id="movement-detail-sharing" text="Não partilhada"/></HBox>
                     <Label id="movement-detail-status" text="Editar, justificar e exportar são ações de demonstração." wrapText="true" styleClass="caption, muted"/>
                 </VBox>

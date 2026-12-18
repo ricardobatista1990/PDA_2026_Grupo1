@@ -88,6 +88,10 @@ public class RegistoFaturaService {
             var existente = consultas.consultarFornecedor(agregadoId, nif);
             if (existente.isPresent()) {
                 var fornecedor = existente.get();
+                // A atividade atual classifica a fatura sem alterar os dados partilhados do fornecedor.
+                if (empresa != null && empresa.confirmar(nif, denominacao, cae) != null) {
+                    return registar.apply(fornecedor);
+                }
                 if (denominacao == null || cae == null
                         || !fornecedor.getDenominacao().equalsIgnoreCase(denominacao.strip())
                         || !fornecedor.getCae().equalsIgnoreCase(cae.strip())) {
@@ -246,6 +250,20 @@ public class RegistoFaturaService {
         });
     }
 
+    public Optional<ClassificacaoFatura> classificarFatura(Long grupo, String nif, String codigo,
+            List<String> alternativas, List<Rubrica> rubricas, String indicio) {
+        exigirPersistencia();
+        return DatabaseConnection.inTransaction(() -> {
+            var resultado = CategoriasCae.classificar(codigo, alternativas);
+            String categoria = resultado.map(r -> r.sugestao().categoria()).orElse(null);
+            var anterior = sugerirClassificacao(grupo, nif).map(SugestaoFatura::rubrica).orElse(null);
+            var proposta = ClassificacaoFatura.escolher(rubricas, categoria, anterior, null, null);
+            if (proposta.isPresent() && proposta.get().rubrica().equals(anterior)) return proposta;
+            var porCae = sugerirPorCae(grupo, codigo).orElse(null);
+            return ClassificacaoFatura.escolher(rubricas, categoria, anterior, porCae, indicio);
+        });
+    }
+
     /** Retoma a classificação do fornecedor apenas a partir de movimentos acessíveis. */
     public Optional<SugestaoFatura> sugerirClassificacao(Long agregadoId, String nif) {
         exigirPersistencia();
@@ -257,10 +275,12 @@ public class RegistoFaturaService {
                 .map(movimento -> new SugestaoFatura(movimento.getRubrica(), movimento.isNecessario())));
     }
 
-    /** Sugere apenas se os gastos visíveis com este CAE concordarem na rubrica. */
+    /** Usa o catálogo CAE e, na falta de correspondência, o histórico visível se for unânime. */
     public Optional<Rubrica> sugerirPorCae(Long agregadoId, String cae) {
         exigirPersistencia();
         if (cae == null || cae.isBlank()) return Optional.empty();
+        var mapeada = consultas.consultarRubricaCae(agregadoId, cae);
+        if (mapeada.isPresent()) return mapeada;
         var gastos = consultas.consultar(agregadoId, null, null, null, null, null,
                 com.gestaofinanceira.model.rubrica.TipoRubrica.GASTO, null, null);
         Rubrica encontrada = null;
@@ -276,6 +296,10 @@ public class RegistoFaturaService {
     }
 
     public record ReferenciaPdf(Long id, String nomeFicheiro, String caminho) {
+        public boolean partilhado() {
+            return ARQUIVO.equals(caminho);
+        }
+
     }
 
     public record SugestaoFatura(Rubrica rubrica, boolean necessaria) {
@@ -339,5 +363,33 @@ public class RegistoFaturaService {
         }
         String nifA = NifService.limpar(a.getNif());
         return nifA != null && nifA.equals(NifService.limpar(b.getNif()));
+    }
+
+    public static final int LIMITE_PDF = 10 * 1024 * 1024;
+    private static final String ARQUIVO = "bd:pdf";
+
+    public Movimento guardarComPdf(java.util.function.Supplier<Movimento> guardar, String nome, byte[] pdf) {
+        exigirPersistencia();
+        if (pdf == null || pdf.length > LIMITE_PDF) {
+            throw new IllegalArgumentException("Escolhe um PDF até 10 MB ou guarda sem anexo.");
+        }
+        try (var documento = org.apache.pdfbox.Loader.loadPDF(pdf)) {
+            if (documento.getNumberOfPages() == 0) throw new IllegalArgumentException("O PDF não tem páginas.");
+        } catch (java.io.IOException erro) {
+            throw new IllegalArgumentException("Escolhe um PDF válido e sem palavra-passe.", erro);
+        }
+        return DatabaseConnection.inTransaction(() -> {
+            var movimento = guardar.get();
+            var anexo = anexarDocumento(movimento, nome, ARQUIVO);
+            documentoDao.guardarConteudo(anexo.getId(), pdf);
+            return movimento;
+        });
+    }
+
+    public byte[] consultarConteudoPdf(Long agregadoId, Long movimentoId) {
+        return DatabaseConnection.inTransaction(() -> consultarReferenciaPdf(agregadoId, movimentoId)
+                .filter(ReferenciaPdf::partilhado)
+                .flatMap(pdf -> documentoDao.consultarConteudo(pdf.id()))
+                .orElseThrow(() -> new IllegalStateException("Não há uma cópia deste PDF na base de dados.")));
     }
 }

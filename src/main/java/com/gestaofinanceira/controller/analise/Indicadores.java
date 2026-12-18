@@ -53,9 +53,9 @@ public record Indicadores(YearMonth inicio, YearMonth fim,
         return ganhos.subtract(ganhosOrcamentados);
     }
 
-    /** Desvio total = desvio de ganho + desvio de despesa = saldo real − saldo orçamentado. */
+    /** Desvio orçamental = saldo previsto − saldo real. Positivo indica um resultado abaixo do plano. */
     public BigDecimal desvioTotal() {
-        return desvioGanhos().add(desvioGastos());
+        return saldoOrcamentado().subtract(saldo());
     }
 
     /** Taxa de execução dos gastos = Real ÷ Orçamento × 100. {@code null} se não há orçamento. */

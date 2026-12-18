@@ -22,7 +22,7 @@ final class AdministracaoController {
     }
 
     void ligar(BorderPane vista) {
-        ((Label) vista.lookup("#page-subtitle")).setText("Gestão de contas · MySQL");
+        ((Label) vista.lookup("#page-subtitle")).setText("Gestão de contas");
         var cartao = (VBox) vista.lookup(".page-body .card");
         var pesquisa = new TextField();
         pesquisa.setPromptText("Pesquisar por nome ou e-mail");
@@ -113,7 +113,7 @@ final class AdministracaoController {
         perfil.setId("admin-perfil");
         nome.setPromptText("Nome");
         email.setPromptText("E-mail");
-        nif.setPromptText("NIF (opcional)");
+        ValidacaoCampos.configurarNifPessoal(nif);
         senha.setPromptText("Palavra-passe");
         for (var campo : java.util.List.of(nome, email, nif, senha)) campo.getStyleClass().add("soft-field");
         var campos = new FlowPane(10, 6, nome, email, nif);

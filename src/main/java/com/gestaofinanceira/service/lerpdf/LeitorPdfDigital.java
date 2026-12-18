@@ -11,6 +11,11 @@ public final class LeitorPdfDigital implements LeitorTextoPdf {
     @Override
     public String lerTexto(Path ficheiro) throws IOException {
         try (var documento = Loader.loadPDF(ficheiro.toFile())) {
+            // O PDFBox pode fragmentar palavras quando a rotação é apenas de visualização.
+            // A alteração existe só nesta cópia em memória.
+            for (var pagina : documento.getPages()) {
+                if (pagina.getRotation() != 0) pagina.setRotation(0);
+            }
             return new PDFTextStripper().getText(documento);
         }
     }

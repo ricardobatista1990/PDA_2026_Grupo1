@@ -38,6 +38,12 @@ final class PropostasController {
         this.orcamentos = orcamentos;
     }
 
+    private Label titulo(String texto) {
+        var titulo = new Label(texto);
+        titulo.getStyleClass().add("section-title");
+        return titulo;
+    }
+
     void limpar() {
         selecionada = null;
     }
@@ -58,20 +64,35 @@ final class PropostasController {
         acoes.getChildren().clear();
         if (ecra.equals("propostas")) {
             limpar();
-            estado.setText("Propostas recebidas · participações pendentes");
+            estado.setText("Planeamento anual e propostas recebidas");
+            acoes.getChildren().add(botao("Orçamento", () -> navegar.accept("budget")));
             acoes.getChildren().add(botao("Membros e convites", () -> navegar.accept("membros")));
-            if (movimentos.partilhado() != null && movimentos.gestorAtual()) {
+            boolean gerir = movimentos.gestorAtual();
+            if (gerir && movimentos.partilhado() != null) {
                 acoes.getChildren().add(botao("Criar proposta", () -> navegar.accept("proposta-criar")));
             }
-            carregar(vista, estado, servico::listarPropostasPendentes, propostas -> {
-                estado.setText("Propostas recebidas · participações pendentes");
-                for (var proposta : propostas) {
+            record Listas(List<OrcamentoAnual> rascunhos, List<PropostaPendente> recebidas) {}
+            carregarPagina(vista, true, () -> new Listas(gerir ? orcamentos.planosPessoais().stream()
+                    .filter(p -> p.isEditavel() && !p.isConfirmado()).toList() : List.of(),
+                    servico.listarPropostasPendentes()), listas -> {
+                if (gerir) {
+                    cartao.getChildren().add(titulo("Em preparação"));
+                    if (listas.rascunhos().isEmpty()) cartao.getChildren().add(mensagem("Sem rascunhos neste ambiente."));
+                    for (var plano : listas.rascunhos()) {
+                        cartao.getChildren().add(botao(plano.getAgregado().getNome() + " · " + plano.getAno() + " · Rever proposta", () -> {
+                            orcamentos.selecionarAno(plano.getAno());
+                            navegar.accept("orcamento-detalhe");
+                        }));
+                    }
+                }
+                cartao.getChildren().add(titulo("Recebidas"));
+                for (var proposta : listas.recebidas()) {
                     cartao.getChildren().add(botao(proposta.agregado() + " · " + proposta.ano(), () -> {
                         selecionada = proposta;
                         navegar.accept("proposta-detalhe");
                     }));
                 }
-                if (cartao.getChildren().isEmpty()) cartao.getChildren().add(mensagem("Sem propostas confirmadas por responder."));
+                if (listas.recebidas().isEmpty()) cartao.getChildren().add(mensagem("Sem propostas por responder."));
             });
             return;
         }

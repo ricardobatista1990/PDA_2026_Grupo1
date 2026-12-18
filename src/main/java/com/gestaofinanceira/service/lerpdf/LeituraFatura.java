@@ -32,6 +32,10 @@ public class LeituraFatura {
         this.moedaEstrangeira = moedaEstrangeira;
     }
     private String nomeComercial;
+    private String indicioRubrica;
+
+    public String getIndicioRubrica() { return indicioRubrica; }
+    void setIndicioRubrica(String nome) { indicioRubrica = nome; }
 
     public LeituraFatura(String origem) {
         if (!ORIGEM_DIGITAL.equals(origem) && !ORIGEM_OCR.equals(origem) && !ORIGEM_MANUAL.equals(origem)) {

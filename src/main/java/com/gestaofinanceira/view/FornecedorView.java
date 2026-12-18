@@ -2,17 +2,17 @@ package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import com.gestaofinanceira.service.lerpdf.ClassificacaoFatura;
+import java.util.List;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.service.lerpdf.RegistoFaturaService;
 import com.gestaofinanceira.service.validarnif.NifPt;
 import com.gestaofinanceira.service.validarnif.NifService;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
-import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.Label;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
@@ -20,10 +20,8 @@ import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
 
 final class FornecedorView {
-    // O rascunho do PDF mantém os valores recebidos para distinguir edições manuais.
-    record Origem(String nome, String cae, NifPt.Empresa empresa) {}
-
-    record Dados(String nif, String nome, String cae, Origem origem) {
+    // O PDF pode fornecer só o NIF. Os restantes dados vêm da consulta, sem campos técnicos no formulário.
+    record Dados(String nif, String nome, String cae, NifPt.Empresa empresa) {
         Dados(String nif, String nome, String cae) {
             this(nif, nome, cae, null);
         }
@@ -32,181 +30,263 @@ final class FornecedorView {
             return nif.isBlank() && nome.isBlank() && cae.isBlank();
         }
 
+        boolean semAtividade() {
+            return empresa != null && empresa.caePrincipal().isBlank() && cae.isBlank();
+        }
+
         <T> T registar(RegistoFaturaService faturas, Long agregadoId, Function<Fornecedor, T> operacao) {
-            if (vazio()) return operacao.apply(null);
-            var empresa = origem == null ? null : origem.empresa();
+            if (vazio() || semAtividade()) return operacao.apply(null);
+            if (nome.isBlank() || cae.isBlank()) {
+                throw new IllegalArgumentException("Consulta o NIF ou limpa o campo para guardar só o nome comercial.");
+            }
             return faturas.registarComFornecedor(agregadoId, nif, nome, cae, empresa, operacao);
         }
     }
 
-    private Origem automaticos;
-    private NifPt.Empresa resposta;
+    private Dados automaticos;
+    private final Label detalhes = ControlosView.mensagem("");
     private final Button consultar = new Button("Consultar NIF");
-    private boolean consultarApi;
+    private Rubrica sugerida;
+    private final ComboBox<Rubrica> rubrica;
+    private final Label estado = ControlosView.mensagem("");
 
-    void consultarFatura() {
-        consultarApi = true;
+    private final javafx.animation.PauseTransition espera;
+    private final Function<String, NifPt.Empresa> api;
+    private boolean consultaDoPdf;
+
+    private String indicioPdf;
+
+    boolean temRubricaAutomatica() {
+        return sugerida != null;
+    }
+
+    void consultarFatura(boolean consultarNif, String indicio) {
+        indicioPdf = indicio;
+        if (rubrica.getValue() == null) {
+            ClassificacaoFatura.escolher(rubrica.getItems(), null, null, null, indicio)
+                    .ifPresentOrElse(this::selecionar, () -> estado.setText("Confirma a rubrica da fatura."));
+        }
+        if (!consultarNif) return;
+        consultaDoPdf = true;
         consultar.fire();
     }
 
     private final Button externo = new Button("Consultar em nif.pt");
-    private final TextField nome;
+    private final TextField comercial;
     private final TextField nif = new TextField();
-    private final TextField cae = new TextField();
 
     FornecedorView(BorderPane vista, ContaController conta, Membro membro, Movimento original,
-                   ComboBox<Rubrica> rubrica, CheckBox necessaria) {
-        nome = (TextField) vista.lookup("#movement-supplier");
+                   ComboBox<Rubrica> rubrica) {
+        this(vista, conta, membro, original, rubrica, NifPt::consultar, javafx.util.Duration.seconds(65));
+    }
+
+    FornecedorView(BorderPane vista, ContaController conta, Membro membro, Movimento original,
+                   ComboBox<Rubrica> rubrica, Function<String, NifPt.Empresa> api, javafx.util.Duration atraso) {
+        this.rubrica = rubrica;
+        this.api = api;
+        espera = new javafx.animation.PauseTransition(atraso);
+        comercial = (TextField) vista.lookup("#movement-commercial-name");
+        var painel = (VBox) vista.lookup("#supplier-panel");
         if (!conta.usaPersistencia() || original != null) {
-            if (original != null && original.getFornecedor() != null) {
-                nome.setText(original.getFornecedor().getDenominacao());
-            }
-            nome.setDisable(true);
+            painel.setVisible(false);
+            painel.setManaged(false);
             return;
         }
         nif.setId("supplier-nif");
         nif.setPromptText("NIF");
         nif.getStyleClass().add("soft-field");
-        cae.setId("supplier-cae");
-        cae.setPromptText("CAE");
-        cae.getStyleClass().add("soft-field");
-        cae.setPrefColumnCount(6);
+        ControlosView.detalhe(nif, "NIF português de nove algarismos ou identificação fiscal estrangeira.");
         consultar.getStyleClass().add("outline-button");
-        var estado = ControlosView.mensagem("");
+
+        nif.focusedProperty().addListener((obs, antes, foco) -> {
+            if (foco) return;
+            String numero = NifService.limpar(nif.getText());
+            if (numero == null) return;
+            if (NifService.pareceNifPortugues(numero)) {
+                if (!NifService.isNifPortuguesValido(numero)) {
+                    estado.setText("O NIF português não é válido. Confirma os nove algarismos.");
+                }
+            } else if (numero.matches("(?i)(PT)?\\d+")) {
+                estado.setText("Em Portugal o NIF tem nove algarismos. Se for estrangeiro, confirma o número.");
+            }
+        });
         externo.setId("supplier-nif-pt");
         externo.getStyleClass().add("outline-button");
         externo.setVisible(false);
         externo.managedProperty().bind(externo.visibleProperty());
+        var celulaManual = rubrica.getButtonCell();
+        rubrica.valueProperty().addListener((obs, anterior, atual) -> {
+            boolean emEspera = espera.getStatus() == javafx.animation.Animation.Status.RUNNING;
+            if (sugerida != null) {
+                sugerida = null;
+                rubrica.setButtonCell(celulaManual);
+                estado.setText("");
+            }
+            if (emEspera && atual != null) {
+                espera.stop();
+                estado.setText("Rubrica escolhida. Limpa o NIF para guardar só o nome comercial ou consulta o fornecedor.");
+            }
+        });
         nif.textProperty().addListener((obs, antes, agora) -> {
             if (java.util.Objects.equals(NifService.limpar(antes), NifService.limpar(agora))) return;
+            espera.stop();
+            detalhes.setText("");
+            if (sugerida != null && (automaticos != null || !agora.isBlank())) rubrica.setValue(null);
+            if (!agora.isBlank()) indicioPdf = null;
             if (automaticos != null) {
-                if (automaticos.nome().equals(nome.getText())) nome.clear();
-                if (automaticos.cae().equals(cae.getText())) cae.clear();
+                if (automaticos.nome().equals(comercial.getText())) comercial.clear();
                 automaticos = null;
             }
-            resposta = null;
-            externo.setText("Consultar em nif.pt");
             externo.setVisible(false);
             estado.setText("");
         });
         var consultas = conta.servicos().consultas;
-        var servico = conta.servicos().faturas;
         var grupo = membro.getAgregado().getId();
-        java.util.function.Consumer<String> sugerir = codigo -> {
-            if (rubrica.getValue() != null) return;
+        Consumer<String> sugerir = codigo -> {
+            var fornecedorAtual = automaticos;
+            var empresa = fornecedorAtual.empresa();
+            var alternativas = empresa != null && empresa.principalInferido()
+                    ? empresa.codigos() : java.util.List.<String>of();
+            var opcoes = List.copyOf(rubrica.getItems());
+            var indicio = indicioPdf;
             ControlosView.executarConta(vista, consultar, estado,
-                    () -> servico.sugerirPorCae(grupo, codigo), sugestao -> {
-                estado.setText("Escolhe a rubrica. O histórico desta atividade não dá uma resposta única.");
-                if (rubrica.getValue() != null || sugestao.isEmpty()) return;
-                for (var item : rubrica.getItems()) {
-                    if (item.getId().equals(sugestao.get().getId())) {
-                        rubrica.setValue(item);
-                        estado.setText("Rubrica sugerida pelos gastos com o mesmo CAE. Confirma antes de guardar.");
-                        break;
-                    }
+                    () -> conta.servicos().faturas.classificarFatura(grupo, fornecedorAtual.nif(),
+                            codigo, alternativas, opcoes, indicio), resultado -> {
+                if (automaticos != fornecedorAtual) return;
+                if (rubrica.getValue() != null && sugerida == null) {
+                    estado.setText("Mantivemos a rubrica escolhida.");
+                } else if (resultado.isPresent()) {
+                    selecionar(resultado.get());
+                } else {
+                    if (sugerida != null) rubrica.setValue(null);
+                    estado.setText("CAE " + codigo + " sem rubrica inequívoca. Escolhe na lista.");
                 }
             });
         };
-        ControlosView.acao(externo, () -> {
-            if (resposta != null) {
-                aplicarResposta(vista, estado, resposta, sugerir);
-                return;
-            }
-            var numero = nif.getText();
-            ControlosView.executarConta(vista, externo, estado, () -> NifPt.consultar(numero),
-                    resultado -> aplicarResposta(vista, estado, resultado, sugerir));
-        });
+        ControlosView.acao(externo, () -> consultarExterno(vista, sugerir, true));
         estado.managedProperty().bind(estado.textProperty().isNotEmpty());
-        var campos = new FlowPane(8, 6, nif, cae, consultar, externo);
-        ((VBox) nome.getParent()).getChildren().addAll(campos, estado);
+        var campos = new FlowPane(8, 6, nif, consultar, externo);
+        detalhes.managedProperty().bind(detalhes.textProperty().isNotEmpty());
+        painel.getChildren().addAll(campos, detalhes, estado);
         ControlosView.acao(consultar, () -> {
-            boolean fatura = consultarApi;
-            consultarApi = false;
+            espera.stop();
+            boolean procurarNaApi = consultaDoPdf;
+            consultaDoPdf = false;
             var numero = nif.getText();
             ControlosView.executarConta(vista, consultar, estado,
                     () -> consultas.consultarFornecedor(grupo, numero), resultado -> {
+                if (!numero.equals(nif.getText())) return;
                 if (resultado.isEmpty()) {
                     externo.setVisible(NifPt.empresa(numero));
-                    if (fatura && externo.isVisible()) {
+                    if (procurarNaApi && externo.isVisible()) {
                         externo.fire();
                         return;
                     }
-                    estado.setText(externo.isVisible()
-                            ? "Sem fornecedor ativo no MySQL. Podes enviar o NIF a nif.pt ou preencher o nome e o CAE."
-                            : "Sem fornecedor ativo com este NIF. Indica o nome e o CAE para registo manual.");
-                    return;
-                }
-                resposta = null;
-                externo.setVisible(false);
-                var fornecedor = resultado.get();
-                aplicarFornecedor(fornecedor.getNif(), fornecedor.getDenominacao(), fornecedor.getCae(), null);
-                estado.setText("Fornecedor encontrado no MySQL.");
-                if (rubrica.getValue() != null) return;
-                ControlosView.executarConta(vista, consultar, estado,
-                        () -> servico.sugerirClassificacao(grupo, numero), sugestao -> {
-                    estado.setText("Fornecedor encontrado no MySQL.");
-                    if (sugestao.isEmpty()) {
-                        sugerir.accept(fornecedor.getCae());
+                    if (automaticos != null && automaticos.semAtividade()) {
+                        estado.setText("Sem atividade válida. Confirma a rubrica. Só será guardado o nome comercial.");
                         return;
                     }
-                    var anterior = sugestao.get();
-                    rubrica.getItems().stream().filter(anterior.rubrica()::equals).findFirst().ifPresent(item -> {
-                        rubrica.setValue(item);
-                        necessaria.setSelected(anterior.necessaria());
-                        estado.setText("Classificação sugerida pelo histórico. Podes alterá-la.");
-                    });
-                });
+                    estado.setText(externo.isVisible()
+                            ? "Podes consultar o fornecedor em nif.pt ou limpar o NIF e usar só o nome comercial."
+                            : "Fornecedor desconhecido. Confirma o NIF ou limpa o campo para usar só o nome comercial.");
+                    return;
+                }
+                externo.setVisible(false);
+                detalhes.setText("");
+                var fornecedor = resultado.get();
+                aplicarFornecedor(fornecedor.getNif(), fornecedor.getDenominacao(), fornecedor.getCae(), null);
+                estado.setText("Fornecedor encontrado.");
+                if (rubrica.getValue() != null && sugerida == null) return;
+                sugerir.accept(fornecedor.getCae());
             });
         });
         nif.setOnAction(e -> consultar.fire());
     }
 
-    private void aplicarResposta(BorderPane vista, Label estado, NifPt.Empresa resultado, java.util.function.Consumer<String> sugerir) {
-        if (resultado == null) {
-            estado.setText("Empresa sem dados suficientes em nif.pt. Podes preencher o nome e o CAE.");
+    private void selecionar(ClassificacaoFatura proposta) {
+        var escolha = proposta.rubrica();
+        if (!rubrica.getItems().contains(escolha)) return;
+        rubrica.setValue(escolha);
+        sugerida = escolha;
+        String categoria = escolha.getCategoriaCatalogo();
+        rubrica.setButtonCell(MovimentosController.celulaRubrica(rubrica.getPromptText(),
+                item -> item.equals(escolha) && !categoria.isBlank() ? categoria : item.getNome()));
+        estado.setText(proposta.origem() + " · Rubrica a guardar · " + escolha.getNome() + ". Podes alterá-la.");
+    }
+
+    private void consultarExterno(BorderPane vista, Consumer<String> sugerir, boolean repetir) {
+        espera.stop();
+        String numero = nif.getText();
+        record Consulta(NifPt.Empresa empresa, boolean limite) {}
+        ControlosView.executarConta(vista, externo, estado, () -> {
+            try {
+                return new Consulta(api.apply(numero), false);
+            } catch (NifPt.LimiteMinuto limite) {
+                if (!repetir) throw limite;
+                return new Consulta(null, true);
+            }
+        }, resultado -> {
+            if (!numero.equals(nif.getText())) return;
+            if (resultado.limite()) {
+                estado.setText("Limite do nif.pt atingido. Vamos tentar novamente em 65 segundos. "
+                        + "Podes escolher a rubrica manualmente e limpar o NIF para guardar só o nome comercial.");
+                espera.setOnFinished(e -> {
+                    if (vista.getScene() != null && vista.getScene().getRoot() == vista
+                            && numero.equals(nif.getText()) && !vista.isDisabled()) {
+                        consultarExterno(vista, sugerir, false);
+                    }
+                });
+                espera.playFromStart();
+            } else if (resultado.empresa() == null) {
+                detalhes.setText("Sem registo no nif.pt. Consulta local disponível.");
+                consultar.fire();
+            } else {
+                aplicarResposta(resultado.empresa(), sugerir);
+            }
+        });
+    }
+
+    private void aplicarResposta(NifPt.Empresa resultado, Consumer<String> sugerir) {
+        String info = resultado.nome();
+        if (!resultado.atividade().isBlank()) info += " · " + resultado.atividade();
+        if (!resultado.estado().isBlank()) info += " · " + switch (resultado.estado().toLowerCase(java.util.Locale.ROOT)) {
+            case "active" -> "Ativa";
+            case "inactive" -> "Inativa";
+            default -> resultado.estado();
+        };
+        detalhes.setText(info.length() > 100 ? info.substring(0, 97) + "…" : info);
+        ControlosView.detalhe(detalhes, info);
+        if (resultado.principalInferido()) {
+            detalhes.setText(detalhes.getText() + "\nVárias atividades sem CAE principal indicado. Confirma a categoria.");
+        }
+        var codigo = resultado.caePrincipal();
+        if (codigo.isBlank()) {
+            // Tentar o fornecedor local antes de propor o registo sem associação.
+            aplicarFornecedor(nif.getText(), resultado.nome(), "", resultado);
+            consultar.fire();
             return;
         }
-        resposta = resultado;
-        externo.setText("Rever CAE");
-        var escolha = new ChoiceDialog<String>(resultado.codigos().size() == 1 ? resultado.codigos().iterator().next() : null, resultado.codigos());
-        if (resultado.codigos().size() > 1) {
-            escolha.setSelectedItem(resultado.codigos().contains(cae.getText()) ? cae.getText() : null);
-            escolha.getDialogPane().lookupButton(ButtonType.OK).disableProperty()
-                    .bind(escolha.selectedItemProperty().isNull());
-        }
-        escolha.initOwner(vista.getScene().getWindow());
-        escolha.setTitle("Confirmar fornecedor");
-        escolha.setHeaderText(resultado.nome());
-        escolha.setContentText("Escolhe o CAE da empresa");
-        var selecionado = escolha.showAndWait();
-        if (selecionado.isEmpty()) {
-            estado.setText("Dados mantidos. Podes rever os CAE sem repetir a consulta.");
+        if (resultado.confirmar(nif.getText(), resultado.nome(), codigo) == null) {
+            estado.setText("Os dados não correspondem ao NIF atual. Volta a consultar.");
             return;
         }
-        if (resultado.confirmar(nif.getText(), resultado.nome(), selecionado.get()) == null) {
-            estado.setText("Dados incompatíveis com o registo. Preenche o nome e o CAE manualmente.");
-            return;
-        }
-        aplicarFornecedor(nif.getText(), resultado.nome(), selecionado.get(), resultado);
-        estado.setText("Dados de nif.pt. Alterações manuais ficam por validar.");
-        sugerir.accept(selecionado.get());
+        aplicarFornecedor(nif.getText(), resultado.nome(), codigo, resultado);
+        estado.setText("Fornecedor confirmado em nif.pt.");
+        sugerir.accept(codigo);
     }
 
     private void aplicarFornecedor(String numero, String denominacao, String codigo, NifPt.Empresa empresa) {
-        preencher(new Dados(numero, denominacao, codigo, new Origem(denominacao, codigo, empresa)));
+        preencher(new Dados(numero, denominacao, codigo, empresa));
+        if (comercial.getText().isBlank()) comercial.setText(denominacao);
     }
 
     Dados dados() {
-        return new Dados(nif.getText(), nome.getText(), cae.getText(), automaticos);
+        return automaticos == null ? new Dados(nif.getText(), "", "") : automaticos;
     }
 
     void preencher(Dados dados) {
         nif.setText(dados.nif());
-        nome.setText(dados.nome());
-        cae.setText(dados.cae());
-        automaticos = dados.origem();
-        resposta = automaticos == null ? null : automaticos.empresa();
-        externo.setText(resposta == null ? "Consultar em nif.pt" : "Rever CAE");
-        externo.setVisible(resposta != null);
+        automaticos = dados.nome().isBlank() ? null : dados;
+        externo.setVisible(false);
     }
 }

@@ -51,7 +51,14 @@ final class AjudaController {
         });
         limpar.setId("faq-clear");
         limpar.disableProperty().bind(pesquisar.disabledProperty());
-        cartao.getChildren().add(1, new FlowPane(8, 8, filtro, limpar));
+        var limparPesquisa = ControlosView.botao("Limpar pesquisa", () -> {
+            pesquisa.clear();
+            pesquisar.fire();
+            pesquisa.requestFocus();
+        });
+        limparPesquisa.setId("faq-clear-search");
+        limparPesquisa.disableProperty().bind(pesquisar.disabledProperty().or(pesquisa.textProperty().isEmpty()));
+        cartao.getChildren().add(1, new FlowPane(8, 8, filtro, limparPesquisa, limpar));
         var editor = new VBox(8);
         if (gerir) {
             var nova = ControlosView.botao("Nova pergunta",
@@ -77,7 +84,7 @@ final class AjudaController {
                         }
                         var perguntas = consulta.perguntas();
                         if (perguntas.isEmpty()) {
-                            estado.setText("Nenhuma pergunta encontrada.");
+                            estado.setText("Sem resultados. Altera a pesquisa ou limpa os filtros.");
                             return;
                         }
                         resultados.getChildren().clear();

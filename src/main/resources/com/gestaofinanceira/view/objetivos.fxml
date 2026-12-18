@@ -3,14 +3,11 @@
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.DatePicker?>
-<?import javafx.scene.control.ProgressBar?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.BorderPane?>
-<?import javafx.scene.layout.ColumnConstraints?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
-<?import javafx.scene.layout.RowConstraints?>
 <?import javafx.scene.layout.VBox?>
 
 <!-- Objetivos de poupança · referência Fidelidade Codex · valores da demonstração -->
@@ -20,44 +17,48 @@
     <center>
         <VBox spacing="20" styleClass="content">
             <fx:include fx:id="pageHeader" source="page-header.fxml"/>
-            <GridPane id="goals-grid" hgap="16" vgap="16" VBox.vgrow="ALWAYS" styleClass="page-grid">
-                <columnConstraints>
-                    <ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.334"/>
-                </columnConstraints>
-                <rowConstraints><RowConstraints/><RowConstraints vgrow="ALWAYS"/><RowConstraints/></rowConstraints>
-                <VBox spacing="8" styleClass="card, annual-metric">
-                    <Label text="Taxa de poupança" styleClass="section-title"/><Label id="savings-rate" text="49,4%" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
-                </VBox>
-                <VBox GridPane.columnIndex="1" spacing="8" styleClass="card, annual-metric">
-                    <Label id="savings-balance-title" text="Valor poupado" styleClass="section-title"/><Label id="savings-balance" text="1.185,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
-                </VBox>
-                <VBox GridPane.columnIndex="2" spacing="8" styleClass="card, annual-metric">
-                    <Label text="Metas em curso" styleClass="section-title"/><Label id="savings-goals" text="2" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
-                </VBox>
-                <GridPane id="goal-cards" GridPane.rowIndex="1" GridPane.columnSpan="3" hgap="16" vgap="16" styleClass="goal-cards">
-                    <VBox id="goal-emergency" spacing="12" styleClass="card, goal-card">
-                        <Label text="Fundo de emergência" styleClass="section-title"/>
-                        <HBox alignment="CENTER_LEFT"><Label text="Progresso" styleClass="small"/><Region HBox.hgrow="ALWAYS"/><Label text="350 € / 1.000 €" styleClass="caption, muted"/></HBox>
-                        <ProgressBar progress="0.35" maxWidth="Infinity" styleClass="goal-progress"/>
-                        <Label text="Prazo · Julho de 2027" styleClass="caption, muted"/>
+            <VBox id="goals-grid" spacing="20">
+                <HBox styleClass="goal-summary">
+                    <VBox spacing="4" prefWidth="1" HBox.hgrow="ALWAYS">
+                        <Label text="Saldo do mês"/>
+                        <Label id="savings-balance" text="1 185,00 €" styleClass="goal-number"/>
                     </VBox>
-                    <VBox id="goal-trip" spacing="12" styleClass="card, goal-card">
-                        <Label text="Viagem" styleClass="section-title"/>
-                        <HBox alignment="CENTER_LEFT"><Label text="Progresso" styleClass="small"/><Region HBox.hgrow="ALWAYS"/><Label text="600 € / 1.500 €" styleClass="caption, muted"/></HBox>
-                        <ProgressBar progress="0.40" maxWidth="Infinity" styleClass="goal-progress"/>
-                        <Label text="Prazo · Junho de 2027" styleClass="caption, muted"/>
+                    <VBox spacing="4" prefWidth="1" HBox.hgrow="ALWAYS" styleClass="goal-divider">
+                        <Label text="Taxa de poupança"/>
+                        <Label id="savings-rate" text="49,4%" styleClass="goal-number"/>
                     </VBox>
-                </GridPane>
-                <VBox id="create-goal" GridPane.rowIndex="2" GridPane.columnSpan="3" spacing="12" styleClass="card, create-goal-panel">
-                    <Label text="Criar uma meta" styleClass="section-title"/>
+                    <VBox spacing="4" prefWidth="1" HBox.hgrow="ALWAYS" styleClass="goal-divider">
+                        <Label text="Metas em curso"/>
+                        <Label id="savings-goals" text="2" styleClass="goal-number"/>
+                    </VBox>
+                </HBox>
+                <HBox alignment="CENTER_LEFT" spacing="12">
+                    <Label text="Metas em curso" styleClass="section-title"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Button id="goal-new" text="+  Nova meta" styleClass="action-button" visible="false" managed="false"/>
+                </HBox>
+                <Label id="goal-notice" visible="false" managed="false" wrapText="true" styleClass="muted"/>
+                <VBox id="create-goal" spacing="12" styleClass="card, create-goal-panel" visible="false" managed="false">
+                    <HBox alignment="CENTER_LEFT">
+                        <Label text="Nova meta" styleClass="section-title"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Button id="goal-cancel" text="Cancelar" styleClass="text-link"/>
+                    </HBox>
                     <GridPane hgap="12" vgap="8" styleClass="goal-form-grid">
                         <VBox spacing="6" GridPane.columnIndex="0"><Label text="Nome" styleClass="caption, muted"/><TextField id="goal-description" promptText="Nome da meta" styleClass="soft-field"/></VBox>
                         <VBox spacing="6" GridPane.columnIndex="1"><Label text="Valor alvo (€)" styleClass="caption, muted"/><TextField id="goal-target" promptText="0,00" styleClass="soft-field"/></VBox>
                         <VBox spacing="6" GridPane.columnIndex="2"><Label text="Prazo" styleClass="caption, muted"/><DatePicker id="goal-deadline" maxWidth="Infinity" styleClass="soft-field"/></VBox>
                         <Button GridPane.valignment="BOTTOM" maxWidth="Infinity" wrapText="true" id="goal-save" text="Criar meta" GridPane.columnIndex="3" styleClass="action-button"/>
                     </GridPane>
+                    <Label id="goal-status" wrapText="true" styleClass="small, muted"/>
                 </VBox>
-            </GridPane>
+                <VBox id="goal-cards" spacing="12">
+                    <Label text="Fundo de emergência · 1 000 €" styleClass="card"/>
+                    <Label text="Viagem · 1 500 €" styleClass="card"/>
+                </VBox>
+                <VBox id="goal-inactive" spacing="12" visible="false" managed="false"/>
+                <VBox id="goal-history" spacing="12" visible="false" managed="false"/>
+            </VBox>
         </VBox>
     </center>
 </BorderPane>

@@ -115,4 +115,32 @@ public class DocumentoPdfDaoImpl implements DocumentoPdfDao {
                 rs.getString("caminho")
         );
     }
+
+    @Override
+    public void guardarConteudo(Long id, byte[] pdf) {
+        String sql = "INSERT INTO documento_pdf_conteudo (documento_pdf_id, conteudo) VALUES (?, ?)";
+        try (var conn = DatabaseConnection.getConnection(); var ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            ps.setBytes(2, pdf);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            if ("42S02".equals(e.getSQLState())) {
+                throw new IllegalStateException("Falta instalar PDA_CAE_PDF.sql. Podes retirar o anexo e guardar só os dados.", e);
+            }
+            throw new DaoException("Não foi possível guardar o PDF.", e);
+        }
+    }
+
+    @Override
+    public Optional<byte[]> consultarConteudo(Long id) {
+        String sql = "SELECT conteudo FROM documento_pdf_conteudo WHERE documento_pdf_id = ?";
+        try (var conn = DatabaseConnection.getConnection(); var ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (var rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(rs.getBytes(1)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new DaoException("Não foi possível carregar o PDF.", e);
+        }
+    }
 }

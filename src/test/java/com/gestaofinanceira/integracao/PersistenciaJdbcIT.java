@@ -1,5 +1,6 @@
 package com.gestaofinanceira.integracao;
 
+import com.gestaofinanceira.service.lerpdf.CategoriasCae;
 import com.gestaofinanceira.service.gerirconvites.GerirConvitesService;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService;
 import com.gestaofinanceira.controller.alertas.Alerta;
@@ -116,6 +117,39 @@ class PersistenciaJdbcIT {
                     sql.execute(instrucoes);
                 }
             }
+        }
+    }
+
+    @Test
+    void consideraAlternativasApenasQuandoConcordamESemCorrespondenciaDireta() {
+        var alternativas = java.util.List.of("47191", "47121");
+        var direta = CategoriasCae.classificar("47730", alternativas).orElseThrow();
+        assertEquals("Saúde", direta.sugestao().categoria());
+        assertFalse(direta.alternativa());
+        var inferida = CategoriasCae.classificar("74100", alternativas).orElseThrow();
+        assertEquals("Compras", inferida.sugestao().categoria());
+        assertTrue(inferida.alternativa());
+        assertTrue(CategoriasCae.classificar("74100", java.util.List.of("47730", "47121")).isEmpty());
+        assertTrue(CategoriasCae.classificar("74100", java.util.List.of()).isEmpty());
+    }
+
+    @Test
+    void categoriaCaeRefleteAlteracoesSemCacheLocal() throws Exception {
+        for (String codigo : java.util.List.of("47191", "47121", "47401", "46510")) {
+            assertEquals("Compras", CategoriasCae.sugerir(codigo).orElseThrow().categoria());
+        }
+        for (String codigo : java.util.List.of("1111", "01111", "47111", "56111")) {
+            assertEquals("Alimentação", CategoriasCae.sugerir(codigo).orElseThrow().categoria());
+        }
+        assertEquals("Saúde", CategoriasCae.sugerir("47730").orElseThrow().categoria());
+        assertTrue(CategoriasCae.sugerir("99999").isEmpty());
+        try (var sql = base.createStatement()) {
+            sql.executeUpdate("UPDATE cae_categoria SET categoria='Lazer' WHERE cae='47191'");
+            assertEquals("Lazer", CategoriasCae.sugerir("47191").orElseThrow().categoria());
+            sql.executeUpdate("DELETE FROM cae_categoria WHERE cae='47191'");
+            assertTrue(CategoriasCae.sugerir("47191").isEmpty());
+            sql.execute("DROP TABLE cae_categoria");
+            assertThrows(com.gestaofinanceira.dao.DaoException.class, () -> CategoriasCae.sugerir("47121"));
         }
     }
 
@@ -647,6 +681,7 @@ class PersistenciaJdbcIT {
         var reativada = catalogo.editarNomeEEstado(admin, desativada, "Água", true);
         assertTrue(reativada.isAtivo());
         assertEquals("Água", dao.listarAtivas().get(0).getNome());
+        assertEquals("Habitação", catalogo.listar(false).get(0).getCategoriaCatalogo());
         catalogo.criar(admin, "Eletricidade", despesa);
         assertThrows(IllegalArgumentException.class,
                 () -> catalogo.editarNomeEEstado(admin, reativada, "Eletricidade", false));
@@ -697,6 +732,34 @@ class PersistenciaJdbcIT {
         }
         assertThrows(SecurityException.class, () -> catalogo.alternarAtivo(admin, criada));
         assertFalse(dao.procurarPorId(criada.getId()).orElseThrow().isAtivo());
+    }
+
+    @Test
+    void fechoIncluiMensalidadeVencidaMesmoComSessaoAberta() {
+        var auth = autenticacao();
+        var id = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado().getId();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var casa = auth.consultarParticipacaoPessoalPersistida().getAgregado();
+        var rubrica = inserirRubricaDespesa();
+        var planos = new OrcamentoService(auth);
+        var plano = planos.criarOrcamento(id, 2026);
+        planos.adicionarLinha(plano.getId(), rubrica.getId(), new BigDecimal("96.00"));
+
+        var inicio = LocalDate.of(2026, 1, 15);
+        var mensal = new PeriodicidadeDaoImpl().listarTodos().get(0);
+        var recorrencias = new DespesaRecorrenteService(true);
+        var serie = new MovimentoService(auth).registarSerie(casa, rubrica, BigDecimal.TEN,
+                "Mensalidade", null, true, mensal.getId(), inicio, inicio.plusMonths(2), inicio, recorrencias);
+        var movimentos = new MovimentoDaoImpl();
+        assertFalse(movimentos.procurarPorId(serie.get(1).getId()).orElseThrow().isVisivel());
+
+        var fechos = new FechoService(recorrencias, auth);
+        var resultado = fechos.fecharMes(id, YearMonth.of(2026, 2), LocalDateTime.of(2026, 2, 16, 10, 0));
+        assertEquals(new BigDecimal("10.00"), resultado.relatorio().gastos());
+        assertEquals(1, resultado.recorrentesVisiveis().size());
+        assertEquals(1, resultado.excessosPorJustificar().size());
+        assertTrue(movimentos.procurarPorId(serie.get(1).getId()).orElseThrow().isVisivel());
+        assertFalse(movimentos.procurarPorId(serie.get(2).getId()).orElseThrow().isVisivel());
     }
 
     @Test
@@ -1090,10 +1153,60 @@ class PersistenciaJdbcIT {
                 .consultarReferenciaPdf(casa.getId(), compra.getId()).orElseThrow();
         assertEquals("/teste/compra.pdf", referencia.caminho());
         assertEquals(rubrica.getId(), faturas.sugerirPorCae(casa.getId(), "47111").orElseThrow().getId());
+        var sugestao = new RegistoFaturaService(novaSessao).classificarFatura(casa.getId(), nif,
+                "74100", java.util.List.of(), new RubricaDaoImpl().listarAtivas(), null).orElseThrow();
+        assertEquals(rubrica.getId(), sugestao.rubrica().getId());
+        assertEquals("Histórico do fornecedor", sugestao.origem());
         assertTrue(faturas.sugerirPorCae(casa.getId(), "99999").isEmpty());
         assertEquals(nif, dao.procurarPorId(compra.getId()).orElseThrow().getFornecedor().getNif());
         assertEquals(1, fornecedores.listarTodos().size());
         assertEquals(1, documentos.listarTodos().size());
+    }
+
+    @Test
+    void edicaoAntigaNaoSubstituiUmaAlteracaoFeitaNoutraSessao() {
+        var primeira = autenticacao();
+        var casa = primeira.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        primeira.iniciarSessaoPersistida(EMAIL, SENHA);
+        var segunda = autenticacao();
+        segunda.iniciarSessaoPersistida(EMAIL, SENHA);
+        var rubrica = inserirRubricaDespesa();
+        var dia = LocalDate.now();
+        var servico = new MovimentoService(primeira);
+        var outro = new MovimentoService(segunda);
+        var compra = servico.registarMovimento(casa, rubrica, BigDecimal.TEN, dia, "Inicial", null, true);
+        var versaoAntiga = new ConsultaMovimentoService(segunda).consultarMovimento(casa.getId(), compra.getId());
+        servico.alterarMovimento(compra, rubrica, BigDecimal.TEN, dia, "Atualizada", null, true);
+        var erro = assertThrows(IllegalStateException.class, () ->
+                outro.alterarMovimento(versaoAntiga, rubrica, BigDecimal.ONE, dia, "Antiga", null, false));
+        assertTrue(erro.getMessage().contains("alterado"));
+        assertThrows(IllegalStateException.class, () -> outro.eliminarMovimento(versaoAntiga));
+        var atual = new ConsultaMovimentoService(segunda).consultarMovimento(casa.getId(), compra.getId());
+        assertEquals("Atualizada", atual.getDescricao());
+        assertEquals(0, BigDecimal.TEN.compareTo(atual.getValor()));
+        outro.eliminarMovimento(atual);
+        assertFalse(new MovimentoDaoImpl().procurarPorId(compra.getId()).orElseThrow().isAtivo());
+    }
+
+    @Test
+    void notaAlteradaNoutraSessaoReverteEdicaoDoMovimento() {
+        var auth = autenticacao();
+        var casa = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var rubrica = inserirRubricaDespesa();
+        var dia = LocalDate.now();
+        var servico = new MovimentoService(auth);
+        var compra = RegistoMovimento.comNota("Inicial", () ->
+                servico.registarMovimento(casa, rubrica, BigDecimal.TEN, dia, "Original", null, true));
+        RegistoMovimento.comNota("Revista", "Inicial", () ->
+                servico.alterarMovimento(compra, rubrica, BigDecimal.TEN, dia, "Original", null, true));
+        var erro = assertThrows(IllegalStateException.class, () -> RegistoMovimento.comNota("Antiga", "Inicial", () ->
+                servico.alterarMovimento(compra, rubrica, BigDecimal.ONE, dia, "Outro", null, true)));
+        assertTrue(erro.getMessage().contains("nota"));
+        var detalhe = new ConsultaMovimentoService(auth).consultarInformacao(casa.getId(), compra.getId());
+        assertEquals("Revista", detalhe.nota());
+        assertEquals("Original", detalhe.movimento().getDescricao());
+        assertEquals(0, BigDecimal.TEN.compareTo(detalhe.movimento().getValor()));
     }
 
     @Test
@@ -1506,6 +1619,31 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void metaDeAnoFechadoNaoPodeSerDesativadaNemMovidaParaOutroAno() throws SQLException {
+        var auth = autenticacao();
+        var id = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado().getId();
+        var sessao = auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var planos = new OrcamentoService(auth);
+        var prazo = LocalDate.now().plusMonths(1);
+        var origem = planos.criarOrcamento(id, prazo.getYear());
+        var destino = planos.criarOrcamento(id, prazo.getYear() + 1);
+        var metas = new ObjetivosPoupancaService(auth);
+        var meta = metas.criar(sessao, origem, "Curso", BigDecimal.TEN, prazo);
+        // O plano fechou depois de o utilizador abrir a página.
+        try (var sql = base.prepareStatement("UPDATE orcamento_anual SET data_confirmacao = CURRENT_TIMESTAMP, "
+                + "data_fecho = CURRENT_TIMESTAMP WHERE id = ?")) {
+            sql.setLong(1, origem.getId());
+            assertEquals(1, sql.executeUpdate());
+        }
+        assertThrows(IllegalStateException.class, () -> metas.alternarAtivo(sessao, meta));
+        assertThrows(IllegalStateException.class, () -> metas.editar(sessao, meta, destino,
+                "Curso", BigDecimal.TEN, prazo.plusYears(1)));
+        var relida = new ObjetivoPoupancaDaoImpl().procurarPorId(meta.getId()).orElseThrow();
+        assertTrue(relida.isAtivo());
+        assertEquals(origem.getId(), relida.getOrcamentoAnual().getId());
+    }
+
+    @Test
     void objetivosAguardamOAgregadoEPassamParaOutroOrcamentoEmConjunto() throws Exception {
         var auth = autenticacao();
         var pessoal = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
@@ -1660,5 +1798,31 @@ class PersistenciaJdbcIT {
         var gestor = new PapelAgregadoDaoImpl().procurarPorDesignacao("Gestor").orElseThrow();
         var ativa = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
         return new AuthService(adulto, gestor, ativa);
+    }
+
+    @Test
+    void sugereSemHistoricoERecuperaPdfSemCaminhoLocal() throws Exception {
+        var auth = autenticacao();
+        var casa = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var rubrica = inserirRubricaDespesa();
+        try (var ps = base.prepareStatement("INSERT INTO cae_rubrica (cae, rubrica_id) VALUES ('47111', ?)")) {
+            ps.setLong(1, rubrica.getId());
+            ps.executeUpdate();
+        }
+        var faturas = new RegistoFaturaService(auth);
+        assertEquals(rubrica.getId(), faturas.sugerirPorCae(casa.getId(), "47111").orElseThrow().getId());
+        var movimentos = new MovimentoService(auth);
+        Supplier<Movimento> registar = () -> movimentos.registarMovimento(casa, rubrica, BigDecimal.TEN,
+                LocalDate.now(), "Compra", "Loja", true);
+        assertThrows(IllegalArgumentException.class, () -> faturas.guardarComPdf(registar, "x.pdf", new byte[0]));
+        try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument(); var saida = new java.io.ByteArrayOutputStream()) {
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(saida);
+            var id = faturas.guardarComPdf(registar, "teste.pdf", saida.toByteArray()).getId();
+            assertTrue(faturas.consultarReferenciaPdf(casa.getId(), id).orElseThrow().partilhado());
+            org.junit.jupiter.api.Assertions.assertArrayEquals(saida.toByteArray(), faturas.consultarConteudoPdf(casa.getId(), id));
+            assertThrows(SecurityException.class, () -> faturas.consultarConteudoPdf(casa.getId() + 1, id));
+        }
     }
 }
