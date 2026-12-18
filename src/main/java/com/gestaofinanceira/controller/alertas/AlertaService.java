@@ -224,17 +224,28 @@ public class AlertaService {
     /** Aplica os mesmos critérios do gasto mensal aos movimentos já autorizados pelo histórico. */
     public List<Movimento> movimentosDaRubrica(Agregado agregado, Rubrica rubrica, YearMonth mes,
                                               List<Movimento> movimentos) {
-        exigir(agregado, rubrica, mes);
-        return movimentos.stream().filter(m -> conta(m, agregado, rubrica, mes)).toList();
+        return movimentosDaRubrica(agregado, rubrica, mes, mes, movimentos);
+    }
+
+    public List<Movimento> movimentosDaRubrica(Agregado agregado, Rubrica rubrica, YearMonth inicio,
+                                              YearMonth fim, List<Movimento> movimentos) {
+        exigir(agregado, rubrica, inicio);
+        exigir(agregado, rubrica, fim);
+        return movimentos.stream().filter(m -> conta(m, agregado, rubrica, inicio, fim)).toList();
     }
 
     boolean conta(Movimento m, Agregado agregado, Rubrica rubrica, YearMonth mes) {
+        return conta(m, agregado, rubrica, mes, mes);
+    }
+
+    private boolean conta(Movimento m, Agregado agregado, Rubrica rubrica, YearMonth inicio, YearMonth fim) {
         return m != null
                 && Boolean.TRUE.equals(m.isAtivo())
                 && Boolean.TRUE.equals(m.isVisivel())
                 && mesmo(m.getAgregado(), agregado)
                 && mesmo(m.getRubrica(), rubrica)
-                && YearMonth.from(m.getDataDocumento()).equals(mes);
+                && !m.getDataDocumento().isBefore(inicio.atDay(1))
+                && !m.getDataDocumento().isAfter(fim.atEndOfMonth());
     }
 
     /**

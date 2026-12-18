@@ -7,6 +7,8 @@ import java.text.Normalizer;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.Currency;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -19,7 +21,7 @@ import java.util.regex.Pattern;
  * <ol>
  *   <li>Só aceita ficheiros {@code .pdf};</li>
  *   <li>Tenta ler o texto diretamente (<b>PDF digital</b>);</li>
- *   <li>Lê o QR fiscal localmente e usa OCR se faltarem texto e QR;</li>
+ *   <li>Lê o QR fiscal localmente e usa OCR se faltar texto ou identificação fiscal;</li>
  *   <li>Dá prioridade ao emitente, data e total do QR fiscal quando disponível;</li>
  *   <li>Se tudo falhar, devolve uma leitura vazia para preenchimento <b>manual</b>.</li>
  * </ol>
@@ -33,6 +35,9 @@ public class OcrService {
     private static final Pattern NIF = Pattern.compile(
             "(?i)\\b(?:NIF|NIPC|contribuinte)\\b([^0-9:\\r\\n|;]{0,30}(?::[ \\t]*)?)"
                     + "(?<![A-Za-z0-9])((?:PT[ \\t.-]*)?\\d{3}(?:(?:[ \\t]+|[.-])?\\d{3}){2})(?![A-Za-z0-9])");
+    private static final Pattern NIF_PARTIDO = Pattern.compile(
+            "(?i)(\\b(?:NIF|NIPC|contribuinte)\\b[^0-9\\r\\n\\f|;]{0,30})"
+                    + "(\\d(?:\\h*(?:\\r?\\n\\h*)?\\d){8})(?![a-z0-9])");
     private static final Pattern MATRICULA = Pattern.compile(
             "(?iu)\\bNIPC\\h+e\\h+matr[ií]cula\\h+na\\h+C\\.?R\\.?C\\.?\\h+n[.º°o]*\\h*(?=\\d{9}\\b)");
     private static final Pattern REGISTO_COMERCIAL = Pattern.compile(
@@ -49,7 +54,6 @@ public class OcrService {
             "de", "do", "da", "dos", "das", "e", "ou",
             "nif", "nipc", "contribuinte", "fiscal", "n", "no", "nr", "num", "numero",
             "entidade", "emissora", "empresa", "sujeito", "passivo", "final");
-    private static final int LINHAS_CONTEXTO_SECCAO = 5;
     private static final Pattern DATA_DMA = Pattern.compile("\\b(\\d{2})[-/.](\\d{2})[-/.](\\d{4})\\b");
     private static final Pattern DATA_AMD = Pattern.compile("\\b(\\d{4})[-/](\\d{2})[-/](\\d{2})\\b");
     private static final Pattern DATA = Pattern.compile(DATA_DMA.pattern() + "|" + DATA_AMD.pattern());
@@ -114,19 +118,35 @@ public class OcrService {
         if (!temTexto(texto) && qr.isEmpty()) {
             texto = lerSemFalhar(leitorOcr, ficheiro);
             origem = LeituraFatura.ORIGEM_OCR;
-        }
-        if (!temTexto(texto) && qr.isEmpty()) {
-            return new LeituraFatura(LeituraFatura.ORIGEM_MANUAL);
+            if (!temTexto(texto)) return new LeituraFatura(LeituraFatura.ORIGEM_MANUAL);
         }
         var leitura = interpretar(texto, origem);
         if (qr.isPresent()) {
             var dados = qr.get();
             leitura.setNif(dados.nif());
+            leitura.setNifsPorConfirmar(List.of());
             if (texto != null && leitura.getNomeComercial() == null) {
                 leitura.setNomeComercial(nomeJuntoAoNif(texto, dados.nif()));
             }
             leitura.setData(dados.data());
             if (!leitura.isMoedaEstrangeira()) leitura.setTotal(dados.total());
+        } else if (LeituraFatura.ORIGEM_DIGITAL.equals(origem)) {
+            boolean procurarEmitente = leitura.getNif() == null && leitura.getNifsPorConfirmar().isEmpty()
+                    && !ROTULO_CLIENTE.matcher(normalizarParaPesquisa(texto)).find();
+            boolean procurarValor = leitura.getTotal() == null && !leitura.isMoedaEstrangeira();
+            if (procurarEmitente || procurarValor || leitura.getData() == null) {
+                // Uma única passagem pela imagem completa apenas os campos em falta.
+                var extra = interpretar(lerSemFalhar(leitorOcr, ficheiro), LeituraFatura.ORIGEM_OCR);
+                if (leitura.getData() == null) leitura.setData(extra.getData());
+                if (procurarValor) {
+                    leitura.setMoedaEstrangeira(extra.isMoedaEstrangeira());
+                    leitura.setTotal(extra.getTotal());
+                }
+                if (procurarEmitente) {
+                    leitura.setNifsPorConfirmar(extra.getNif() == null
+                            ? extra.getNifsPorConfirmar() : List.of(extra.getNif()));
+                }
+            }
         }
         return leitura;
     }
@@ -139,7 +159,9 @@ public class OcrService {
         if (texto == null) {
             return leitura;
         }
-        leitura.setNif(procurarNif(texto));
+        var nifs = identificarNifs(texto);
+        leitura.setNif(nifs.emitente());
+        leitura.setNifsPorConfirmar(nifs.opcoes());
         leitura.setData(procurarData(texto));
         leitura.setMoedaEstrangeira(temMoedaEstrangeira(texto));
         if (!leitura.isMoedaEstrangeira()) leitura.setTotal(procurarTotal(texto));
@@ -166,16 +188,27 @@ public class OcrService {
      * {@code null} para o utilizador confirmar manualmente.
      */
     static String procurarNif(String texto) {
+        return identificarNifs(texto).emitente();
+    }
+
+    private record Nifs(String emitente, List<String> opcoes) {}
+
+    private static Nifs identificarNifs(String texto) {
         if (texto == null || texto.isBlank()) {
-            return null;
+            return new Nifs(null, List.of());
         }
         // PDFs com pontuação, espaços não separáveis ou o número na linha seguinte.
         String normalizado = texto.replace('\u00a0', ' ').replace('\u202f', ' ')
                 .replaceAll("(?i)\\bN\\.I\\.F\\b\\.?", "NIF")
                 .replaceAll("(?i)\\bN\\.I\\.P\\.C\\b\\.?", "NIPC")
                 .replaceAll("(?i)(\\b(?:NIF|NIPC|contribuinte)\\b[^0-9\\r\\n|;]{0,30})\\R\\h*(?=(?:PT\\h*)?\\d{3})", "$1 ");
+        // Juntar os nove dígitos apenas depois de um rótulo fiscal, sem atravessar linhas vazias.
+        normalizado = NIF_PARTIDO.matcher(normalizado).replaceAll(m ->
+                Matcher.quoteReplacement(m.group(1) + m.group(2).replaceAll("\\s+", "")));
         String[] linhas = normalizado.split("\\R");
-        String fornecedorValido = null;
+        var fornecedores = new LinkedHashSet<String>();
+        var duvidas = new LinkedHashSet<String>();
+        var clientes = new LinkedHashSet<String>();
 
         for (int i = 0; i < linhas.length; i++) {
             String linha = linhas[i];
@@ -205,16 +238,20 @@ public class OcrService {
                         && linha.substring(m.end()).isBlank() && coincideComRegistoComercial(linhas, i, nif)) {
                     papel = PapelNif.FORNECEDOR;
                 }
-                if (papel != PapelNif.FORNECEDOR || !NifService.isNifPortuguesValido(nif)) {
-                    continue;
+                if (!NifService.isNifPortuguesValido(nif)) continue;
+                switch (papel) {
+                    case FORNECEDOR -> fornecedores.add(nif);
+                    case CLIENTE -> clientes.add(nif);
+                    case DESCONHECIDO -> duvidas.add(nif);
                 }
-                if (fornecedorValido != null && !fornecedorValido.equals(nif)) {
-                    return null; // ambíguo: mais do que um NIF de fornecedor distinto
-                }
-                fornecedorValido = nif;
             }
         }
-        return fornecedorValido;
+        if (fornecedores.size() == 1 && java.util.Collections.disjoint(fornecedores, clientes)) {
+            return new Nifs(fornecedores.iterator().next(), List.of());
+        }
+        fornecedores.addAll(duvidas);
+        fornecedores.removeAll(clientes);
+        return new Nifs(null, List.copyOf(fornecedores));
     }
 
     private static boolean blocoSocietario(String[] linhas, int i) {
@@ -257,8 +294,8 @@ public class OcrService {
     }
 
     private static PapelNif classificarContextoAnterior(String[] linhas, int indiceLinha) {
-        int linhasVerificadas = 0;
-        for (int i = indiceLinha - 1; i >= 0 && linhasVerificadas < LINHAS_CONTEXTO_SECCAO; i--) {
+        // Seguir o bloco de morada até ao rótulo, à separação de secção ou ao NIF anterior.
+        for (int i = indiceLinha - 1; i >= 0; i--) {
             String anterior = linhas[i].trim();
             if (anterior.isEmpty()) {
                 break; // linha em branco separa secções
@@ -290,7 +327,6 @@ public class OcrService {
             if (papel != PapelNif.DESCONHECIDO) {
                 return papel;
             }
-            linhasVerificadas++;
         }
         return PapelNif.DESCONHECIDO;
     }
@@ -558,6 +594,10 @@ public class OcrService {
                 conta++;
             }
         }
-        return conta >= MINIMO_CARATERES_TEXTO;
+        if (conta >= MINIMO_CARATERES_TEXTO) return true;
+        // Uma camada curta pode conter apenas o total ou um NIF legível.
+        if (texto.toLowerCase(Locale.ROOT).contains("total") && procurarTotal(texto) != null) return true;
+        var nifs = identificarNifs(texto);
+        return nifs.emitente() != null || !nifs.opcoes().isEmpty();
     }
 }

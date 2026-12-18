@@ -178,15 +178,19 @@ class PersistenciaJdbcIT {
         var dao = new com.gestaofinanceira.dao.AvisoDao();
         for (int i = 1; i <= 100; i++) dao.guardar(id, "Aviso " + i);
         var primeira = AvisosFinanceiros.historico(auth, null);
-        assertEquals(50, primeira.avisos().size());
+        assertEquals(25, primeira.avisos().size());
         assertTrue(primeira.temMais());
         assertEquals("Aviso 100", primeira.avisos().get(0).mensagem());
         dao.guardar(id, "Novo");
-        var segunda = AvisosFinanceiros.historico(auth, primeira.avisos().get(49).id());
-        assertEquals(50, segunda.avisos().size());
-        assertFalse(segunda.temMais());
-        assertEquals("Aviso 50", segunda.avisos().get(0).mensagem());
-        assertEquals("Aviso 1", segunda.avisos().get(49).mensagem());
+        var pagina = primeira;
+        for (int i = 0; i < 4; i++) {
+            assertEquals(25, pagina.avisos().size());
+            assertEquals(i < 3, pagina.temMais());
+            for (int j = 0; j < 25; j++) {
+                assertEquals("Aviso " + (100 - i * 25 - j), pagina.avisos().get(j).mensagem());
+            }
+            if (pagina.temMais()) pagina = AvisosFinanceiros.historico(auth, pagina.avisos().get(24).id());
+        }
     }
 
     @Test

@@ -24,6 +24,10 @@ import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
@@ -457,6 +461,16 @@ public final class AplicacaoPda extends Application {
 
     private void ligarSaida(BorderPane vista, java.util.function.Consumer<String> navegar) {
         ControlosView.acao((Button) vista.lookup("#logout"), () -> {
+            var aviso = new Alert(Alert.AlertType.CONFIRMATION);
+            ControlosView.prepararConfirmacao(vista, aviso, "Terminar sessão");
+            aviso.setTitle("Terminar sessão");
+            aviso.setHeaderText("Queres terminar a sessão?");
+            aviso.setContentText("As alterações que ainda não guardaste serão perdidas.");
+            var sair = (Button) aviso.getDialogPane().lookupButton(ButtonType.OK);
+            sair.getStyleClass().setAll("button", "logout-button");
+            sair.setDefaultButton(false);
+            ((Button) aviso.getDialogPane().lookupButton(ButtonType.CANCEL)).setDefaultButton(true);
+            if (aviso.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
             propostas.limpar();
             conta.terminarSessao();
             contextoAgregado = false;
@@ -696,12 +710,11 @@ public final class AplicacaoPda extends Application {
             case "budget", "propostas", "proposta-detalhe", "proposta-criar", "orcamento-detalhe", "orcamento-exportar" -> "nav-budget";
             case "goals" -> "nav-goals";
             case "analysis", "fecho" -> "nav-analysis";
-            case "settings", "perfil", "entrar", "criar-conta", "recuperar-senha", "rubricas", "integracoes", "utilizadores-admin" -> "nav-settings";
             case "help" -> "nav-help";
             default -> "";
         };
 
-        for (String id : List.of("nav-dashboard", "nav-movements", "nav-budget", "nav-goals", "nav-analysis", "nav-group", "nav-settings", "nav-help")) {
+        for (String id : List.of("nav-dashboard", "nav-movements", "nav-budget", "nav-goals", "nav-analysis", "nav-group", "nav-help")) {
             Node item = view.lookup("#" + id);
             if (item != null) {
                 item.getStyleClass().remove("nav-selected");
@@ -710,6 +723,52 @@ public final class AplicacaoPda extends Application {
                 }
             }
         }
+    }
+
+    private MenuItem destinoMenu(String texto, String destino, Scene cena) {
+        var item = new MenuItem(texto);
+        item.setOnAction(e -> navegar(destino, cena));
+        return item;
+    }
+
+    private Node iconeMenu(String caminho) {
+        var forma = new javafx.scene.shape.SVGPath();
+        forma.setContent(caminho);
+        forma.setFill(null);
+        forma.setStroke(javafx.scene.paint.Color.web("#005b55"));
+        forma.setStrokeLineJoin(javafx.scene.shape.StrokeLineJoin.ROUND);
+        forma.setStrokeLineCap(javafx.scene.shape.StrokeLineCap.ROUND);
+        double escala = 16 / forma.getLayoutBounds().getHeight();
+        forma.setStrokeWidth(1.6 / escala);
+        forma.setScaleX(escala);
+        forma.setScaleY(escala);
+        var caixa = new javafx.scene.layout.StackPane(new javafx.scene.Group(forma));
+        caixa.setPrefSize(20, 20);
+        return caixa;
+    }
+
+    private void ligarMenu(Node alvo, ContextMenu menu) {
+        alvo.setFocusTraversable(true);
+        alvo.getProperties().put("menu-cabecalho", menu);
+        menu.getStyleClass().add("header-menu");
+        Runnable abrir = () -> {
+            if (menu.isShowing()) menu.hide();
+            else {
+                var limites = alvo.localToScreen(alvo.getLayoutBounds());
+                menu.setAnchorLocation(javafx.stage.PopupWindow.AnchorLocation.CONTENT_TOP_RIGHT);
+                menu.show(alvo, limites.getMaxX(), limites.getMaxY() + 8);
+            }
+        };
+        alvo.setOnMouseClicked(e -> abrir.run());
+        alvo.setOnKeyPressed(e -> {
+            switch (e.getCode()) {
+                case ENTER, SPACE, DOWN -> {
+                    abrir.run();
+                    e.consume();
+                }
+                default -> { }
+            }
+        });
     }
 
     private void ligarNavegacao(BorderPane view, Scene scene) {
@@ -726,21 +785,29 @@ public final class AplicacaoPda extends Application {
             });
         }
 
+        if (view.lookup("#header-profile") != null) {
+            var preferencias = destinoMenu("Definições", "settings", scene);
+            var perfil = destinoMenu("Perfil", "perfil", scene);
+            perfil.setGraphic(iconeMenu("M12 3a4 4 0 1 0 0 8a4 4 0 1 0 0 -8 M4 21v-2a5 5 0 0 1 5 -5h6a5 5 0 0 1 5 5v2"));
+            preferencias.setGraphic(iconeMenu("M10 2h4l.6 2.5 2 .9 2.3-1.2 2.9 2.9-1.2 2.3.9 2 2.5.6v4l-2.5.6-.9 2 1.2 2.3-2.9 2.9-2.3-1.2-2 .9L14 26h-4l-.6-2.5-2-.9-2.3 1.2-2.9-2.9 1.2-2.3-.9-2L0 16v-4l2.5-.6.9-2-1.2-2.3 2.9-2.9 2.3 1.2 2-.9Z M12 10a4 4 0 1 0 0 8a4 4 0 1 0 0 -8"));
+            ligarMenu(view.lookup("#header-profile"), new ContextMenu(perfil, preferencias));
+            var mais = destinoMenu("Ver mais", "notifications", scene);
+            var recentes = new ContextMenu(mais);
+            recentes.setOnShowing(e -> movimentos.mostrarRecentes(view, recentes, mais));
+            ligarMenu(view.lookup("#header-alerts"), recentes);
+        }
         if (view.lookup(".page-header-actions") != null && !demonstracao && conta.administrador()) {
             Node alertas = view.lookup("#header-alerts");
             alertas.setManaged(false);
             alertas.setVisible(false);
         }
         Map<String, String> destinations = Map.ofEntries(
-                Map.entry("header-alerts", "notifications"),
-                Map.entry("header-profile", "perfil"),
                 Map.entry("nav-dashboard", contextoAgregado ? "group" : "dashboard"),
                 Map.entry("nav-movements", "movements"),
                 Map.entry("nav-budget", "budget"),
                 Map.entry("nav-goals", "goals"),
                 Map.entry("nav-analysis", "analysis"),
                 Map.entry("nav-group", "membros"),
-                Map.entry("nav-settings", "settings"),
                 Map.entry("nav-help", "help"),
                 Map.entry("go-dashboard", "dashboard"),
                 Map.entry("go-movements", "movements"),
@@ -1061,9 +1128,17 @@ public final class AplicacaoPda extends Application {
 
         var contextScene = new Scene(new VBox(), 1360, 765);
         mostrarEcra("dashboard", contextScene);
-        vistaAtiva.lookup("#header-profile").getOnMouseClicked().handle(null);
-        if (!ecraAtivo.equals("perfil")) throw new IllegalStateException("O avatar não abriu o perfil.");
-        vistaAtiva.lookup("#header-alerts").getOnMouseClicked().handle(null);
+        var perfil = (ContextMenu) vistaAtiva.lookup("#header-profile").getProperties().get("menu-cabecalho");
+        if (perfil.getItems().size() != 2 || vistaAtiva.lookup("#nav-settings") != null) {
+            throw new IllegalStateException("Verifica os atalhos da conta.");
+        }
+        perfil.getItems().get(1).fire();
+        if (!ecraAtivo.equals("settings")) throw new IllegalStateException("Faltam as definições.");
+        perfil = (ContextMenu) vistaAtiva.lookup("#header-profile").getProperties().get("menu-cabecalho");
+        perfil.getItems().get(0).fire();
+        if (!ecraAtivo.equals("perfil")) throw new IllegalStateException("Falta o perfil.");
+        var sino = (ContextMenu) vistaAtiva.lookup("#header-alerts").getProperties().get("menu-cabecalho");
+        sino.getItems().get(0).fire();
         if (!ecraAtivo.equals("notifications") || vistaAtiva.lookup("#notification-list") == null) {
             throw new IllegalStateException("O sino não abriu as notificações.");
         }
@@ -1256,7 +1331,7 @@ public final class AplicacaoPda extends Application {
                     || contextSelector.getOnKeyPressed() == null) {
                 throw new IllegalStateException("O seletor Pessoal/Agregado não está ativo em " + nomeEcra);
             }
-            for (String id : List.of("nav-dashboard", "nav-movements", "nav-budget", "nav-goals", "nav-analysis", "nav-group", "nav-settings", "nav-help")) {
+            for (String id : List.of("nav-dashboard", "nav-movements", "nav-budget", "nav-goals", "nav-analysis", "nav-group", "nav-help")) {
                 Node item = vistaAtiva.lookup("#" + id);
                 if (item == null || item.getOnMouseClicked() == null) {
                     throw new IllegalStateException("A navegação " + id + " não foi preparada em " + nomeEcra);

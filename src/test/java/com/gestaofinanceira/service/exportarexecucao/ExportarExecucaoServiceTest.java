@@ -135,6 +135,35 @@ class ExportarExecucaoServiceTest {
     class ExportacaoFuncional {
 
         @Test
+        void distingueMesAnoEPrevisao(@TempDir Path pasta) throws Exception {
+            var linhas = List.of(new LinhaOrcamento(orcamento2026, rubricaAgua, new BigDecimal("120.01")));
+            var compras = List.of(
+                    movimento(agregadoCasa, rubricaAgua, "10.00", LocalDate.of(2026, 1, 1), "Janeiro"),
+                    movimento(agregadoCasa, rubricaAgua, "25.00", LocalDate.of(2026, 4, 30), "Abril"),
+                    movimento(agregadoCasa, rubricaAgua, "40.00", LocalDate.of(2025, 12, 31), "Dezembro"));
+            var abril = java.time.YearMonth.of(2026, 4);
+            var dados = service.montarResultado(orcamento2026, linhas, compras, true, abril);
+            assertEquals(new BigDecimal("35.00"), dados.getTotaisDoAno().gastos());
+            assertEquals(new BigDecimal("120.01"), dados.getTotaisDoAno().gastosOrcamentados());
+            assertEquals(new BigDecimal("365.00"), analiseService.previsaoFimDeAno(
+                    agregadoCasa, LocalDate.of(2026, 1, 10), compras));
+            assertEquals(2, linhasCsv(dados).length);
+            assertTrue(linhasCsv(dados)[1].startsWith(CelulaExecucaoCsv.mes(abril) + ";"));
+            assertEquals(new BigDecimal("25.00"), dados.getMeses().get(0).gastos());
+            var destino = service.guardar(dados, pasta.resolve("abril.xlsx"));
+            try (var livro = new org.apache.poi.xssf.usermodel.XSSFWorkbook(destino.toFile())) {
+                var folha = livro.getSheet("Execução");
+                for (var pagina : livro) {
+                    assertEquals(4, pagina.getLastRowNum()); // Uma rubrica e três totais
+                    for (int i = 1; i <= pagina.getLastRowNum(); i++) {
+                        assertEquals("2026-04", pagina.getRow(i).getCell(0).getStringCellValue());
+                    }
+                }
+                assertEquals(25.0, folha.getRow(1).getCell(3).getNumericCellValue());
+            }
+        }
+
+        @Test
         void excelTemTresFolhasNumericasETotaisCoerentes(@TempDir Path pasta) throws Exception {
             var linhas = List.of(new LinhaOrcamento(orcamento2026, rubricaAgua, new BigDecimal("120.00")));
             var compras = List.of(movimento(agregadoCasa, rubricaAgua, "15.25", LocalDate.of(2026, 1, 5), "Água"));

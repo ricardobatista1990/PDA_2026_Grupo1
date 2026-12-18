@@ -59,7 +59,7 @@
                     <VBox spacing="4" styleClass="settings-links">
                         <Button id="go-perfil" text="O meu perfil" maxWidth="Infinity"/>
                         <Button id="go-recuperar-senha" text="Recuperar palavra-passe" maxWidth="Infinity"/>
-                        <Button id="logout" text="Terminar sessão" maxWidth="Infinity"/>
+                        <Button id="logout" styleClass="logout-button" text="Terminar sessão" maxWidth="Infinity"/>
                     </VBox>
                     <VBox spacing="8" styleClass="settings-risk">
                         <Label text="Se desativares a conta, perdes o acesso e sais dos agregados. O histórico é preservado." wrapText="true" styleClass="caption, muted"/>

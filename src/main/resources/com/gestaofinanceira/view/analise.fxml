@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.layout.FlowPane?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ProgressBar?>
 <?import javafx.scene.chart.CategoryAxis?>
@@ -35,16 +37,21 @@
                 </VBox>
             </HBox>
             <HBox id="analysis-actions" alignment="CENTER_LEFT" spacing="12">
+                <FlowPane id="analysis-period" hgap="8" vgap="6" alignment="CENTER_LEFT" HBox.hgrow="ALWAYS" prefWrapLength="380" visible="false" managed="false">
+                    <ComboBox id="analysis-type" accessibleText="Tipo de período" styleClass="soft-field"/>
+                    <ComboBox id="analysis-year" accessibleText="Ano" styleClass="soft-field"/>
+                    <ComboBox id="analysis-month" accessibleText="Mês" styleClass="soft-field"/>
+                </FlowPane>
                 <Region HBox.hgrow="ALWAYS"/>
                 <Button id="go-fecho" text="Fechar mês ou ano" styleClass="text-link"/>
                 <Button id="show-export" text="Exportar execução" styleClass="action-button" managed="false" visible="false"/>
             </HBox>
             <VBox id="analysis-export" styleClass="card" spacing="8" managed="false" visible="false"/>
-            <GridPane id="analysis-grid" hgap="16" vgap="16" styleClass="page-grid">
+            <GridPane id="analysis-grid" hgap="16" vgap="6" styleClass="page-grid">
                 <columnConstraints>
                     <ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.334"/>
                 </columnConstraints>
-                <VBox id="category-execution" GridPane.columnSpan="2" GridPane.valignment="TOP" maxHeight="-Infinity" GridPane.rowIndex="0" spacing="26" styleClass="card, dashboard-panel">
+                <VBox id="category-execution" GridPane.columnSpan="2" GridPane.fillHeight="true" maxHeight="Infinity" GridPane.rowIndex="0" spacing="26" styleClass="card, dashboard-panel">
                     <HBox id="category-heading" alignment="CENTER_LEFT" spacing="8">
                         <Label text="Execução por rubrica" wrapText="true" styleClass="section-title"/>
                         <Region HBox.hgrow="ALWAYS"/>
@@ -62,8 +69,8 @@
                         <ProgressBar progress="0.73" maxWidth="Infinity" styleClass="positive"/>
                     </VBox>
                 </VBox>
-                <VBox id="forecast-alerts" GridPane.valignment="TOP" maxHeight="-Infinity" GridPane.rowIndex="0" GridPane.columnIndex="2" spacing="16" styleClass="card, alert-panel">
-                    <Label text="Alertas e previsão" styleClass="section-title"/>
+                <VBox id="forecast-alerts" GridPane.fillHeight="true" maxHeight="Infinity" GridPane.rowIndex="0" GridPane.columnIndex="2" spacing="16" styleClass="card, alert-panel">
+                    <Label id="forecast-heading" text="Alertas e previsão" styleClass="section-title"/>
                     <Label text="Habitação · 83%" styleClass="warning"/>
                     <Label text="Estás perto do limite de 900 €." wrapText="true" styleClass="caption, muted"/>
                     <Region VBox.vgrow="ALWAYS"/>
@@ -73,7 +80,9 @@
                     <Label text="Previsão: extrapolação da média diária até 30/11, dados de 17/11." wrapText="true" styleClass="caption, muted"/>
                     <Button text="Simular um excesso" maxWidth="Infinity" styleClass="action-button"/>
                 </VBox>
-                <VBox GridPane.rowIndex="1" GridPane.columnSpan="3" spacing="10" styleClass="card, chart-panel">
+                <Button id="analysis-expand" GridPane.rowIndex="1" GridPane.columnSpan="3"
+                        GridPane.halignment="CENTER" styleClass="text-link" visible="false" managed="false"/>
+                <VBox GridPane.rowIndex="2" GridPane.columnSpan="3" spacing="10" styleClass="card, chart-panel">
                     <Label text="Evolução mensal" styleClass="section-title"/>
                     <Label id="analysis-chart-caption" text="Valores mensais de demonstração · euros" styleClass="caption, muted"/>
                     <LineChart id="monthly-expenses-chart" accessibleText="Gráfico de linha com os gastos mensais de junho a novembro de 2026" animated="false" createSymbols="true" legendVisible="false" minHeight="220" prefHeight="250" styleClass="margem-chart">

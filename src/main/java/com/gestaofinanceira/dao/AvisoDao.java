@@ -21,20 +21,28 @@ public final class AvisoDao {
     }
 
     public record Pagina(List<Aviso> avisos, boolean temMais) {}
-    private static final int TAMANHO = 50;
+    private static final int TAMANHO = 25;
 
     public Pagina listar(long utilizador, Long antesDe) {
+        return consultar(utilizador, antesDe, TAMANHO, true);
+    }
+
+    public List<Aviso> recentes(long utilizador) {
+        return consultar(utilizador, null, 3, false).avisos();
+    }
+
+    private Pagina consultar(long utilizador, Long antesDe, int limite, boolean paginar) {
         String sql = "SELECT id, criado_em, mensagem FROM aviso_utilizador WHERE utilizador_id = ?";
         if (antesDe != null) sql += " AND id < ?";
         // Um registo extra permite saber se ainda há outra página sem contar o histórico inteiro.
-        sql += " ORDER BY id DESC LIMIT " + (TAMANHO + 1);
+        sql += " ORDER BY id DESC LIMIT " + (paginar ? limite + 1 : limite);
         var avisos = new ArrayList<Aviso>();
         try (var c = DatabaseConnection.getConnection(); var ps = c.prepareStatement(sql)) {
             ps.setLong(1, utilizador);
             if (antesDe != null) ps.setLong(2, antesDe);
             try (var rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    if (avisos.size() == TAMANHO) return new Pagina(avisos, true);
+                    if (avisos.size() == limite) return new Pagina(avisos, true);
                     avisos.add(new Aviso(rs.getLong("id"), rs.getTimestamp("criado_em").toLocalDateTime(),
                             rs.getString("mensagem")));
                 }
