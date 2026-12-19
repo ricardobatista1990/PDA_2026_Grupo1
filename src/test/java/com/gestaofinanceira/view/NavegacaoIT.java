@@ -37,6 +37,100 @@ class NavegacaoIT {
         fail("O ecrã não terminou a operação.");
     }
 
+    private void verificarPreferenciaFecho() throws Exception {
+        var no = java.util.prefs.Preferences.userNodeForPackage(NavegacaoIT.class)
+                .node("teste-" + java.util.UUID.randomUUID());
+        try {
+            naInterface(() -> {
+                var escolha = new PreferenciaFechoView(no);
+                BorderPane definicoes = FXMLLoader.load(getClass().getResource("definicoes.fxml"));
+                BorderPane movimentos = FXMLLoader.load(getClass().getResource("movimentos.fxml"));
+                var opcao = (CheckBox) definicoes.lookup("#settings-close");
+                var atalho = (Button) movimentos.lookup("#go-fecho");
+                escolha.ligar(movimentos, "movements", false);
+                assertFalse(atalho.isVisible());
+                assertNull(no.get("fechoManual", null));
+                escolha.ligar(definicoes, "settings", true);
+                assertFalse(opcao.isSelected());
+                opcao.fire();
+                var novaSessao = new PreferenciaFechoView(no);
+                assertTrue(novaSessao.ativa());
+                novaSessao.ligar(movimentos, "movements", true);
+                assertTrue(atalho.isVisible() && atalho.isManaged());
+                novaSessao.ligar(movimentos, "movements", false);
+                assertFalse(atalho.isVisible());
+                assertTrue(novaSessao.ativa());
+                opcao.fire();
+                assertEquals("false", no.get("fechoManual", null));
+                novaSessao.ligar(movimentos, "movements", true);
+                assertFalse(atalho.isManaged());
+                return null;
+            });
+        } finally {
+            no.removeNode();
+        }
+    }
+
+    private void verificarRevisao() throws Exception {
+        naInterface(() -> {
+            var janela = new javafx.stage.Stage();
+            var vista = new BorderPane();
+            janela.setScene(new Scene(vista, 320, 200));
+            janela.show();
+            try {
+                var marca = new CheckBox();
+                marca.setSelected(true);
+                var frequencia = new ComboBox<String>();
+                frequencia.getItems().addAll("Não se repete", "Mensal");
+                frequencia.setValue("Não se repete");
+                var fim = new DatePicker();
+                fim.setId("fim");
+                ValidacaoCampos.configurarData(new VBox(fim), "fim", null);
+                var dia = java.time.LocalDate.of(2026, 1, 31);
+                var dados = new MovimentosController.Revisao("Casa", TipoRubrica.GASTO, "Lazer",
+                        "Cinema", "10 €", dia, null, false, true);
+                for (boolean confirmar : new boolean[]{false, true}) {
+                    var interacao = new FutureTask<Void>(() -> {
+                        var painel = javafx.stage.Window.getWindows().stream()
+                                .map(w -> w.getScene().getRoot()).filter(DialogPane.class::isInstance)
+                                .map(DialogPane.class::cast).findFirst().orElseThrow();
+                        try {
+                            var corpo = painel.getContent();
+                            ((CheckBox) corpo.lookup(".check-box")).fire();
+                            @SuppressWarnings("unchecked")
+                            var repetir = (ComboBox<String>) corpo.lookup(".combo-box");
+                            repetir.setValue("Mensal");
+                            var limite = (DatePicker) corpo.lookup(".date-picker");
+                            var ok = (Button) painel.lookupButton(ButtonType.OK);
+                            for (String data : new String[]{"30/01/2026", "31/02/2026"}) {
+                                limite.getEditor().setText(data);
+                                ok.fire();
+                                assertTrue(painel.getScene().getWindow().isShowing());
+                            }
+                            limite.getEditor().setText("28/02/2026");
+                            if (confirmar) ok.fire();
+                        } finally {
+                            if (painel.getScene() != null && painel.getScene().getWindow().isShowing()) {
+                                ((Button) painel.lookupButton(ButtonType.CANCEL)).fire();
+                            }
+                        }
+                        return null;
+                    });
+                    Platform.runLater(interacao);
+                    boolean aceite = MovimentosController.reverMovimento(vista, dados, marca, frequencia, fim);
+                    interacao.get(1, TimeUnit.SECONDS);
+                    assertEquals(confirmar, aceite);
+                    assertEquals(!confirmar, marca.isSelected());
+                    assertEquals(confirmar ? "Mensal" : "Não se repete", frequencia.getValue());
+                    assertEquals(confirmar ? dia.plusMonths(1) : null, fim.getValue());
+                }
+            } finally {
+                janela.close();
+            }
+            return null;
+        });
+    }
+
     private void verificarRubricas() throws Exception {
         var conta = new ContaController();
         conta.ativarPersistencia();
@@ -315,8 +409,16 @@ class NavegacaoIT {
             @SuppressWarnings("unchecked")
             var tipo = (ComboBox<String>) v.lookup("#movement-type");
             tipo.getItems().setAll(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO);
-            tipo.setValue(TipoRubrica.GASTO);
+            ValidacaoCampos.configurarData(v, "movement-date", null);
             movimentos.ligarFormulario(v, e -> {});
+            var data = (DatePicker) v.lookup("#movement-date");
+            assertNull(tipo.getValue());
+            assertNull(data.getValue());
+            assertNull(((ComboBox<?>) v.lookup("#movement-rubric")).getValue());
+            assertTrue(v.lookup("#movement-rubric").isDisabled());
+            ((Button) v.lookup("#movement-today")).fire();
+            assertEquals(java.time.LocalDate.now(), data.getValue());
+            tipo.setValue(TipoRubrica.GASTO);
         });
         var caixa = naInterface(() -> (ComboBox<?>) vista.lookup("#movement-rubric"));
         aguardar(() -> !vista.lookup("#movement-refresh").isDisabled() && !caixa.getItems().isEmpty());
@@ -381,6 +483,20 @@ class NavegacaoIT {
 
     private void verificarResumoAnalise() throws Exception {
         naInterface(() -> {
+            var linhasGrupo = new VBox();
+            var acoesGrupo = new FlowPane();
+            for (int i = 0; i < 3; i++) linhasGrupo.getChildren().add(new Label("Rubrica " + i));
+            AgregadosController.limitarRubricas(linhasGrupo, acoesGrupo);
+            assertTrue(acoesGrupo.getChildren().isEmpty());
+            for (int i = 3; i < 20; i++) linhasGrupo.getChildren().add(new Label("Rubrica " + i));
+            AgregadosController.limitarRubricas(linhasGrupo, acoesGrupo);
+            var mais = (Button) acoesGrupo.lookup("#group-budget-more");
+            assertEquals(3, linhasGrupo.getChildren().stream().filter(n -> n.isManaged()).count());
+            assertTrue(mais.getText().contains("17"));
+            mais.fire();
+            assertTrue(linhasGrupo.getChildren().stream().allMatch(n -> n.isManaged() && n.isVisible()));
+            mais.fire();
+            assertEquals(3, linhasGrupo.getChildren().stream().filter(n -> n.isManaged()).count());
             BorderPane vista = FXMLLoader.load(getClass().getResource("analise.fxml"));
             new Scene(vista, 1360, 765);
             var categorias = (VBox) vista.lookup("#category-execution");
@@ -666,6 +782,9 @@ class NavegacaoIT {
                 assertFalse(naInterface(repetir::isVisible));
                 assertEquals("teste@example.invalid", naInterface(() -> ((TextField) vista.lookup("#" + id + "-email")).getText()));
             }
+            Platform.setImplicitExit(false);
+            verificarPreferenciaFecho();
+            verificarRevisao();
             verificarResumoAnalise();
             verificarRubricas();
             verificarNovaTentativa();

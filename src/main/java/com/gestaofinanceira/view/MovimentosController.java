@@ -376,6 +376,83 @@ final class MovimentosController {
                         .thenComparing(Movimento::getDataRegisto).reversed()).toList();
     }
 
+    // O formulário aceita apenas datas representáveis numa coluna DATE do MySQL.
+    static boolean dataValida(LocalDate dia) {
+        return dia != null && dia.getYear() >= 1000 && dia.getYear() <= 9999;
+    }
+
+    private static boolean excedeLimite(String campo) {
+        String texto = campo == null ? "" : campo.trim();
+        return texto.codePointCount(0, texto.length()) > 255;
+    }
+
+    record Revisao(String grupo, String tipo, String rubrica, String descricao, String valor,
+                           LocalDate dia, String divisao, boolean recorrente, boolean podeRepetir) {}
+
+    static boolean reverMovimento(BorderPane vista, Revisao dados, CheckBox necessaria,
+                                  ComboBox<String> frequencia, DatePicker fim) {
+        var aviso = new Alert(Alert.AlertType.CONFIRMATION);
+        ControlosView.prepararConfirmacao(vista, aviso, dados.divisao() == null ? "Confirmar e guardar" : "Continuar para divisão");
+        aviso.setTitle("Rever movimento");
+        aviso.setHeaderText(null);
+        var painel = aviso.getDialogPane();
+        painel.setPrefWidth(480);
+        ((Button) painel.lookupButton(ButtonType.CANCEL)).setText("Voltar a editar");
+        var titulo = new Label(dados.tipo() + " · " + dados.valor());
+        titulo.getStyleClass().add("section-title");
+        var data = dados.dia().format(DateTimeFormatter.ofPattern("dd/MM/uuuu"));
+        var corpo = new VBox(12, titulo, ControlosView.mensagem(dados.grupo() + " · " + data),
+                ControlosView.mensagem(dados.descricao().strip() + " · " + dados.rubrica()));
+        var marca = new CheckBox("Despesa necessária");
+        var repetir = new ComboBox<String>();
+        var limite = new DatePicker();
+        if (TipoRubrica.GASTO.equals(dados.tipo())) {
+            if (dados.podeRepetir()) {
+                repetir.getItems().setAll(frequencia.getItems());
+                repetir.setValue(frequencia.getValue());
+                repetir.setAccessibleText("Recorrência");
+                repetir.getStyleClass().add("soft-field");
+                limite.setConverter(fim.getConverter());
+                limite.setValue(fim.getConverter().fromString(fim.getEditor().getText()));
+                limite.setPromptText("Data de fim");
+                limite.setAccessibleText("Data de fim da série");
+                limite.getStyleClass().add("soft-field");
+                limite.setMinWidth(0);
+                limite.visibleProperty().bind(repetir.valueProperty().isNotEqualTo(SEM_REPETICAO));
+                limite.managedProperty().bind(limite.visibleProperty());
+                var erro = ControlosView.mensagem("");
+                erro.managedProperty().bind(erro.textProperty().isNotEmpty());
+                corpo.getChildren().addAll(new Label("Recorrência"), new HBox(8, repetir, limite), erro);
+                painel.lookupButton(ButtonType.OK).addEventFilter(javafx.event.ActionEvent.ACTION, e -> {
+                    if (SEM_REPETICAO.equals(repetir.getValue())) return;
+                    var ate = limite.getConverter().fromString(limite.getEditor().getText());
+                    if (!dataValida(ate) || ate.isBefore(dados.dia())) {
+                        ControlosView.erro(erro, "Indica uma data de fim igual ou posterior à do movimento.");
+                        e.consume();
+                    } else limite.setValue(ate);
+                });
+            } else {
+                corpo.getChildren().add(ControlosView.linhaValores("Recorrência",
+                        dados.recorrente() ? "Ocorrência de uma série" : SEM_REPETICAO));
+            }
+            marca.setSelected(necessaria.isSelected());
+            var classificacao = ControlosView.mensagem("");
+            classificacao.textProperty().bind(javafx.beans.binding.Bindings.when(marca.selectedProperty())
+                    .then("Será registada como necessária.").otherwise("Será registada como supérflua."));
+            corpo.getChildren().addAll(marca, classificacao);
+        }
+        if (dados.divisao() != null) corpo.getChildren().add(ControlosView.mensagem("Partilha · " + dados.divisao()));
+        painel.setContent(corpo);
+        if (aviso.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return false;
+        if (dados.podeRepetir()) {
+            frequencia.setValue(repetir.getValue());
+            fim.setValue(limite.getValue());
+            fim.getEditor().setText(limite.getConverter().toString(limite.getValue()));
+        }
+        necessaria.setSelected(marca.isSelected());
+        return true;
+    }
+
     void ligarFormulario(BorderPane vista, Consumer<String> navegar) {
         Rascunho anterior = rascunho;
         Movimento original = anterior != null ? anterior.original() : editar ? selecionado : null;
@@ -423,7 +500,15 @@ final class MovimentosController {
         });
         dividir.selectedProperty().addListener((obs, antes, agora) -> frequencia.setDisable(agora));
         var data = (DatePicker) vista.lookup("#movement-date");
-        data.setValue(original == null ? LocalDate.now() : original.getDataDocumento());
+        data.setValue(original == null ? null : original.getDataDocumento());
+        data.setPromptText("Selecionar data");
+        data.setAccessibleText("Data do documento, dia, mês e ano");
+        ControlosView.acao(botao(vista, "movement-today"), () -> {
+            var hoje = LocalDate.now();
+            data.setValue(hoje);
+            data.getEditor().setText(data.getConverter().toString(hoje));
+            data.getStyleClass().remove("input-invalid");
+        });
         var descricao = (TextField) vista.lookup("#movement-description");
         var valor = (TextField) vista.lookup("#movement-amount");
         var comercial = (TextField) vista.lookup("#movement-commercial-name");
@@ -431,6 +516,9 @@ final class MovimentosController {
         ComboBox<String> tipo = escolha(vista, "movement-type");
         ComboBox<Rubrica> rubrica = escolha(vista, "movement-rubric");
         prepararRubricas(rubrica, "Selecionar rubrica");
+        rubrica.disableProperty().bind(tipo.valueProperty().isNull());
+        necessario.visibleProperty().bind(tipo.valueProperty().isEqualTo(TipoRubrica.GASTO));
+        necessario.managedProperty().bind(necessario.visibleProperty());
         var guardar = botao(vista, "movement-save");
         var estado = (Label) vista.lookup("#movement-form-status");
         var categorias = new ArrayList<Rubrica>();
@@ -440,6 +528,7 @@ final class MovimentosController {
                     .filter(r -> r.getTipoRubrica().getDesignacao().equals(designacao)).toList());
             rubrica.setValue(null);
         };
+        opcoes.setDisable(tipo.getValue() == null || !conta.usaPersistencia() || original != null);
         tipo.setOnAction(e -> {
             filtrar.run();
             boolean rendimento = TipoRubrica.RENDIMENTO.equals(tipo.getValue());
@@ -455,7 +544,7 @@ final class MovimentosController {
             valor.setText(original.getValor().toPlainString().replace('.', ','));
             comercial.setText(original.getNomeComercial());
             necessario.setSelected(original.isNecessario());
-            guardar.setText("Guardar alterações");
+            guardar.setText("Rever alterações");
         }
         if (anterior != null) {
             tipo.setValue(anterior.tipo());
@@ -494,29 +583,54 @@ final class MovimentosController {
         });
         ControlosView.acao(guardar, () -> {
             try {
+                if (tipo.getValue() == null) {
+                    tipo.requestFocus();
+                    throw new IllegalArgumentException("Seleciona o tipo de movimento.");
+                }
                 BigDecimal montante = new BigDecimal(valor.getText().replace(',', '.'));
                 // O DatePicker pode ter texto ainda por confirmar quando o botão é premido.
                 LocalDate dia = data.isEditable() ? data.getConverter().fromString(data.getEditor().getText()) : data.getValue();
-                boolean essencial = !necessario.isDisabled() && necessario.isSelected();
+                if (!dataValida(dia)) {
+                    data.requestFocus();
+                    throw new IllegalArgumentException("Indica uma data válida entre os anos 1000 e 9999 ou usa Hoje.");
+                }
+                if (rubrica.getValue() == null) {
+                    rubrica.requestFocus();
+                    throw new IllegalArgumentException("Seleciona a rubrica.");
+                }
+                if (montante.signum() <= 0 || montante.scale() > 2 || descricao.getText().isBlank()) {
+                    throw new IllegalArgumentException("Indica uma descrição e um valor positivo com até duas casas decimais.");
+                }
+                if (montante.compareTo(new BigDecimal("9999999999.99")) > 0) {
+                    throw new IllegalArgumentException("O valor máximo é 9 999 999 999,99 €.");
+                }
+                if (excedeLimite(descricao.getText()) || excedeLimite(comercial.getText())) {
+                    throw new IllegalArgumentException("A descrição e o nome comercial podem ter até 255 caracteres cada.");
+                }
                 var servico = servico();
                 avisoRegisto = null;
                 var dados = fornecedor.dados();
-                boolean serieNova = original == null && !opcoes.isDisabled() && !SEM_REPETICAO.equals(frequencia.getValue());
                 var grupo = membro().getAgregado();
                 var categoria = rubrica.getValue();
                 var nome = descricao.getText();
                 var estabelecimento = comercial.getText();
                 String textoNota = nota.getText().strip();
                 String alteracaoNota = textoNota.equals(original == null ? "" : notaSelecionada) ? null : textoNota;
-                if (serieNova) {
-                    if (documento.ficheiro() != null) {
-                        estado.setText("Retira o PDF e anexa-o ao editar a ocorrência a que pertence.");
-                        return;
-                    }
+                boolean partilha = original == null && partilhado != null && dividir.isSelected();
+                boolean gasto = TipoRubrica.GASTO.equals(tipo.getValue());
+                boolean permiteSerie = gasto && original == null && !opcoes.isDisabled() && !partilha;
+                if (permiteSerie && documento.ficheiro() != null && !SEM_REPETICAO.equals(frequencia.getValue())) {
+                    throw new IllegalArgumentException("Retira o PDF e anexa-o ao editar a ocorrência a que pertence.");
+                }
+                var revisao = new Revisao(grupo.getNome(), tipo.getValue(), categoria.getNome(), nome,
+                        moeda(montante), dia, partilha ? metodo.getValue() : null,
+                        original != null && original.getDespesaRecorrente() != null, permiteSerie && documento.ficheiro() == null);
+                if (!reverMovimento(vista, revisao, necessario, frequencia, fim)) return;
+                boolean essencial = gasto && necessario.isSelected();
+                if (revisao.podeRepetir() && !SEM_REPETICAO.equals(frequencia.getValue())) {
+                    LocalDate ate = fim.getValue();
                     var periodo = periodos.stream().filter(p -> p.getDesignacao().equals(frequencia.getValue()))
                             .findFirst().orElseThrow(() -> new IllegalArgumentException("Escolhe uma periodicidade disponível."));
-                    var ate = fim.getConverter().fromString(fim.getEditor().getText());
-                    if (ate == null) throw new IllegalArgumentException("Indica a data de fim da série.");
                     ControlosView.executarConta(vista, guardar, estado, () ->
                             RegistoMovimento.serieComNota(textoNota, () -> dados.registar(servicos().faturas, grupo.getId(), associado ->
                                     servico.registarSerie(grupo, categoria, montante, nome, estabelecimento,
@@ -1085,6 +1199,18 @@ final class MovimentosController {
             private final List<Label> valores = new ArrayList<>();
 
             @Override
+            protected void updateAxisRange() {
+                super.updateAxisRange();
+                // Reservar espaço para os rótulos, incluindo séries só com saldos negativos.
+                var extremos = serie.getData().stream().mapToDouble(p -> p.getYValue().doubleValue()).summaryStatistics();
+                double minimo = Math.min(0, extremos.getMin());
+                double maximo = Math.max(0, extremos.getMax());
+                if (maximo > minimo) {
+                    eixo.invalidateRange(List.of(minimo, maximo + (maximo - minimo) * 0.18));
+                }
+            }
+
+            @Override
             protected void layoutPlotChildren() {
                 super.layoutPlotChildren();
                 double largura = getXAxis().getWidth() / serie.getData().size();
@@ -1103,9 +1229,8 @@ final class MovimentosController {
                     valor.autosize();
                     double saldo = ponto.getYValue().doubleValue();
                     double y = eixo.getDisplayPosition(Math.max(0, saldo)) - valor.getHeight() - 3;
-                    valor.setVisible(saldo != 0 && valor.getWidth() + 2 < largura);
-                    valor.relocate(getXAxis().getDisplayPosition(ponto.getXValue()) - valor.getWidth() / 2,
-                            Math.max(0, y));
+                    valor.setVisible(saldo != 0 && y >= 0 && valor.getWidth() + 2 < largura);
+                    valor.relocate(getXAxis().getDisplayPosition(ponto.getXValue()) - valor.getWidth() / 2, y);
                 }
             }
         };

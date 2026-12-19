@@ -348,6 +348,26 @@ final class AgregadosController {
         }, dados -> mostrarPainel(vista, estado, grupo, navegar, servico, dados));
     }
 
+    static void limitarRubricas(VBox linhas, FlowPane acoes) {
+        int restantes = linhas.getChildren().size() - 3;
+        if (restantes <= 0) return;
+        var extras = linhas.getChildren().subList(3, linhas.getChildren().size());
+        for (var linha : extras) {
+            linha.setVisible(false);
+            linha.managedProperty().bind(linha.visibleProperty());
+        }
+        String texto = "▾  Ver mais (" + restantes + ")";
+        var alternar = new Button(texto);
+        alternar.setId("group-budget-more");
+        alternar.getStyleClass().add("text-link");
+        ControlosView.acao(alternar, () -> {
+            boolean mostrar = !extras.get(0).isVisible();
+            extras.forEach(linha -> linha.setVisible(mostrar));
+            alternar.setText(mostrar ? "▴  Ver menos" : texto);
+        });
+        acoes.getChildren().add(0, alternar);
+    }
+
     private void mostrarPainel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar,
                                DespesaDivididaService servico, DadosGrupo dados) {
         var totais = dados.totais();
@@ -362,11 +382,8 @@ final class AgregadosController {
             ((Label) bloco.lookup(".metric-value")).setText(valores[i]);
             if (i == 2) ((Label) bloco.lookup(".caption")).setText("Desvio dos gastos");
         }
-        var resumo = (GridPane) vista.lookup("#group-summary");
-        ((Label) resumo.getChildren().get(0).lookup(".small")).setText(moeda.format(totais.ganhos()));
-        ((Label) resumo.getChildren().get(1).lookup(".small")).setText(moeda.format(totais.gastos()));
-        resumo.getChildren().remove(2, 4);
-        LayoutResponsivo.organizarGrelhaSimples(resumo, grelha.getColumnConstraints().size());
+        ((Label) vista.lookup("#group-income")).setText(moeda.format(totais.ganhos()));
+        ((Label) vista.lookup("#group-expenses")).setText(moeda.format(totais.gastos()));
         var plano = (VBox) vista.lookup("#group-budget");
         plano.getChildren().remove(1, plano.getChildren().size());
         var linhas = new VBox(12);
@@ -375,7 +392,10 @@ final class AgregadosController {
             linhas.getChildren().add(movimentos.linhaExecucao(rubrica, dados.alertas()));
         }
         if (totais.rubricas().isEmpty()) linhas.getChildren().add(mensagem("Sem valores neste mês."));
-        plano.getChildren().add(botao("Abrir orçamento", () -> navegar.accept("budget")));
+        var acoesPlano = new FlowPane(12, 8, botao("Abrir orçamento", () -> navegar.accept("budget")));
+        acoesPlano.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        limitarRubricas(linhas, acoesPlano);
+        plano.getChildren().add(acoesPlano);
         var despesas = (VBox) vista.lookup("#shared-expenses");
         despesas.getChildren().remove(1, despesas.getChildren().size());
         ((Button) vista.lookup("#go-registar-movimento")).setText("Registar movimento");

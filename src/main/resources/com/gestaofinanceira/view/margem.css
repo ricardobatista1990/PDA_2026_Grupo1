@@ -37,11 +37,14 @@
     -fx-background-color: -margem-action;
 }
 
-.margem.agregado .group-summary {
-    -fx-min-height: 72;
+.margem #group-summary > HBox {
+    -fx-background-color: -margem-soft;
+    -fx-background-radius: 10;
     -fx-padding: 10 16;
-    -fx-hgap: 16;
 }
+.margem #group-summary .label { -fx-text-fill: -margem-navigation; }
+.margem #group-summary .strong { -fx-font-family: "Inter SemiBold"; -fx-font-size: 16px; }
+.margem #group-budget { -fx-spacing: 12; }
 
 .margem.agregado .group-accent {
     -fx-text-fill: -margem-action;
@@ -1250,7 +1253,7 @@
 .margem #dashboard-plot .chart-bar { -fx-bar-fill: -margem-success-text; -fx-background-color: -fx-bar-fill; -fx-background-radius: 4 4 0 0; }
 .margem #dashboard-plot .chart-bar.saldo-negativo { -fx-background-color: -margem-error-text; -fx-background-radius: 0 0 4 4; }
 .margem #dashboard-plot .chart-bar:hover { -fx-opacity: 0.78; }
-.margem #dashboard-plot .bar-value { -fx-font-size: 11px; -fx-text-fill: -margem-muted; -fx-background-color: -margem-card; }
+.margem #dashboard-plot .bar-value { -fx-font-size: 11px; -fx-text-fill: -margem-muted; -fx-background-color: transparent; }
 
 /* Objetivos de poupança */
 .margem .goal-summary {
@@ -1416,3 +1419,13 @@
 }
 .margem.deactivate-dialog .button { -fx-min-height: 40; -fx-font-size: 13px; }
 .margem.deactivate-dialog .outline-button:focused { -fx-effect: null; -fx-border-width: 1.5; }
+
+.margem #budget-execution .budget-section {
+    -fx-font-family: "Poppins SemiBold";
+    -fx-font-size: 16px;
+    -fx-padding: 8 12;
+    -fx-background-radius: 8;
+}
+.margem .budget-section.incoming { -fx-text-fill: -margem-success-text; -fx-background-color: -margem-success-bg; }
+.margem .budget-section.outgoing { -fx-text-fill: -margem-error-text; -fx-background-color: -margem-error-bg; }
+.margem #settings-close-section { -fx-padding: 12; -fx-background-color: -margem-soft; -fx-background-radius: 8; }
