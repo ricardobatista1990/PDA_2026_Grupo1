@@ -86,6 +86,11 @@ final class OrcamentosController {
         }
     }
 
+    void selecionarMesAtual() {
+        atualizarContexto();
+        periodo = YearMonth.now();
+    }
+
     void selecionarAno(int ano) {
         atualizarContexto();
         periodo = periodo.withYear(ano);
@@ -271,7 +276,12 @@ final class OrcamentosController {
                 for (String tipo : List.of(TipoRubrica.RENDIMENTO, TipoRubrica.GASTO)) {
                     var grupo = doAno.stream().filter(l -> tipo.equals(l.getRubrica().getTipoRubrica().getDesignacao())).toList();
                     if (grupo.isEmpty()) continue;
-                    painel.getChildren().add(ControlosView.mensagem(tipo.equals(TipoRubrica.GASTO) ? "Gastos" : "Rendimentos"));
+                    boolean gasto = tipo.equals(TipoRubrica.GASTO);
+                    var cabecalho = new Label(gasto ? "↘  Gastos" : "↗  Rendimentos");
+                    cabecalho.getStyleClass().addAll("budget-section", gasto ? "outgoing" : "incoming");
+                    cabecalho.setMaxWidth(Double.MAX_VALUE);
+                    VBox.setMargin(cabecalho, new javafx.geometry.Insets(gasto ? 20 : 8, 0, 8, 0));
+                    painel.getChildren().add(cabecalho);
                     for (var linha : grupo) {
                         var item = ControlosView.linhaValores(linha.getRubrica().getNome(), moeda(linha.getValorPrevisto()));
                         item.getStyleClass().add("budget-row");

@@ -27,7 +27,7 @@
                 <columnConstraints>
                     <ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.333"/><ColumnConstraints percentWidth="33.334"/>
                 </columnConstraints>
-                <rowConstraints><RowConstraints/><RowConstraints vgrow="ALWAYS"/><RowConstraints/></rowConstraints>
+                <rowConstraints><RowConstraints/><RowConstraints/><RowConstraints vgrow="ALWAYS"/></rowConstraints>
                 <VBox spacing="8" styleClass="card, annual-metric, group-metric">
                     <Label text="Saldo do agregado" styleClass="caption, muted"/><Label text="1.540,00 €" styleClass="metric-value, compact-value"/>
                 </VBox>
@@ -37,7 +37,22 @@
                 <VBox GridPane.columnIndex="2" spacing="8" styleClass="card, annual-metric, group-metric">
                     <Label text="Desvio favorável" styleClass="caption, muted"/><Label text="+140,00 €" styleClass="metric-value, compact-value"/>
                 </VBox>
-                <VBox id="group-budget" GridPane.rowIndex="1" spacing="22" styleClass="card, dashboard-panel, group-panel">
+                <GridPane id="group-summary" GridPane.rowIndex="1" GridPane.columnSpan="3" hgap="12" styleClass="group-summary">
+                    <columnConstraints>
+                        <ColumnConstraints percentWidth="50"/><ColumnConstraints percentWidth="50"/>
+                    </columnConstraints>
+                    <HBox alignment="CENTER_LEFT" spacing="8">
+                        <Label text="↗  Rendimentos" styleClass="small"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Label id="group-income" text="4 800,00 €" styleClass="strong"/>
+                    </HBox>
+                    <HBox GridPane.columnIndex="1" alignment="CENTER_LEFT" spacing="8">
+                        <Label text="↘  Gastos" styleClass="small"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Label id="group-expenses" text="3 260,00 €" styleClass="strong"/>
+                    </HBox>
+                </GridPane>
+                <VBox id="group-budget" GridPane.columnSpan="2" GridPane.rowIndex="2" spacing="22" styleClass="card, dashboard-panel, group-panel">
                     <Label text="Orçamento comum" styleClass="section-title"/>
                     <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
                         <HBox alignment="CENTER_LEFT" maxWidth="Infinity"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="1.050 € / 1.200 €" styleClass="caption, muted"/></HBox>
@@ -52,7 +67,7 @@
                         <ProgressBar progress="0.82" maxWidth="Infinity" styleClass="warning"/><Label text="82% do limite" styleClass="caption, warning"/>
                     </VBox>
                 </VBox>
-                <VBox id="shared-expenses" GridPane.valignment="TOP" maxHeight="-Infinity" GridPane.rowIndex="1" GridPane.columnIndex="2" spacing="12" styleClass="card, shared-panel">
+                <VBox id="shared-expenses" GridPane.valignment="TOP" maxHeight="-Infinity" GridPane.rowIndex="2" GridPane.columnIndex="2" spacing="12" styleClass="card, shared-panel">
                     <Label text="Despesas partilhadas" styleClass="section-title"/>
                     <HBox id="shared-expense-market" accessibleRole="BUTTON" accessibleText="Abrir detalhe da despesa partilhada Compras para casa" focusTraversable="true" alignment="CENTER_LEFT" spacing="8" styleClass="shared-expense">
                         <StackPane styleClass="transaction-icon"><ImageView fitWidth="20" fitHeight="20" preserveRatio="true"><Image url="@icons/receipt.png"/></ImageView></StackPane>
@@ -67,23 +82,6 @@
                     <Region VBox.vgrow="ALWAYS"/>
                     <Button id="go-registar-movimento" text="Dividir nova despesa" maxWidth="Infinity" styleClass="action-button"/>
                 </VBox>
-                <GridPane id="group-summary" GridPane.rowIndex="2" GridPane.columnSpan="3" hgap="20" vgap="10" styleClass="summary-panel, group-summary">
-                    <columnConstraints>
-                        <ColumnConstraints percentWidth="25"/><ColumnConstraints percentWidth="25"/><ColumnConstraints percentWidth="25"/><ColumnConstraints percentWidth="25"/>
-                    </columnConstraints>
-                    <HBox alignment="CENTER_LEFT" spacing="6">
-                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/income.png"/></ImageView><Label text="Rendimentos" styleClass="caption"/></HBox><Label text="4.800,00 €" styleClass="small"/></VBox>
-                    </HBox>
-                    <HBox GridPane.columnIndex="1" alignment="CENTER_LEFT" spacing="6">
-                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/expenses.png"/></ImageView><Label text="Gastos" styleClass="caption"/></HBox><Label text="3.260,00 €" styleClass="small"/></VBox>
-                    </HBox>
-                    <HBox GridPane.columnIndex="2" alignment="CENTER_LEFT" spacing="6">
-                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/calendar-days.png"/></ImageView><Label text="Previsão · 30/11" styleClass="caption"/></HBox><Label text="5.752,94 €" styleClass="small"/></VBox>
-                    </HBox>
-                    <HBox GridPane.columnIndex="3" alignment="CENTER_LEFT" spacing="6">
-                        <VBox spacing="10"><HBox alignment="CENTER_LEFT" spacing="5"><ImageView fitWidth="14" fitHeight="14" preserveRatio="true"><Image url="@icons/traffic-light.png"/></ImageView><Label text="Semáforo" styleClass="caption"/></HBox><Label text="Atenção · 87,5%" styleClass="small"/></VBox>
-                    </HBox>
-                </GridPane>
             </GridPane>
         </VBox>
     </center>

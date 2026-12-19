@@ -187,6 +187,10 @@ public final class AplicacaoPda extends Application {
 
     private void mostrarEcra(String nomeEcra, Scene scene) throws IOException {
         boolean autenticado = conta.sessao().isPresent();
+        if (!demonstracao && autenticado && nomeEcra.equals("fecho") && (conta.administrador()
+                || !movimentos.gestorAtual() || !preferenciaFecho().ativa())) {
+            nomeEcra = "settings";
+        }
         if (!demonstracao && !autenticado) {
             contextoAgregado = false;
             movimentos.selecionarAgregado(null);
@@ -248,6 +252,12 @@ public final class AplicacaoPda extends Application {
         }
         if (!demonstracao) {
             ligarEcra(view, nomeEcra, scene, autenticado);
+            if (autenticado && !conta.administrador() && List.of("settings", "movements", "analysis", "budget").contains(nomeEcra)) {
+                preferenciaFecho().ligar(view, nomeEcra, movimentos.gestorAtual());
+            } else if (view.lookup("#settings-close-section") instanceof VBox bloco) {
+                bloco.setVisible(false);
+                bloco.setManaged(false);
+            }
             if (autenticado) {
                 String nome = conta.sessao().orElseThrow().getUtilizador().getNome();
                 definirTexto(view, ".avatar", nome.substring(0, 1).toUpperCase(java.util.Locale.ROOT));
@@ -361,7 +371,13 @@ public final class AplicacaoPda extends Application {
                 }
                 ajuda.ligar(vista, conta);
             }
-            case "movements" -> movimentos.ligarHistorico(vista, navegar);
+            case "movements" -> {
+                movimentos.ligarHistorico(vista, navegar);
+                ControlosView.acao((Button) vista.lookup("#go-fecho"), () -> {
+                    orcamentos.selecionarMesAtual();
+                    navegar.accept("fecho");
+                });
+            }
             case "registar-movimento" -> movimentos.ligarFormulario(vista, navegar);
             case "movimento-detalhe" -> movimentos.ligarDetalhe(vista, navegar);
             case "ocr-preview" -> {
@@ -477,6 +493,11 @@ public final class AplicacaoPda extends Application {
             movimentos.selecionarAgregado(null);
             navegar.accept("entrar");
         });
+    }
+
+    private PreferenciaFechoView preferenciaFecho() {
+        var id = conta.sessao().orElseThrow().getUtilizador().getId();
+        return PreferenciaFechoView.daConta(id == null ? 0L : id, conta.usaPersistencia());
     }
 
     private void ligarPreferencias(BorderPane vista) {
@@ -940,9 +961,9 @@ public final class AplicacaoPda extends Application {
                 period.setDisable(true);
             }
         }
-        definirOpcoes(view, "movement-type", List.of(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO), TipoRubrica.GASTO);
+        definirOpcoes(view, "movement-type", List.of(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO), null);
         definirOpcoes(view, "movement-rubric", List.of(
-                "Alimentação", "Habitação", "Transportes", "Serviços"), "Alimentação");
+                "Alimentação", "Habitação", "Transportes", "Serviços"), null);
         definirOpcoes(view, "movement-recurrence", List.of(
                 "Não se repete", "Semanal", "Mensal", "Anual"), "Não se repete");
         definirOpcoes(view, "movement-split", List.of(
@@ -955,7 +976,7 @@ public final class AplicacaoPda extends Application {
         definirOpcoes(view, "export-format", List.of("PDF", "Excel"), "PDF");
         definirOpcoes(view, "export-period", List.of("Ano completo · 2026", "Novembro · 2026"), "Ano completo · 2026");
 
-        ValidacaoCampos.configurarData(view, "movement-date", LocalDate.of(2026, 11, 17));
+        ValidacaoCampos.configurarData(view, "movement-date", null);
         ValidacaoCampos.configurarData(view, "ocr-date", LocalDate.of(2026, 11, 17));
         ValidacaoCampos.configurarData(view, "movement-end-date", null);
         ValidacaoCampos.configurarData(view, "goal-deadline", null);

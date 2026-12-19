@@ -25,6 +25,7 @@
                     <HBox alignment="CENTER_LEFT" spacing="8">
                         <Label text="Pesquisar e filtrar" styleClass="section-title" wrapText="true"/>
                         <Region HBox.hgrow="ALWAYS"/>
+                        <Button id="go-fecho" text="Fechar mês ou ano" styleClass="text-link" managed="false" visible="false"/>
                         <Button id="go-registar-movimento" text="+ Novo movimento" styleClass="action-button"/>
                     </HBox>
                     <GridPane hgap="12" vgap="8" styleClass="filter-grid">
