@@ -24,6 +24,7 @@ import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
@@ -124,14 +125,35 @@ public final class OrcamentoService {
     }
 
     public ResumoOrcamento alterarValor(Long orcamentoId, Long linhaId, BigDecimal novoValorAnual) {
+        return alterarValores(orcamentoId, java.util.Collections.singletonMap(linhaId, novoValorAnual));
+    }
+
+    /** IDs das linhas e respetivos valores anuais. Valida o conjunto antes do primeiro UPDATE. */
+    public ResumoOrcamento alterarValores(Long orcamentoId, Map<Long, BigDecimal> valoresPorLinha) {
+        Objects.requireNonNull(valoresPorLinha, "Indica os valores anuais.");
         return alterarOrcamento(orcamentoId, orcamento -> {
-            List<LinhaOrcamento> linhas = linhaDao.listarPorOrcamento(orcamentoId);
-            LinhaOrcamento linha = exigirLinhaGuardada(linhas, linhaId);
-            ResumoOrcamento resumo = alterarValor(orcamento, linhas, linha, novoValorAnual);
-            if (!linhaDao.atualizar(linha)) {
-                throw new DaoException("A linha do orçamento deixou de existir.");
+            exigirEmPreparacao(orcamento);
+            var linhas = linhaDao.listarPorOrcamento(orcamentoId);
+            var alteradas = new ArrayList<LinhaOrcamento>();
+            for (var entrada : valoresPorLinha.entrySet()) {
+                var linha = exigirLinhaGuardada(linhas, entrada.getKey());
+                var valor = entrada.getValue();
+                String nome = linha.getRubrica().getNome();
+                if (valor == null) throw new IllegalArgumentException("Falta o valor anual de " + nome + ".");
+                if (linha.getValorPrevisto().compareTo(valor) == 0) continue;
+                try {
+                    linha.setValorPrevisto(valor);
+                } catch (IllegalArgumentException erro) {
+                    throw new IllegalArgumentException(nome + " — " + erro.getMessage(), erro);
+                }
+                alteradas.add(linha);
             }
-            return resumo;
+            for (var linha : alteradas) {
+                if (!linhaDao.atualizar(linha)) {
+                    throw new DaoException("A linha do orçamento deixou de existir.");
+                }
+            }
+            return calcularResumo(linhas);
         });
     }
 
