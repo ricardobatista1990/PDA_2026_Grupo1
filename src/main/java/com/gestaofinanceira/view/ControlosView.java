@@ -120,7 +120,7 @@ final class ControlosView {
             conteudo.setManaged(true);
             conteudo.setVisible(true);
             mostrar.accept(resultado);
-        }, false, () -> {
+        }, false, erro -> {
             var repetir = botao("Tentar novamente", () -> {
                 camada.getChildren().remove(espera);
                 carregarPagina(vista, mysql, consulta, mostrar);
@@ -145,9 +145,14 @@ final class ControlosView {
         executar(vista, botao, estado, operacao, sucesso, true, null);
     }
 
+    static <T> void executarConta(BorderPane vista, Button botao, Label estado,
+                                  Callable<T> operacao, Consumer<T> sucesso, Consumer<Throwable> aoFalhar) {
+        executar(vista, botao, estado, operacao, sucesso, true, aoFalhar);
+    }
+
     private static <T> void executar(BorderPane vista, Button botao, Label estado,
                                      Callable<T> operacao, Consumer<T> sucesso, boolean bloquearVista,
-                                     Runnable aoFalhar) {
+                                     Consumer<Throwable> aoFalhar) {
         var tarefa = new Task<T>() {
             @Override
             protected T call() throws Exception {
@@ -181,7 +186,7 @@ final class ControlosView {
                         || erro instanceof IllegalStateException && erro.getCause() == null
                         ? erro.getMessage() : "Não foi possível concluir a operação. Verifica a ligação e tenta novamente.";
                 erro(estado, mensagem);
-                if (aoFalhar != null) aoFalhar.run();
+                if (aoFalhar != null) aoFalhar.accept(erro);
             }
         });
         executarEmSegundoPlano(tarefa);

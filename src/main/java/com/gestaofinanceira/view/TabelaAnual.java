@@ -195,21 +195,16 @@ final class TabelaAnual extends VBox {
     }
     void focar() { if (atual != null) campos.get(atual).requestFocus(); }
 
-    // Compatibilidade temporária com develop anterior à introdução de alterarValores.
-    static void gravar(OrcamentoService servico, Long plano, Map<Long, BigDecimal> valores) {
-        if (valores.isEmpty()) return;
-        if (valores.size() == 1) {
-            var entrada = valores.entrySet().iterator().next();
-            servico.alterarValor(plano, entrada.getKey(), entrada.getValue());
-            return;
-        }
-        try {
-            OrcamentoService.class.getMethod("alterarValores", Long.class, Map.class).invoke(servico, plano, valores);
-        } catch (java.lang.reflect.InvocationTargetException erro) {
-            if (erro.getCause() instanceof RuntimeException causa) throw causa;
-            throw new IllegalStateException(erro);
-        } catch (ReflectiveOperationException erro) {
-            throw new IllegalStateException("Esta versão só permite guardar uma linha de cada vez. Nenhum valor foi gravado.");
+    void assinalar(OrcamentoService.LinhaInvalida erro) {
+        for (var linha : ordem) {
+            if (linha.getId() != null && linha.getId().equals(erro.linhaId())) {
+                selecionar(linha);
+                var campo = campos.get(linha);
+                if (!campo.getStyleClass().contains("input-invalid")) campo.getStyleClass().add("input-invalid");
+                campo.requestFocus();
+                campo.selectAll();
+                return;
+            }
         }
     }
 }

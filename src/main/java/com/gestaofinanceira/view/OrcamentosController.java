@@ -500,6 +500,11 @@ final class OrcamentosController {
         }, aviso -> {
             avisoOrcamento = aviso;
             atualizar.run();
+        }, erro -> {
+            if (erro instanceof OrcamentoService.LinhaInvalida rejeitada
+                    && vista.lookup("#budget-table") instanceof TabelaAnual tabela) {
+                tabela.assinalar(rejeitada);
+            }
         });
     }
 
@@ -560,7 +565,7 @@ final class OrcamentosController {
                 var lote = new java.util.LinkedHashMap<Long, BigDecimal>();
                 alteradas.forEach((linha, valor) -> lote.put(linha.getId(), valor));
                 gravarPlano(vista, aviso, plano, Evento.EDICAO,
-                        () -> TabelaAnual.gravar(orcamentosPersistidos(), plano.getId(), lote), atualizar);
+                        () -> orcamentosPersistidos().alterarValores(plano.getId(), lote), atualizar);
             } else {
                 guardar(aviso, () -> {
                     if (alteradas.size() != 1) throw new IllegalStateException("Nesta sessão local guarda uma linha de cada vez.");

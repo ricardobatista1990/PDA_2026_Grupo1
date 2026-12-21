@@ -1145,18 +1145,33 @@ class NavegacaoIT {
             return null;
         });
         aguardar(() -> !conjunto.isDisabled());
-        if (salvo.isDone()) {
-            assertEquals("orcamento-detalhe", salvo.get());
-            assertEquals(java.util.List.of(120,240,360), planos.consultarDetalhe(lote.getId()).stream()
-                    .map(l -> l.getValorPrevisto().intValueExact()).sorted().toList());
-            System.out.println("Lote integrado · três linhas gravadas");
-        } else {
-            assertTrue(naInterface(() -> conjunto.lookupAll("#budget-table .label").stream()
-                    .anyMatch(n -> ((Label)n).getText().contains("Nenhum valor foi gravado"))));
-            assertTrue(planos.consultarDetalhe(lote.getId()).stream().allMatch(l -> l.getValorPrevisto().intValueExact() == 10));
-            assertEquals("240", naInterface(() -> ((TextField) conjunto.lookup("#annual-value-" + dois.getId())).getText()));
-            System.out.println("Sem API de lote · alterações preservadas no formulário");
-        }
+        assertEquals("orcamento-detalhe", salvo.get(5, TimeUnit.SECONDS));
+        assertEquals(java.util.List.of(120, 240, 360), planos.consultarDetalhe(lote.getId()).stream()
+                .map(l -> l.getValorPrevisto().intValueExact()).sorted().toList());
+
+        // A tabela está aberta quando outra operação retira a linha do meio.
+        var destino = new CompletableFuture<String>();
+        var antiga = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, destino::complete));
+        aguardar(() -> antiga.lookup("#annual-value-" + dois.getId()) != null);
+        planos.removerLinha(lote.getId(), dois.getId());
+        naInterface(() -> {
+            ((Button) antiga.lookup("#budget-sort-name")).fire();
+            ((TextField) antiga.lookup("#annual-value-" + dois.getId())).setText("241");
+            ((TextField) antiga.lookup("#annual-value-" + um.getId())).setText("121");
+            ((Button) antiga.lookup("#budget-save-values")).fire();
+            return null;
+        });
+        aguardar(() -> !antiga.isDisabled());
+        naInterface(() -> {
+            var rejeitada = (TextField) antiga.lookup("#annual-value-" + dois.getId());
+            assertTrue(rejeitada.getStyleClass().contains("input-invalid"));
+            assertEquals("241", rejeitada.getText());
+            assertEquals("121", ((TextField) antiga.lookup("#annual-value-" + um.getId())).getText());
+            assertFalse(destino.isDone());
+            return null;
+        });
+        assertEquals(java.util.List.of(120, 360), planos.consultarDetalhe(lote.getId()).stream()
+                .map(l -> l.getValorPrevisto().intValueExact()).sorted().toList());
         verificarMembro(conta, casa.getId(), net);
     }
 
