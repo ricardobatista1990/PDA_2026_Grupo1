@@ -48,7 +48,7 @@ final class DocumentoView {
         }
     }
 
-    private void selecionar(Path pdf) {
+    void selecionar(Path pdf) {
         ficheiro = pdf;
         retirar.setVisible(pdf != null);
         estado.setText(pdf != null ? "Anexo a guardar · " + pdf.getFileName()
@@ -73,6 +73,11 @@ final class DocumentoView {
                 "Ao associar, guardas uma cópia na base de dados (até 10 MB). "
                 + "Quem puder consultar o movimento poderá abrir o PDF.\n\n" + pdf.getFileName(), ler, associar, ButtonType.CANCEL);
         aviso.initOwner(vista.getScene().getWindow());
+        aviso.setGraphic(null);
+        aviso.getDialogPane().getStylesheets().add(DocumentoView.class.getResource("margem.css").toExternalForm());
+        aviso.getDialogPane().getStyleClass().add("margem");
+        aviso.getDialogPane().lookupButton(associar).getStyleClass().add("action-button");
+        aviso.getDialogPane().lookupButton(ler).getStyleClass().add("outline-button");
         aviso.setHeaderText("Como queres usar este PDF?");
         var resposta = aviso.showAndWait().orElse(ButtonType.CANCEL);
         if (resposta == ButtonType.CANCEL) return null;

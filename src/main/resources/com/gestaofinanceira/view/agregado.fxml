@@ -41,12 +41,12 @@
                     <columnConstraints>
                         <ColumnConstraints percentWidth="50"/><ColumnConstraints percentWidth="50"/>
                     </columnConstraints>
-                    <HBox alignment="CENTER_LEFT" spacing="8">
+                    <HBox alignment="CENTER_LEFT" spacing="8" styleClass="incoming">
                         <Label text="↗  Rendimentos" styleClass="small"/>
                         <Region HBox.hgrow="ALWAYS"/>
                         <Label id="group-income" text="4 800,00 €" styleClass="strong"/>
                     </HBox>
-                    <HBox GridPane.columnIndex="1" alignment="CENTER_LEFT" spacing="8">
+                    <HBox GridPane.columnIndex="1" alignment="CENTER_LEFT" spacing="8" styleClass="outgoing">
                         <Label text="↘  Gastos" styleClass="small"/>
                         <Region HBox.hgrow="ALWAYS"/>
                         <Label id="group-expenses" text="3 260,00 €" styleClass="strong"/>

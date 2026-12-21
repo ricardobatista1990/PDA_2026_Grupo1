@@ -148,7 +148,29 @@ final class AgregadosController {
             corpo.getChildren().remove(vista.lookup(".responsive-actions"));
             barra.getChildren().add(botao("Membros e convites", () -> navegar.accept("membros")));
         } else {
-            painel(vista, estado, atual.getAgregado().getId(), navegar);
+            var grupo = atual.getAgregado();
+            var mes = new javafx.beans.property.SimpleObjectProperty<>(YearMonth.now());
+            var anterior = botao("‹", () -> mes.set(mes.get().minusMonths(1)));
+            var seguinte = botao("›", () -> mes.set(mes.get().plusMonths(1)));
+            anterior.setId("group-previous");
+            seguinte.setId("group-next");
+            anterior.setAccessibleText("Mês anterior");
+            seguinte.setAccessibleText("Mês seguinte");
+            var periodo = new Label();
+            periodo.setId("group-period");
+            periodo.setMinWidth(130);
+            periodo.setAlignment(javafx.geometry.Pos.CENTER);
+            var meses = new HBox(8, anterior, periodo, seguinte);
+            meses.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            barra.getChildren().add(meses);
+            var formato = java.time.format.DateTimeFormatter.ofPattern("MMMM uuuu", Locale.forLanguageTag("pt-PT"));
+            Runnable atualizar = () -> {
+                periodo.setText(mes.get().format(formato));
+                estado.setText(grupo.getNome());
+                painel(vista, estado, grupo.getId(), mes.get(), navegar);
+            };
+            mes.addListener((o, antes, agora) -> atualizar.run());
+            atualizar.run();
         }
     }
 
@@ -336,16 +358,18 @@ final class AgregadosController {
     private record DadosGrupo(Indicadores totais, boolean comPlano, ConfiguracaoAlertas alertas,
                               List<DespesaDivididaService.ParcelaPendente> parcelas) {}
 
-    private void painel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar) {
+    private void painel(BorderPane vista, Label estado, Long grupo, YearMonth mes, Consumer<String> navegar) {
         var servico = new DespesaDivididaService(conta.autenticacao());
+        var pedido = movimentos.partilhado();
         carregarPagina(vista, conta.usaPersistencia(), () -> {
-            var mes = YearMonth.now();
             var linhas = orcamentos.linhasPessoais();
             var totais = movimentos.indicadores(mes, linhas);
             boolean comPlano = linhas.stream().anyMatch(l -> l.getOrcamentoAnual().getAno() == mes.getYear());
             return new DadosGrupo(totais, comPlano, movimentos.configuracaoAlertas(movimentos.membro()),
                     servico.listarParcelasPendentes(grupo));
-        }, dados -> mostrarPainel(vista, estado, grupo, navegar, servico, dados));
+        }, dados -> {
+            if (movimentos.partilhado() == pedido) mostrarPainel(vista, estado, grupo, navegar, servico, dados);
+        });
     }
 
     static void limitarRubricas(VBox linhas, FlowPane acoes) {
@@ -385,19 +409,43 @@ final class AgregadosController {
         ((Label) vista.lookup("#group-income")).setText(moeda.format(totais.ganhos()));
         ((Label) vista.lookup("#group-expenses")).setText(moeda.format(totais.gastos()));
         var plano = (VBox) vista.lookup("#group-budget");
+        int indiceAnterior = plano.lookup("#group-category") instanceof ComboBox<?> atual
+                ? atual.getSelectionModel().getSelectedIndex() : 0;
         plano.getChildren().remove(1, plano.getChildren().size());
         var linhas = new VBox(12);
         plano.getChildren().add(linhas);
-        for (var rubrica : totais.rubricas()) {
-            linhas.getChildren().add(movimentos.linhaExecucao(rubrica, dados.alertas()));
-        }
-        if (totais.rubricas().isEmpty()) linhas.getChildren().add(mensagem("Sem valores neste mês."));
-        var acoesPlano = new FlowPane(12, 8, botao("Abrir orçamento", () -> navegar.accept("budget")));
-        acoesPlano.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        limitarRubricas(linhas, acoesPlano);
+        var filtro = new ComboBox<String>();
+        filtro.setId("group-category");
+        filtro.setAccessibleText("Categoria do orçamento comum");
+        filtro.getStyleClass().add("soft-field");
+        filtro.getItems().setAll("Todas as categorias", "↘ Gastos", "↗ Rendimentos");
+        filtro.getSelectionModel().select(indiceAnterior);
+        plano.getChildren().add(1, filtro);
+        var acoesPlano = new FlowPane(12, 8, botao("Abrir orçamento", () -> {
+            orcamentos.selecionarAno(totais.inicio().getYear());
+            navegar.accept("budget");
+        }));
+        Runnable filtrar = () -> {
+            linhas.getChildren().clear();
+            acoesPlano.getChildren().removeIf(n -> "group-budget-more".equals(n.getId()));
+            int indice = filtro.getSelectionModel().getSelectedIndex();
+            for (var rubrica : totais.rubricas()) {
+                if (indice != 0 && rubrica.rendimento() != (indice == 2)) continue;
+                var linha = movimentos.linhaExecucao(rubrica, dados.alertas());
+                var tipo = new Label(rubrica.rendimento() ? "↗ Rendimento" : "↘ Gasto");
+                tipo.getStyleClass().addAll("caption", rubrica.rendimento() ? "positive" : "negative");
+                linha.getChildren().add(0, tipo);
+                linhas.getChildren().add(linha);
+            }
+            if (linhas.getChildren().isEmpty()) linhas.getChildren().add(mensagem("Sem valores nesta seleção."));
+            limitarRubricas(linhas, acoesPlano);
+        };
+        filtro.setOnAction(e -> filtrar.run());
+        filtrar.run();
         plano.getChildren().add(acoesPlano);
         var despesas = (VBox) vista.lookup("#shared-expenses");
         despesas.getChildren().remove(1, despesas.getChildren().size());
+        despesas.getChildren().add(mensagem("Parcelas pendentes de todos os meses."));
         ((Button) vista.lookup("#go-registar-movimento")).setText("Registar movimento");
         var parcelas = dados.parcelas();
         if (avisoParcela != null) {

@@ -140,6 +140,18 @@ class NavegacaoIT {
         var dao = new RubricaDaoImpl();
         var agua = dao.inserir(new Rubrica("Água", tipos.procurarPorDesignacao(TipoRubrica.GASTO).orElseThrow()));
         dao.inserir(new Rubrica("Salário", tipos.procurarPorDesignacao(TipoRubrica.RENDIMENTO).orElseThrow()));
+        for (String email : new String[]{"", "teste@example.net"}) {
+            var tentativa = carregar("entrar", v -> conta.ligarEntrada(v, e -> fail("Entrada inesperada")));
+            aguardar(() -> ((Label) tentativa.lookup("#login-status")).getText().startsWith("Ligação disponível"));
+            naInterface(() -> {
+                ((TextField) tentativa.lookup("#login-email")).setText(email);
+                if (!email.isBlank()) ((TextField) tentativa.lookup("#login-password")).setText("Inválida");
+                ((Button) tentativa.lookup("#login-submit")).fire();
+                return null;
+            });
+            aguardar(() -> !tentativa.isDisabled());
+            assertTrue(naInterface(() -> tentativa.lookup("#login-status").getStyleClass().contains("feedback-error")));
+        }
         var entrou = new CountDownLatch(1);
         naInterface(() -> {
             BorderPane login = FXMLLoader.load(getClass().getResource("entrar.fxml"));
@@ -213,6 +225,7 @@ class NavegacaoIT {
         verificarClassificacaoWorten(conta, agua.getTipoRubrica());
         verificarConsultaDoPdf(conta);
         verificarTrocaDeAgregado(conta, agua);
+        ensaio(conta, agua);
     }
 
     private BorderPane carregar(String ficheiro, java.util.function.Consumer<BorderPane> ligar) throws Exception {
@@ -321,6 +334,52 @@ class NavegacaoIT {
             assertTrue(nova.isVisible());
             return null;
         });
+        var janela = naInterface(() -> {
+            var palco = new javafx.stage.Stage();
+            palco.setScene(vista.getScene());
+            palco.show();
+            novaMeta(vista, "Viagem", "300", java.time.LocalDate.now().plusDays(2));
+            return palco;
+        });
+        try {
+            aguardar(() -> vista.lookup("#goal-cards .goal-entry") != null && vista.lookup("#page-load-status") == null);
+            naInterface(() -> {
+                acaoMeta(vista, "Editar").fire();
+                novaMeta(vista, "Viagem revista", "450", java.time.LocalDate.now().minusDays(1));
+                return null;
+            });
+            aguardar(() -> vista.lookup("#page-load-status") == null && vista.lookupAll("#goal-cards .label").stream()
+                    .anyMatch(n -> "Viagem revista".equals(((Label)n).getText())));
+            naInterface(() -> {
+                assertTrue(vista.lookupAll("#goal-cards .label").stream()
+                        .anyMatch(n -> ((Label)n).getText().contains("450,00")));
+                assertTrue(vista.lookupAll("#goal-cards .label").stream()
+                        .anyMatch(n -> ((Label)n).getText().contains("Prazo ultrapassado")));
+                Platform.runLater(() -> {
+                    var caixa = javafx.stage.Window.getWindows().stream().map(w -> w.getScene().getRoot())
+                            .filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst().orElseThrow();
+                    ((Button) caixa.lookupButton(ButtonType.OK)).fire();
+                });
+                acaoMeta(vista, "Desativar").fire();
+                return null;
+            });
+            aguardar(() -> vista.lookup("#goal-inactive .goal-entry") != null);
+        } finally {
+            naInterface(() -> { janela.close(); return null; });
+        }
+    }
+
+    private Button acaoMeta(BorderPane vista, String texto) {
+        return vista.lookupAll("#goal-cards .button").stream().filter(n -> n instanceof Button b && texto.equals(b.getText()))
+                .map(Button.class::cast).findFirst().orElseThrow();
+    }
+
+    private void novaMeta(BorderPane vista, String nome, String alvo, java.time.LocalDate prazo) {
+        if (vista.lookup("#goal-new").isVisible()) ((Button) vista.lookup("#goal-new")).fire();
+        ((TextField) vista.lookup("#goal-description")).setText(nome);
+        ((TextField) vista.lookup("#goal-target")).setText(alvo);
+        ((DatePicker) vista.lookup("#goal-deadline")).setValue(prazo);
+        ((Button) vista.lookup("#goal-save")).fire();
     }
 
     private void verificarConsultaDoPdf(ContaController conta) throws Exception {
@@ -472,6 +531,7 @@ class NavegacaoIT {
         naInterface(() -> {
             assertNotNull(perfil.lookup("#logout"));
             assertNotNull(perfil.lookup("#go-definicoes"));
+            assertTrue(((Label) formulario.lookup("#page-subtitle")).getText().startsWith("Pessoal"));
             assertNotNull(formulario.lookup("#movement-commercial-name"));
             assertNotNull(formulario.lookup("#supplier-nif"));
             assertNull(formulario.lookup("#supplier-cae"));
@@ -625,6 +685,11 @@ class NavegacaoIT {
             var grafico = (LineChart<?, ?>) analise.lookup("#monthly-expenses-chart");
             assertEquals(6, grafico.getData().get(0).getData().size());
             assertTrue(grafico.getAccessibleText().contains("13,20"));
+            medida.getSelectionModel().select(1);
+            assertEquals("Rendimentos", grafico.getData().get(0).getName());
+            assertTrue(grafico.getStyleClass().contains("chart-income"));
+            medida.getSelectionModel().selectFirst();
+            assertTrue(grafico.getStyleClass().contains("chart-expense"));
             medida.getSelectionModel().selectLast();
             assertEquals("Saldo", grafico.getData().get(0).getName());
             var mesAtual = grafico.getData().get(0).getData().get(5);
@@ -690,6 +755,517 @@ class NavegacaoIT {
         });
     }
 
+    private static void responderDialogo(ButtonType resposta) {
+        Platform.runLater(() -> {
+            var caixa = javafx.stage.Window.getWindows().stream().map(w -> w.getScene().getRoot())
+                    .filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst().orElseThrow();
+            ((Button) caixa.lookupButton(resposta)).fire();
+        });
+    }
+
+    private static void captura(javafx.scene.Node no, String nome) throws Exception {
+        if (!Boolean.getBoolean("view.capturas")) return;
+        no.getScene().getRoot().applyCss();
+        no.getScene().getRoot().layout();
+        var img = no.snapshot(null, null);
+        int w = (int) img.getWidth(), h = (int) img.getHeight();
+        var saida = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) saida.setRGB(x, y, img.getPixelReader().getArgb(x, y));
+        javax.imageio.ImageIO.write(saida, "png", new java.io.File("target/" + nome + ".png"));
+    }
+
+    private void reverPdf(MovimentosController movimentos) throws Exception {
+        var pasta = java.nio.file.Files.createTempDirectory("view-faturas");
+        for (String nome : new String[]{"a.pdf","a.pdf","b.pdf"}) {
+            var pdf = pasta.resolve(nome);
+            try (var doc = new org.apache.pdfbox.pdmodel.PDDocument()) {
+                var folha = new org.apache.pdfbox.pdmodel.PDPage();
+                doc.addPage(folha);
+                try (var c = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, folha)) {
+                    c.beginText();
+                    c.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                            org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                    c.newLineAtOffset(50, 700);
+                    c.showText("Fatura de teste " + nome + " 31/12/2026 Total 100,00 EUR");
+                    c.endText();
+                }
+                doc.save(pdf.toFile());
+            }
+            var destino = new CompletableFuture<String>();
+            var formulario = carregar("registar-movimento", v -> {
+                ValidacaoCampos.configurarData(v, "movement-date", null);
+                @SuppressWarnings("unchecked")
+                var tipos = (ComboBox<String>) v.lookup("#movement-type");
+                tipos.getItems().setAll(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO);
+                movimentos.ligarFormulario(v, destino::complete, documento -> {
+                    documento.selecionar(pdf);
+                    return pdf;
+                });
+            });
+            aguardar(() -> !formulario.lookup("#movement-save").isDisabled());
+            naInterface(() -> {
+                assertTrue(((Label) formulario.lookup("#page-subtitle")).getText().contains("Família Silva"));
+                var data = (DatePicker) formulario.lookup("#movement-date");
+                var tipo = (ComboBox<?>) formulario.lookup("#movement-type");
+                if (tipo.getValue() == null) {
+                    assertNull(data.getValue());
+                    tipo.getSelectionModel().selectFirst();
+                    ((TextField) formulario.lookup("#movement-description")).setText("Compra revista");
+                    var lista = (ComboBox<?>) formulario.lookup("#movement-rubric");
+                    for (int i = 0; i < lista.getItems().size(); i++) {
+                        if ("Supermercado".equals(((Rubrica) lista.getItems().get(i)).getNome())) lista.getSelectionModel().select(i);
+                    }
+                    ((CheckBox) formulario.lookup("#movement-necessary")).setSelected(true);
+                } else {
+                    assertEquals("01/01/2027", data.getEditor().getText());
+                    assertEquals("Loja revista", ((TextField) formulario.lookup("#movement-commercial-name")).getText());
+                    assertEquals("99,00", ((TextField) formulario.lookup("#movement-amount")).getText());
+                }
+                ((Button) formulario.lookup("#movement-pdf")).fire();
+                return null;
+            });
+            assertEquals("ocr-preview", destino.get(10, TimeUnit.SECONDS));
+            var previa = carregar("ocr-preview", v -> {
+                ValidacaoCampos.configurarData(v, "ocr-date", null);
+                movimentos.ligarLeitura(v, e -> {});
+            });
+            naInterface(() -> {
+                assertEquals("Compra revista", ((TextField) previa.lookup("#ocr-description")).getText());
+                ((DatePicker) previa.lookup("#ocr-date")).getEditor().setText("01/01/2027");
+                ((TextField) previa.lookup("#ocr-amount")).setText("99,00");
+                ((TextField) previa.lookup("#ocr-supplier")).setText("Loja revista");
+                if ("b.pdf".equals(nome)) {
+                    ((DatePicker) previa.lookup("#ocr-date")).getEditor().setText("31/12/2026");
+                    ((TextField) previa.lookup("#ocr-amount")).setText("100,00");
+                    ((TextField) previa.lookup("#ocr-supplier")).setText("Mercado");
+                }
+                captura(previa.lookup("#ocr-status").getParent(), "fatura");
+                ((Button) previa.lookup("#ocr-apply")).fire();
+                return null;
+            });
+        }
+        var destino = new CompletableFuture<String>();
+        var finalizado = carregar("registar-movimento", v -> {
+            ValidacaoCampos.configurarData(v, "movement-date", null);
+            @SuppressWarnings("unchecked")
+            var tipos = (ComboBox<String>) v.lookup("#movement-type");
+            tipos.getItems().setAll(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO);
+            movimentos.ligarFormulario(v, destino::complete);
+        });
+        aguardar(() -> !finalizado.lookup("#movement-save").isDisabled());
+        var dono = naInterface(() -> {
+            var palco = new javafx.stage.Stage();
+            palco.setScene(finalizado.getScene());
+            palco.show();
+            return palco;
+        });
+        try {
+            naInterface(() -> {
+                assertTrue(((CheckBox) finalizado.lookup("#movement-necessary")).isSelected());
+                assertEquals("Supermercado", ((Rubrica) ((ComboBox<?>) finalizado.lookup("#movement-rubric")).getValue()).getNome());
+                assertEquals("31/12/2026", ((DatePicker) finalizado.lookup("#movement-date")).getEditor().getText());
+                var rever = (Button) finalizado.lookup("#movement-save");
+                responderDialogo(ButtonType.CANCEL);
+                rever.fire();
+                assertFalse(destino.isDone());
+                responderDialogo(ButtonType.OK);
+                rever.fire();
+                return null;
+            });
+            assertEquals("movimento-detalhe", destino.get(10, TimeUnit.SECONDS));
+        } finally {
+            naInterface(() -> { dono.close(); return null; });
+        }
+        java.nio.file.Files.delete(pasta.resolve("a.pdf"));
+        java.nio.file.Files.delete(pasta.resolve("b.pdf"));
+        java.nio.file.Files.delete(pasta);
+    }
+
+    private void ensaio(ContaController conta, Rubrica base) throws Exception {
+        var familia = conta.servicos().agregados().criarAgregadoPersistido("Família Silva");
+        var casa = familia.getAgregado();
+        var pessoal = conta.membroPersistido().getAgregado();
+        var movimentos = new MovimentosController(conta);
+        var servico = new MovimentoService(conta.autenticacao());
+        var dez = java.time.YearMonth.of(2026, 12);
+        var jan = dez.plusMonths(1);
+        var compras = new RubricaDaoImpl().inserir(new Rubrica("Supermercado", base.getTipoRubrica()));
+        var net = new RubricaDaoImpl().inserir(new Rubrica("Internet e telefone", base.getTipoRubrica()));
+        var planos = new OrcamentoService(conta.autenticacao());
+        movimentos.selecionarAgregado(familia.getMembroGestor());
+        var editor = new OrcamentosController(movimentos);
+        var manual = new CompletableFuture<String>();
+        var iniciar = carregar("orcamento", v -> editor.ligarResumo(v, manual::complete));
+        naInterface(() -> {
+            ((Button) iniciar.lookup("#budget-new")).fire();
+            var anos = (ComboBox<?>) iniciar.lookup("#budget-new-year");
+            anos.getSelectionModel().select(anos.getItems().indexOf(2026));
+            ((Button) iniciar.lookup("#budget-manual")).fire();
+            return null;
+        });
+        assertEquals("orcamento-detalhe", manual.get(5, TimeUnit.SECONDS));
+        var criado = new CompletableFuture<String>();
+        var vazio = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, criado::complete));
+        naInterface(() -> {
+            vazio.lookupAll(".button").stream().filter(n -> n instanceof Button b && b.getText().startsWith("Criar orçamento para 2026"))
+                    .map(Button.class::cast).findFirst().orElseThrow().fire();
+            return null;
+        });
+        assertEquals("orcamento-detalhe", criado.get(5, TimeUnit.SECONDS));
+        var plano = planos.consultarParaGestao(casa.getId(), 2026).orElseThrow();
+        planos.adicionarLinha(plano.getId(), net.getId(), new java.math.BigDecimal("240"));
+        var supermercado = planos.adicionarLinha(plano.getId(), compras.getId(), new java.math.BigDecimal("120"));
+        editor.selecionarAno(2026);
+        var mudou = new CompletableFuture<String>();
+        var painel = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, mudou::complete));
+        aguardar(() -> ((ComboBox<?>) painel.lookup("#budget-line-rubric")).getItems().size() >= 2);
+        naInterface(() -> {
+            var caixa = (ComboBox<?>) painel.lookup("#budget-line-rubric");
+            caixa.getSelectionModel().select(1);
+            assertEquals("Supermercado", ((Rubrica) caixa.getValue()).getNome());
+            var valor = (TextField) painel.lookup("#annual-value-" + supermercado.getId());
+            var guardar = (Button) painel.lookup("#budget-save-values");
+            assertTrue(guardar.isDisabled());
+            valor.setText("abc");
+            assertTrue(guardar.isDisabled());
+            assertTrue(valor.getStyleClass().contains("input-invalid"));
+            valor.setText("240");
+            ((Button) painel.lookup("#budget-sort-name")).fire();
+            assertEquals("240", valor.getText());
+            assertEquals("Supermercado", ((Rubrica) caixa.getValue()).getNome());
+            assertFalse(guardar.isDisabled());
+            guardar.fire();
+            return null;
+        });
+        assertEquals("orcamento-detalhe", mudou.get(5, TimeUnit.SECONDS));
+        var confirmado = new CompletableFuture<String>();
+        var depois = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, confirmado::complete));
+        aguardar(() -> ((ComboBox<?>) depois.lookup("#budget-line-rubric")).getValue() != null);
+        assertEquals("Supermercado", naInterface(() -> ((Rubrica) ((ComboBox<?>) depois.lookup("#budget-line-rubric")).getValue()).getNome()));
+        assertEquals("240,00", naInterface(() -> ((TextField) depois.lookup("#annual-value-" + supermercado.getId())).getText()));
+        assertTrue(naInterface(() -> ((Label) ((HBox) ((GridPane) depois.lookup("#annual-month-projection"))
+                .getChildren().get(0)).getChildren().get(2)).getText().contains("20,00")));
+        naInterface(() -> { captura(depois.lookup("#budget-table"), "orcamento"); return null; });
+        var confirmacao = naInterface(() -> {
+            var dono = new javafx.stage.Stage();
+            dono.setScene(depois.getScene());
+            dono.show();
+            responderDialogo(ButtonType.OK);
+            ((Button) depois.lookup("#budget-confirm")).fire();
+            return dono;
+        });
+        try {
+            assertEquals("orcamento-detalhe", confirmado.get(5, TimeUnit.SECONDS));
+        } finally {
+            naInterface(() -> { confirmacao.close(); return null; });
+        }
+        var consulta = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, e -> {}));
+        assertNull(naInterface(() -> consulta.lookup("#budget-save-values")));
+        assertTrue(naInterface(() -> consulta.lookupAll("#budget-detail-summary .label").stream()
+                .anyMatch(n -> ((Label)n).getText().contains("Confirmado (aberto)"))));
+        reverPdf(movimentos);
+        var gerado = new CompletableFuture<String>();
+        var resumo = carregar("orcamento", v -> editor.ligarResumo(v, gerado::complete));
+        var janela = naInterface(() -> {
+            var palco = new javafx.stage.Stage();
+            palco.setScene(resumo.getScene());
+            palco.show();
+            ((Button) resumo.lookup("#budget-new")).fire();
+            var anos = (ComboBox<?>) resumo.lookup("#budget-new-year");
+            anos.getSelectionModel().select(anos.getItems().indexOf(2027));
+            ((Button) resumo.lookup("#budget-generate")).fire();
+            return palco;
+        });
+        try {
+            aguardar(() -> javafx.stage.Window.getWindows().stream().anyMatch(w -> w.getScene().getRoot() instanceof DialogPane));
+            naInterface(() -> {
+                var caixa = javafx.stage.Window.getWindows().stream().map(w -> w.getScene().getRoot())
+                        .filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst().orElseThrow();
+                assertTrue(caixa.getHeaderText().contains("2027"));
+                ((Button) caixa.lookupButton(ButtonType.OK)).fire();
+                return null;
+            });
+            assertEquals("orcamento-detalhe", gerado.get(10, TimeUnit.SECONDS));
+        } finally {
+            naInterface(() -> { janela.close(); return null; });
+        }
+        var seguinte = planos.consultarParaGestao(casa.getId(), 2027).orElseThrow();
+        assertFalse(seguinte.isConfirmado());
+        planos.confirmarOrcamento(seguinte.getId());
+        movimentos.selecionarAgregado(null);
+        var antes = movimentos.indicadores(jan, java.util.List.of()).gastos();
+        var primeiro = conta.servicos().exportarMovimentos.exportar(casa.getId(),
+                new com.gestaofinanceira.service.exportarmovimentos.FiltroMovimentos());
+        assertEquals(1, primeiro.getQuantidade());
+        var compra = primeiro.getMovimentos().get(0);
+        assertEquals("b.pdf", conta.servicos().faturas.consultarReferenciaPdf(casa.getId(), compra.getId()).orElseThrow().nomeFicheiro());
+        for (int i = 0; i < 4; i++) {
+            if (i == 1) servico.registarMovimento(casa, net, new java.math.BigDecimal("20"), jan.atDay(1), "Internet", null, true);
+            if (i == 2) servico.registarMovimento(pessoal, compras, new java.math.BigDecimal("7"), jan.atDay(1), "Pessoal", null, false);
+            if (i == 3) {
+                movimentos.selecionarAgregado(familia.getMembroGestor());
+                var filtro = new com.gestaofinanceira.service.exportarmovimentos.FiltroMovimentos()
+                        .periodo(dez.atDay(1), dez.atEndOfMonth());
+                var csv = conta.servicos().exportarMovimentos.exportar(casa.getId(), filtro).getConteudo();
+                assertTrue(csv.contains("Nome comercial") && csv.contains("Mercado"));
+                var fechos = conta.servicos().fechos;
+                var agora = java.time.LocalDateTime.of(2028, 1, 1, 12, 0);
+                fechos.fecharMes(casa.getId(), jan, agora);
+                assertThrows(IllegalArgumentException.class, () -> servico.alterarMovimento(compra, compras,
+                        compra.getValor(), jan.atDay(1), "Compra", null, true));
+                fechos.reabrirMes(casa.getId(), jan, agora.plusDays(1));
+                fechos.fecharMes(casa.getId(), dez, agora.plusDays(2));
+                assertThrows(IllegalArgumentException.class, () -> servico.alterarMovimento(compra, compras,
+                        compra.getValor(), jan.atDay(1), "Compra", null, true));
+                verificarBloqueio(movimentos);
+                fechos.reabrirMes(casa.getId(), dez, agora.plusDays(3));
+                conta.autenticacao().terminarSessao();
+                conta.autenticacao().iniciarSessaoPersistida("teste@example.net", "SenhaFicticia123!");
+                servico.alterarMovimento(compra, compras, compra.getValor(), jan.atDay(1), "Compra", null, true);
+            }
+            movimentos.selecionarAgregado(familia.getMembroGestor());
+            var d = movimentos.indicadores(dez, editor.linhasPessoais()).gastos();
+            var j = movimentos.indicadores(jan, editor.linhasPessoais()).gastos();
+            if (i >= 2) {
+                var grupo = new AgregadosController(conta, movimentos, editor);
+                var painelGrupo = carregar("agregado", v -> grupo.ligar(v, "group", e -> {}));
+                var periodo = java.time.YearMonth.now();
+                while (!periodo.equals(dez)) {
+                    boolean avancar = periodo.isBefore(dez);
+                    naInterface(() -> {
+                        ((Button) painelGrupo.lookup(avancar ? "#group-next" : "#group-previous")).fire();
+                        return null;
+                    });
+                    aguardar(() -> painelGrupo.lookup("#page-load-status") == null);
+                    periodo = periodo.plusMonths(avancar ? 1 : -1);
+                }
+                String esperado = i == 3 ? "0,00" : "100,00";
+                assertTrue(naInterface(() -> ((Label) painelGrupo.lookup("#group-expenses")).getText().startsWith(esperado)));
+                naInterface(() -> { ((Button) painelGrupo.lookup("#group-next")).fire(); return null; });
+                aguardar(() -> painelGrupo.lookup("#page-load-status") == null);
+                String janeiro = i == 3 ? "120,00" : "20,00";
+                assertTrue(naInterface(() -> ((Label) painelGrupo.lookup("#group-expenses")).getText().startsWith(janeiro)));
+                naInterface(() -> { captura(painelGrupo.lookup("#group-grid"), "grupo"); return null; });
+                var dezembro = conta.servicos().exportarMovimentos.exportar(casa.getId(),
+                        new com.gestaofinanceira.service.exportarmovimentos.FiltroMovimentos().periodo(dez.atDay(1), dez.atEndOfMonth()));
+                assertEquals(i == 3 ? 0 : 1, dezembro.getQuantidade());
+                var historico = carregar("movimentos", v -> movimentos.ligarHistorico(v, e -> {}));
+                assertEquals("2", naInterface(() -> ((Label) historico.lookup("#movement-count")).getText()));
+                var analise = carregar("analise", v -> editor.ligarAnalise(v, e -> {}));
+                naInterface(() -> {
+                    var anos = (ComboBox<?>) analise.lookup("#analysis-year");
+                    anos.getSelectionModel().select(anos.getItems().indexOf(2027));
+                    ((ComboBox<?>) analise.lookup("#analysis-month")).getSelectionModel().selectFirst();
+                    var alertas = analise.lookup("#forecast-alerts");
+                    assertTrue(alertas.lookupAll(".label").stream().anyMatch(n -> ((Label)n).getText().contains("01/01/2027")));
+                    var grid = (GridPane) analise.lookup("#analysis-grid");
+                    captura(grid, "analise");
+                    new LayoutResponsivo().atualizar(analise, "analysis", 800);
+                    analise.resize(800, 620);
+                    analise.applyCss();
+                    analise.layout();
+                    captura(analise.lookup("#forecast-alerts"), "estreito");
+                    return null;
+                });
+            }
+            movimentos.selecionarAgregado(null);
+            var p = movimentos.indicadores(jan, editor.linhasPessoais()).gastos().subtract(antes);
+            System.out.println("Ensaio " + i + " " + d + " / " + j + " / " + p);
+            assertEquals(i == 3 ? 0 : 100, d.intValueExact());
+            assertEquals(new int[]{0,20,20,120}[i], j.intValueExact());
+            assertEquals(i < 2 ? 0 : 7, p.intValueExact());
+        }
+        movimentos.selecionarAgregado(familia.getMembroGestor());
+        var fechos = conta.servicos().fechos;
+        var agora = java.time.LocalDateTime.of(2028, 2, 1, 12, 0);
+        for (int mes = 1; mes <= 12; mes++) fechos.fecharMes(casa.getId(), dez.withMonth(mes), agora);
+        fechos.fecharAno(casa.getId(), 2026, agora.plusDays(1));
+        editor.selecionarAno(2026);
+        var fechado = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, e -> {}));
+        assertNull(naInterface(() -> fechado.lookup("#budget-confirm")));
+        assertTrue(naInterface(() -> fechado.lookupAll("#budget-detail-summary .label").stream()
+                .anyMatch(n -> ((Label)n).getText().contains("Fechado"))));
+        verificarBloqueio(movimentos);
+        var exportar = carregar("orcamento-exportar", editor::ligarExportacao);
+        naInterface(() -> {
+            assertTrue(((ComboBox<?>) exportar.lookup("#export-period")).getValue().toString().contains("2026"));
+            var mensal = (CheckBox) exportar.lookup("#budget-export-monthly");
+            var previa = (Button) exportar.lookup("#budget-export-preview");
+            previa.fire();
+            var longo = ((TextArea) exportar.lookup("#budget-export-state .text-area")).getText();
+            mensal.fire();
+            previa.fire();
+            var curto = ((TextArea) exportar.lookup("#budget-export-state .text-area")).getText();
+            assertTrue(longo.length() > curto.length());
+            assertTrue(curto.contains("Supermercado") && curto.contains("240,00"));
+            return null;
+        });
+        var encerrado = planos.consultarParaGestao(casa.getId(), 2026).orElseThrow();
+        var linhasPdf = new java.util.ArrayList<>(planos.consultarDetalhe(plano.getId()));
+        for (int i = 0; i < 10; i++) {
+            var r = new Rubrica("Rubrica de ensaio " + i, net.getTipoRubrica());
+            linhasPdf.add(new com.gestaofinanceira.model.orcamento.LinhaOrcamento(null, encerrado, r, java.math.BigDecimal.TEN, null));
+        }
+        var pdf = new com.gestaofinanceira.service.exportarorcamento.ExportarOrcamentoService()
+                .gerarPdf(encerrado, linhasPdf, true);
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf)) {
+            assertTrue(doc.getNumberOfPages() > 1);
+            for (int i = 1; i <= doc.getNumberOfPages(); i++) {
+                var extrator = new org.apache.pdfbox.text.PDFTextStripper();
+                extrator.setStartPage(i);
+                extrator.setEndPage(i);
+                var pagina = extrator.getText(doc);
+                assertTrue(pagina.toLowerCase(java.util.Locale.ROOT).contains("margem"));
+                assertTrue(pagina.contains("2026") && pagina.contains("Fechado"));
+                System.out.println("PDF · página " + i + " · " + pagina.lines().findFirst().orElse(""));
+            }
+            var texto = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
+            assertTrue(texto.contains("Supermercado") && texto.contains("240,00"));
+        }
+        var lote = planos.criarOrcamento(casa.getId(), 2028);
+        var um = planos.adicionarLinha(lote.getId(), net.getId(), java.math.BigDecimal.TEN);
+        var dois = planos.adicionarLinha(lote.getId(), compras.getId(), java.math.BigDecimal.TEN);
+        var tres = planos.adicionarLinha(lote.getId(), base.getId(), java.math.BigDecimal.TEN);
+        editor.selecionarAno(2028);
+        var salvo = new CompletableFuture<String>();
+        var conjunto = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, salvo::complete));
+        aguardar(() -> ((ComboBox<?>) conjunto.lookup("#budget-line-rubric")).getValue() != null);
+        naInterface(() -> {
+            var meio = (TextField) conjunto.lookup("#annual-value-" + dois.getId());
+            ((TextField) conjunto.lookup("#annual-value-" + um.getId())).setText("120");
+            meio.setText("-1");
+            ((TextField) conjunto.lookup("#annual-value-" + tres.getId())).setText("360");
+            var guardar = (Button) conjunto.lookup("#budget-save-values");
+            assertTrue(guardar.isDisabled());
+            assertTrue(conjunto.lookup("#budget-confirm").isDisabled());
+            assertTrue(meio.getStyleClass().contains("input-invalid"));
+            meio.setText("240");
+            guardar.fire();
+            return null;
+        });
+        aguardar(() -> !conjunto.isDisabled());
+        if (salvo.isDone()) {
+            assertEquals("orcamento-detalhe", salvo.get());
+            assertEquals(java.util.List.of(120,240,360), planos.consultarDetalhe(lote.getId()).stream()
+                    .map(l -> l.getValorPrevisto().intValueExact()).sorted().toList());
+            System.out.println("Lote integrado · três linhas gravadas");
+        } else {
+            assertTrue(naInterface(() -> conjunto.lookupAll("#budget-table .label").stream()
+                    .anyMatch(n -> ((Label)n).getText().contains("Nenhum valor foi gravado"))));
+            assertTrue(planos.consultarDetalhe(lote.getId()).stream().allMatch(l -> l.getValorPrevisto().intValueExact() == 10));
+            assertEquals("240", naInterface(() -> ((TextField) conjunto.lookup("#annual-value-" + dois.getId())).getText()));
+            System.out.println("Sem API de lote · alterações preservadas no formulário");
+        }
+        verificarMembro(conta, casa.getId(), net);
+    }
+
+    private void verificarMembro(ContaController gestor, Long id, Rubrica rubrica) throws Exception {
+        var outra = new ContaController();
+        outra.ativarPersistencia();
+        var email = "membro@example.invalid";
+        outra.autenticacao().registarContaPersistida("Membro Teste", email, "SenhaFicticia123!");
+        var canal = new com.gestaofinanceira.service.gerirconvites.EmailConvite((destino, modelo, campos) -> {},
+                new com.gestaofinanceira.model.notificacao.TemplateNotificacao());
+        var convite = com.gestaofinanceira.service.gerirconvites.GerirConvitesService
+                .paraMySql(gestor.autenticacao(), canal).convidarAdultoPersistido(id, email);
+        var entrou = new CompletableFuture<String>();
+        var login = carregar("entrar", v -> outra.ligarEntrada(v, entrou::complete));
+        naInterface(() -> {
+            ((TextField) login.lookup("#login-email")).setText(email);
+            ((TextField) login.lookup("#login-password")).setText("SenhaFicticia123!");
+            ((Button) login.lookup("#login-submit")).fire();
+            return null;
+        });
+        entrou.get(10, TimeUnit.SECONDS);
+        com.gestaofinanceira.service.gerirconvites.GerirConvitesService.paraMySql(outra.autenticacao(), canal)
+                .responderConvitePersistido(convite.conviteId(), true);
+        var propostas = outra.servicos().propostas;
+        propostas.responderProposta(propostas.listarPropostasPendentes().get(0), true);
+        var detalhe = outra.servicos().agregados().consultarAgregadoPersistido(id);
+        var membro = detalhe.getMembrosAtivos().stream().filter(m -> m.getUtilizador().getId()
+                .equals(outra.membroPersistido().getUtilizador().getId())).findFirst().orElseThrow();
+        var mov = new MovimentosController(outra);
+        mov.selecionarAgregado(membro);
+        assertFalse(mov.gestorAtual());
+        verificarBloqueio(mov);
+        var orc = new OrcamentosController(mov);
+        orc.selecionarAno(2027);
+        var painel = carregar("orcamento-detalhe", v -> orc.ligarDetalhe(v, e -> {}));
+        assertNull(naInterface(() -> painel.lookup("#budget-confirm")));
+        assertNull(naInterface(() -> painel.lookup("#budget-save-values")));
+        var jan = java.time.YearMonth.of(2027, 1);
+        var servico = new MovimentoService(gestor.autenticacao());
+        var pessoal = new MovimentosController(gestor);
+        var antes = pessoal.indicadores(jan, java.util.List.of()).gastos();
+        naInterface(() -> {
+            var janela = new javafx.stage.Stage();
+            janela.setScene(painel.getScene());
+            janela.show();
+            try {
+                responderDialogo(ButtonType.CANCEL);
+                assertNull(DivisaoView.escolher(painel, detalhe.getMembrosAtivos(), true));
+            } finally { janela.close(); }
+            return null;
+        });
+        servico.registarDespesaDivididaPorIgual(detalhe.getAgregado(), rubrica, new java.math.BigDecimal("100"),
+                jan.atDay(2), "Compra partilhada", null, true, null,
+                detalhe.getMembrosAtivos().stream().map(m -> m.getUtilizador()).toList());
+        assertEquals(220, mov.indicadores(jan, orc.linhasPessoais()).gastos().intValueExact());
+        assertEquals(antes, pessoal.indicadores(jan, java.util.List.of()).gastos());
+        mov.selecionarAgregado(null);
+        assertEquals(0, mov.indicadores(jan, java.util.List.of()).gastos().signum());
+        mov.selecionarAgregado(membro);
+        var analise = carregar("analise", v -> orc.ligarAnalise(v, e -> {}));
+        naInterface(() -> {
+            var anos = (ComboBox<?>) analise.lookup("#analysis-year");
+            anos.getSelectionModel().select(anos.getItems().indexOf(2027));
+            ((ComboBox<?>) analise.lookup("#analysis-month")).getSelectionModel().selectFirst();
+            ((Button) analise.lookup("#analysis-expand")).fire();
+            var avisos = analise.lookup("#forecast-alerts");
+            assertTrue(avisos.lookupAll(".label").stream().anyMatch(n -> ((Label)n).getText().contains("Excesso 100,00")));
+            captura(avisos, "excesso");
+            return null;
+        });
+        var inicio = java.time.LocalDate.of(2027, 12, 1);
+        servico.registarSerie(detalhe.getAgregado(), rubrica, java.math.BigDecimal.TEN, "Série", null, true,
+                gestor.servicos().periodicidadeDao.listarTodos().get(0).getId(), inicio, inicio.plusMonths(1),
+                inicio.plusMonths(1), gestor.servicos().recorrencias);
+        mov.selecionarAgregado(membro);
+        for (int i = 0; i < 2; i++) assertEquals(10, mov.indicadores(java.time.YearMonth.from(inicio.plusMonths(i)),
+                orc.linhasPessoais()).gastos().intValueExact());
+        for (int i = 0; i < 50; i++) servico.registarMovimento(detalhe.getAgregado(), rubrica,
+                java.math.BigDecimal.ONE, jan.atDay(3), "Histórico " + i, null, false);
+        var historico = carregar("movimentos", v -> mov.ligarHistorico(v, e -> {}));
+        naInterface(() -> {
+            var paginas = (HBox) historico.lookup("#movement-pages");
+            assertTrue(paginas.isVisible());
+            assertEquals(50, historico.lookupAll("#movement-rows .history-row").size());
+            ((Button) paginas.getChildren().get(2)).fire();
+            assertEquals(5, historico.lookupAll("#movement-rows .history-row").size());
+            ((Button) paginas.getChildren().get(0)).fire();
+            assertEquals(50, historico.lookupAll("#movement-rows .history-row").size());
+            return null;
+        });
+    }
+
+    private void verificarBloqueio(MovimentosController movimentos) throws Exception {
+        var formulario = carregar("registar-movimento", v -> {
+            ValidacaoCampos.configurarData(v, "movement-date", null);
+            movimentos.ligarFormulario(v, e -> {});
+        });
+        aguardar(() -> !formulario.lookup("#movement-save").isDisabled());
+        naInterface(() -> {
+            var campo = ((DatePicker) formulario.lookup("#movement-date")).getEditor();
+            var bloqueio = formulario.lookup("#movement-locked");
+            campo.setText("31/12/2026");
+            assertTrue(bloqueio.isVisible());
+            campo.setText("01/01/2027");
+            assertFalse(bloqueio.isVisible());
+            return null;
+        });
+    }
+
     private void verificarTrocaDeAgregado(ContaController conta, Rubrica agua) throws Exception {
         var movimentos = new MovimentosController(conta);
         var grupos = new AgregadosController(conta, movimentos, new OrcamentosController(movimentos));
@@ -709,6 +1285,11 @@ class NavegacaoIT {
         naInterface(() -> {
             var gruposAtivos = (ComboBox<?>) painel.lookup("#group-selector");
             assertEquals(2, gruposAtivos.getItems().size());
+            var filtro = (ComboBox<?>) painel.lookup("#group-category");
+            filtro.getSelectionModel().selectLast();
+            assertTrue(painel.lookupAll("#group-budget .budget-row").isEmpty());
+            filtro.getSelectionModel().select(1);
+            assertFalse(painel.lookupAll("#group-budget .budget-row").isEmpty());
             assertEquals("Primeira casa", gruposAtivos.getValue().toString());
             gruposAtivos.getSelectionModel().select(1 - gruposAtivos.getSelectionModel().getSelectedIndex());
             assertEquals(segundo.getId(), movimentos.partilhado().getAgregado().getId());

@@ -56,6 +56,7 @@
                     <VBox spacing="8" styleClass="card" GridPane.columnIndex="1"><Label text="Partilha e divisão" styleClass="section-title"/><CheckBox id="movement-share-toggle" text="Dividir esta despesa com o agregado"/><Label text="Método de divisão" styleClass="caption, muted"/><ComboBox id="movement-split" maxWidth="Infinity" styleClass="soft-field"/><CheckBox id="movement-visible" text="Visível para os outros membros do agregado" selected="true"/><Label text="A visibilidade controla quem pode consultar o movimento; não altera a divisão." wrapText="true" styleClass="caption, muted"/></VBox>
                 </GridPane></content>
             </TitledPane>
+            <Label id="movement-locked" visible="false" managed="false" wrapText="true" styleClass="soft-summary, negative" text="Movimento não guardado. Confirma a data do documento e consulta o gestor sobre o fecho do período."/>
             <Label id="movement-form-status" wrapText="true" styleClass="small, muted"/><FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-movements" text="Cancelar" styleClass="outline-button"/><Button id="movement-save" text="Rever movimento" styleClass="action-button"/></FlowPane>
         </VBox>
     </VBox></center>
