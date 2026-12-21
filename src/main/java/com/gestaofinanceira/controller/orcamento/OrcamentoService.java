@@ -128,6 +128,18 @@ public final class OrcamentoService {
         return alterarValores(orcamentoId, java.util.Collections.singletonMap(linhaId, novoValorAnual));
     }
 
+    /** Erro de validação de uma célula, identificado mesmo após ordenar a tabela. */
+    public static final class LinhaInvalida extends IllegalArgumentException {
+        private final Long linhaId;
+
+        private LinhaInvalida(Long linhaId, String mensagem, Throwable causa) {
+            super(mensagem, causa);
+            this.linhaId = linhaId;
+        }
+
+        public Long linhaId() { return linhaId; }
+    }
+
     /** IDs das linhas e respetivos valores anuais. Valida o conjunto antes do primeiro UPDATE. */
     public ResumoOrcamento alterarValores(Long orcamentoId, Map<Long, BigDecimal> valoresPorLinha) {
         Objects.requireNonNull(valoresPorLinha, "Indica os valores anuais.");
@@ -139,12 +151,12 @@ public final class OrcamentoService {
                 var linha = exigirLinhaGuardada(linhas, entrada.getKey());
                 var valor = entrada.getValue();
                 String nome = linha.getRubrica().getNome();
-                if (valor == null) throw new IllegalArgumentException("Falta o valor anual de " + nome + ".");
+                if (valor == null) throw new LinhaInvalida(linha.getId(), "Falta o valor anual de " + nome + ".", null);
                 if (linha.getValorPrevisto().compareTo(valor) == 0) continue;
                 try {
                     linha.setValorPrevisto(valor);
                 } catch (IllegalArgumentException erro) {
-                    throw new IllegalArgumentException(nome + " — " + erro.getMessage(), erro);
+                    throw new LinhaInvalida(linha.getId(), nome + " — " + erro.getMessage(), erro);
                 }
                 alteradas.add(linha);
             }
@@ -256,7 +268,7 @@ public final class OrcamentoService {
                 }
             }
         }
-        throw new IllegalArgumentException("A linha não pertence a este orçamento.");
+        throw new LinhaInvalida(id, "A linha não pertence a este orçamento.", null);
     }
 
     // ================================================================ UC07 · Definir orçamento

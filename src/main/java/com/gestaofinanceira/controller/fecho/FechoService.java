@@ -34,6 +34,7 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Fecho do mês e fecho do ano (cartão D21, UC34, UC35, RN-10, M20).
@@ -314,11 +315,38 @@ public class FechoService {
         if (agregado == null || dataDocumento == null) {
             throw new IllegalArgumentException("O agregado e a data são obrigatórios.");
         }
-        if (anoFechado(agregado, dataDocumento.getYear(), orcamentosDoAgregado)) {
-            return false;
+        return bloqueio(agregado, dataDocumento, false, fechos, orcamentosDoAgregado).isEmpty();
+    }
+
+    public enum AcaoFecho { REABRIR_MES, CONTACTAR_GESTOR, ANO_IRREVERSIVEL }
+
+    public record BloqueioPeriodo(LocalDate data, boolean origem, AcaoFecho acao) {}
+
+    /** Consulta pontual para a revisão. A gravação volta a validar os dois períodos na sua transação. */
+    public Optional<BloqueioPeriodo> consultarBloqueio(Long agregadoId, LocalDate original, LocalDate destino) {
+        if (destino == null) throw new IllegalArgumentException("Indica a data do documento.");
+        return DatabaseConnection.inTransaction(() -> {
+            var membro = bloquearAgregadoEValidarParticipacao(agregadoId);
+            var grupo = membro.getAgregado();
+            var meses = fechoDao.listarPorAgregado(agregadoId);
+            var anos = orcamentoDao.listarPorAgregado(agregadoId);
+            var impedimento = original == null ? Optional.<BloqueioPeriodo>empty()
+                    : bloqueio(grupo, original, true, meses, anos);
+            if (impedimento.isEmpty()) impedimento = bloqueio(grupo, destino, false, meses, anos);
+            boolean gestor = PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao());
+            return impedimento.map(b -> !gestor && b.acao() == AcaoFecho.REABRIR_MES
+                    ? new BloqueioPeriodo(b.data(), b.origem(), AcaoFecho.CONTACTAR_GESTOR) : b);
+        });
+    }
+
+    private Optional<BloqueioPeriodo> bloqueio(Agregado grupo, LocalDate data, boolean origem,
+                                               List<FechoMensal> meses, List<OrcamentoAnual> anos) {
+        if (anoFechado(grupo, data.getYear(), anos)) {
+            return Optional.of(new BloqueioPeriodo(data, origem, AcaoFecho.ANO_IRREVERSIVEL));
         }
-        FechoMensal fecho = procurarFecho(agregado, YearMonth.from(dataDocumento), fechos);
-        return fecho == null || !fecho.isBloqueado();
+        var fecho = procurarFecho(grupo, YearMonth.from(data), meses);
+        if (fecho == null || !fecho.isBloqueado()) return Optional.empty();
+        return Optional.of(new BloqueioPeriodo(data, origem, AcaoFecho.REABRIR_MES));
     }
 
     // ------------------------------------------------------------------ arranque da aplicação
