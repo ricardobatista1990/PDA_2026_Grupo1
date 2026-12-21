@@ -978,6 +978,8 @@ class PersistenciaJdbcIT {
         var concluido = fechos.fecharAno(agregadoId, ano, agora);
         assertEquals(agora, dao.procurarPorId(orcamento.getId()).orElseThrow().getDataFecho());
         assertTrue(concluido.temProposta());
+        assertEquals(FechoService.AcaoFecho.ANO_IRREVERSIVEL,
+                fechos.consultarBloqueio(agregadoId, null, dezembro.atDay(1)).orElseThrow().acao());
         assertEquals(valor, concluido.linhasPropostas().get(0).getValorPrevisto());
         assertTrue(dao.procurarPorAgregadoEAno(agregadoId, ano + 1).isEmpty());
         assertThrows(IllegalStateException.class, () -> fechos.reabrirMes(agregadoId, dezembro, agora.plusMinutes(1)));
@@ -1101,6 +1103,31 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void erroNaSegundaDeTresLinhasIdentificaACelulaEPreservaOPlano() {
+        var auth = autenticacao();
+        var grupo = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var planos = new OrcamentoService(auth);
+        var id = planos.criarOrcamento(grupo.getId(), 2026).getId();
+        var tipo = inserirRubricaDespesa().getTipoRubrica();
+        var valores = new java.util.LinkedHashMap<Long, BigDecimal>();
+        for (int n : List.of(1, 2, 3)) {
+            var rubrica = new RubricaDaoImpl().inserir(new Rubrica("Linha " + n, tipo));
+            var linha = planos.adicionarLinha(id, rubrica.getId(), BigDecimal.TEN);
+            valores.put(linha.getId(), BigDecimal.valueOf(120L * n));
+        }
+        var meio = List.copyOf(valores.keySet()).get(1);
+        for (var invalido : new BigDecimal[]{null, BigDecimal.valueOf(-1), new BigDecimal("1.234")}) {
+            valores.put(meio, invalido);
+            var erro = assertThrows(OrcamentoService.LinhaInvalida.class, () -> planos.alterarValores(id, valores));
+            assertEquals(meio, erro.linhaId());
+            assertTrue(planos.consultarDetalhe(id).stream().allMatch(l -> BigDecimal.TEN.compareTo(l.getValorPrevisto()) == 0));
+        }
+        valores.put(meio, BigDecimal.valueOf(240));
+        assertEquals(new BigDecimal("720.00"), planos.alterarValores(id, valores).totalGastos());
+    }
+
+    @Test
     void guardarVariasRubricasValidaTodasAntesDeAlterar() throws SQLException {
         var auth = autenticacao();
         var grupo = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
@@ -1116,13 +1143,15 @@ class PersistenciaJdbcIT {
         var valores = new java.util.LinkedHashMap<Long, BigDecimal>();
         valores.put(a.getId(), BigDecimal.valueOf(240));
         valores.put(b.getId(), BigDecimal.valueOf(-1));
-        var erro = assertThrows(IllegalArgumentException.class, () -> planos.alterarValores(id, valores));
+        var erro = assertThrows(OrcamentoService.LinhaInvalida.class, () -> planos.alterarValores(id, valores));
+        assertEquals(b.getId(), erro.linhaId());
         assertTrue(erro.getMessage().contains("Internet e telefone"));
         var outro = planos.criarOrcamento(grupo.getId(), 2027);
         var externa = planos.adicionarLinha(outro.getId(), mercado.getId(), BigDecimal.ONE);
         valores.remove(b.getId());
         valores.put(externa.getId(), BigDecimal.ONE);
-        assertThrows(IllegalArgumentException.class, () -> planos.alterarValores(id, valores));
+        assertEquals(externa.getId(), assertThrows(OrcamentoService.LinhaInvalida.class,
+                () -> planos.alterarValores(id, valores)).linhaId());
         assertEquals(new BigDecimal("180.00"), planos.calcularResumo(planos.consultarDetalhe(id)).totalGastos());
         valores.remove(externa.getId());
         assertEquals(new BigDecimal("300.00"), planos.alterarValores(id, valores).totalGastos());
@@ -1336,6 +1365,10 @@ class PersistenciaJdbcIT {
         fechos.fecharMes(casa.getId(), mes, agora);
         var bloqueios = historico.listarPorAgregado(casa.getId());
         assertFalse(fechos.podeAlterar(casa, dia, bloqueios, List.of()));
+        assertEquals(new FechoService.BloqueioPeriodo(dia, true, FechoService.AcaoFecho.REABRIR_MES),
+                fechos.consultarBloqueio(casa.getId(), dia, antes).orElseThrow());
+        assertEquals(new FechoService.BloqueioPeriodo(dia, false, FechoService.AcaoFecho.REABRIR_MES),
+                fechos.consultarBloqueio(casa.getId(), antes, dia).orElseThrow());
         assertTrue(fechos.podeAlterar(casa, antes, bloqueios, List.of()));
         assertThrows(IllegalArgumentException.class, () -> servico.registarMovimento(casa, rubrica,
                 BigDecimal.ONE, mes.atEndOfMonth(), "Outra", null, false));
@@ -1350,6 +1383,7 @@ class PersistenciaJdbcIT {
         assertEquals(2, dao.listarPorAgregado(casa.getId()).size());
         assertTrue(dao.procurarPorId(compra.getId()).orElseThrow().isNecessario());
         fechos.reabrirMes(casa.getId(), mes, agora.plusMinutes(1));
+        assertTrue(fechos.consultarBloqueio(casa.getId(), antes, dia).isEmpty());
         assertTrue(fechos.podeAlterar(casa, dia, historico.listarPorAgregado(casa.getId()), List.of()));
         var atual = dao.procurarPorId(compra.getId()).orElseThrow();
         servico.alterarMovimento(atual, rubrica, BigDecimal.TEN, dia, "Revista", null, false);
@@ -1685,6 +1719,30 @@ class PersistenciaJdbcIT {
             base.setAutoCommit(true);
         }
         assertThrows(SecurityException.class, () -> gestao.alternarAtivoFaq(admin, faq.getId()));
+    }
+
+    @Test
+    void consultaDeBloqueioRespeitaParticipacaoEPapel() {
+        var autor = autenticacao();
+        autor.registarContaPersistida("Autor", "autor@example.net", SENHA);
+        autor.iniciarSessaoPersistida("autor@example.net", SENHA);
+        var agregado = AgregadoService.paraMySql(autor).criarAgregadoPersistido("Casa").getAgregado();
+        var membroAuth = autenticacao();
+        var membroConta = membroAuth.registarContaPersistida("Membro", EMAIL, SENHA);
+        var membro = membroAuth.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador();
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var estado = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        new MembroDaoImpl().inserir(new Membro(membro, agregado, papel, estado));
+
+        var dia = LocalDate.of(2026, 3, 5);
+        var gestor = new FechoService(new DespesaRecorrenteService(true), autor);
+        var consulta = new FechoService(new DespesaRecorrenteService(true), membroAuth);
+        assertThrows(SecurityException.class, () -> gestor.consultarBloqueio(membroConta.getAgregado().getId(), null, dia));
+        gestor.fecharMes(agregado.getId(), YearMonth.from(dia), dia.atTime(12, 0));
+        assertEquals(FechoService.AcaoFecho.CONTACTAR_GESTOR,
+                consulta.consultarBloqueio(agregado.getId(), null, dia).orElseThrow().acao());
+        gestor.reabrirMes(agregado.getId(), YearMonth.from(dia), dia.atTime(13, 0));
+        assertTrue(consulta.consultarBloqueio(agregado.getId(), null, dia).isEmpty());
     }
 
     @Test
