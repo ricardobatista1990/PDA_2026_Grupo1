@@ -6,6 +6,7 @@ import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
+import com.gestaofinanceira.service.GestaoContasService;
 import com.gestaofinanceira.service.MovimentoService;
 import com.gestaofinanceira.service.validarnif.RespostaNifTeste;
 import javafx.application.Platform;
@@ -131,6 +132,20 @@ class NavegacaoIT {
         });
     }
 
+    private void entrar(ContaController conta, String email) throws Exception {
+        var entrou = new CountDownLatch(1);
+        naInterface(() -> {
+            BorderPane login = FXMLLoader.load(getClass().getResource("entrar.fxml"));
+            new Scene(login);
+            conta.ligarEntrada(login, ecra -> entrou.countDown());
+            ((TextField) login.lookup("#login-email")).setText(email);
+            ((TextField) login.lookup("#login-password")).setText("SenhaFicticia123!");
+            ((Button) login.lookup("#login-submit")).fire();
+            return null;
+        });
+        assertTrue(entrou.await(10, TimeUnit.SECONDS));
+    }
+
     private void verificarRubricas() throws Exception {
         var conta = new ContaController();
         conta.ativarPersistencia();
@@ -152,17 +167,7 @@ class NavegacaoIT {
             aguardar(() -> !tentativa.isDisabled());
             assertTrue(naInterface(() -> tentativa.lookup("#login-status").getStyleClass().contains("feedback-error")));
         }
-        var entrou = new CountDownLatch(1);
-        naInterface(() -> {
-            BorderPane login = FXMLLoader.load(getClass().getResource("entrar.fxml"));
-            new Scene(login);
-            conta.ligarEntrada(login, ecra -> entrou.countDown());
-            ((TextField) login.lookup("#login-email")).setText("teste@example.net");
-            ((TextField) login.lookup("#login-password")).setText("SenhaFicticia123!");
-            ((Button) login.lookup("#login-submit")).fire();
-            return null;
-        });
-        assertTrue(entrou.await(10, TimeUnit.SECONDS));
+        entrar(conta, "teste@example.net");
         var semPlanos = new OrcamentosController(new MovimentosController(conta));
         var vazio = carregar("orcamento", v -> semPlanos.ligarResumo(v, ecra -> {}));
         naInterface(() -> {
@@ -179,13 +184,10 @@ class NavegacaoIT {
         var servico = new OrcamentoService(auth);
         var plano = servico.criarOrcamento(casa.getId(), java.time.Year.now().getValue());
         servico.adicionarLinha(plano.getId(), agua.getId(), new java.math.BigDecimal("120.00"));
-        var painel = naInterface(() -> {
-            BorderPane vista = FXMLLoader.load(getClass().getResource("orcamento-detalhe.fxml"));
-            new Scene(vista);
-            new OrcamentosController(new MovimentosController(conta)).ligarDetalhe(vista, ecra -> {});
-            return vista;
-        });
-        aguardar(() -> painel.lookup("#budget-line-type") != null);
+        var movimentos = new MovimentosController(conta);
+        var orcamentos = new OrcamentosController(movimentos);
+        var painel = carregar("orcamento-detalhe", v -> orcamentos.ligarDetalhe(v, ecra -> {}));
+        assertTrue(naInterface(() -> ((Label) painel.lookup("#page-subtitle")).getText().endsWith("Pessoal · Teste Local")));
         var tipo = naInterface(() -> (ComboBox<?>) painel.lookup("#budget-line-type"));
         var rubrica = naInterface(() -> (ComboBox<?>) painel.lookup("#budget-line-rubric"));
         naInterface(() -> { tipo.getSelectionModel().selectFirst(); return null; });
@@ -210,8 +212,35 @@ class NavegacaoIT {
             assertEquals("Salário", ((Rubrica) rubrica.getItems().get(0)).getNome());
             return null;
         });
-        var mov = new MovimentosController(conta);
-        var propostas = new PropostasController(mov, new OrcamentosController(mov));
+        var admin = new ContaController();
+        admin.ativarPersistencia();
+        GestaoContasService.paraMySql(admin.autenticacao()).criarPrimeiroAdministradorPersistido(
+                "Administrador", "admin@example.net", null, "SenhaFicticia123!");
+        entrar(admin, "admin@example.net");
+        var gestao = carregar("rubricas", new MovimentosController(admin)::ligarCatalogo);
+        naInterface(() -> {
+            ((TextField) gestao.lookup("#rubric-create .text-field")).setText("Internet");
+            @SuppressWarnings("unchecked")
+            var tipoRubrica = (ComboBox<String>) gestao.lookup("#rubric-type");
+            tipoRubrica.setValue(TipoRubrica.GASTO);
+            ((Button) gestao.lookup("#rubric-save")).fire();
+            return null;
+        });
+        aguardar(() -> gestao.lookupAll("#rubric-list .label").stream()
+                .anyMatch(n -> "Internet".equals(((Label) n).getText())));
+        verificarCatalogoAoEntrar(movimentos, orcamentos, true);
+        naInterface(() -> {
+            var linha = gestao.lookupAll("#rubric-list .label").stream()
+                    .filter(n -> "Internet".equals(((Label) n).getText())).findFirst().orElseThrow().getParent();
+            ((Button) linha.lookup(".button")).fire();
+            ((CheckBox) gestao.lookup("#rubric-create .check-box")).setSelected(false);
+            ((Button) gestao.lookup("#rubric-save")).fire();
+            return null;
+        });
+        aguardar(() -> gestao.lookupAll("#rubric-list .label").stream()
+                .anyMatch(n -> "Inativa".equals(((Label) n).getText())));
+        verificarCatalogoAoEntrar(movimentos, orcamentos, false);
+        var propostas = new PropostasController(movimentos, orcamentos);
         var lista = carregar("propostas", v -> propostas.ligar(v, "propostas", e -> {}));
         assertTrue(naInterface(() -> lista.lookupAll(".button").stream()
                 .anyMatch(n -> n instanceof Button b && b.getText().contains("Rever proposta"))));
@@ -226,6 +255,34 @@ class NavegacaoIT {
         verificarConsultaDoPdf(conta);
         verificarTrocaDeAgregado(conta, agua);
         ensaio(conta, agua);
+    }
+
+    private void verificarCatalogoAoEntrar(MovimentosController movimentos, OrcamentosController orcamentos,
+                                           boolean ativa) throws Exception {
+        var detalhe = carregar("orcamento-detalhe", v -> orcamentos.ligarDetalhe(v, e -> {}));
+        var registo = carregar("registar-movimento", v -> {
+            ValidacaoCampos.configurarData(v, "movement-date", null);
+            movimentos.ligarFormulario(v, e -> {});
+        });
+        var catalogo = carregar("rubricas", movimentos::ligarCatalogo);
+        naInterface(() -> {
+            for (var vista : java.util.List.of(detalhe, registo, catalogo)) {
+                assertFalse(vista.lookupAll(".button").stream().anyMatch(n -> n instanceof Button b
+                        && ("Atualizar catálogo".equals(b.getText()) || "Atualizar rubricas".equals(b.getText()))));
+            }
+            @SuppressWarnings("unchecked")
+            var tipo = (ComboBox<String>) registo.lookup("#movement-type");
+            tipo.setValue(TipoRubrica.GASTO);
+            var previstas = (ComboBox<?>) detalhe.lookup("#budget-line-rubric");
+            assertEquals("Água", ((Rubrica) previstas.getValue()).getNome());
+            assertEquals("120,00", ((TextField) detalhe.lookup("#budget-line-value")).getText());
+            for (var lista : java.util.List.of(previstas, (ComboBox<?>) registo.lookup("#movement-rubric"))) {
+                assertEquals(ativa, lista.getItems().stream().anyMatch(r -> "Internet".equals(((Rubrica) r).getNome())));
+            }
+            assertEquals(ativa, catalogo.lookupAll("#rubric-list .label").stream()
+                    .anyMatch(n -> "Internet".equals(((Label) n).getText())));
+            return null;
+        });
     }
 
     private BorderPane carregar(String ficheiro, java.util.function.Consumer<BorderPane> ligar) throws Exception {
@@ -480,9 +537,17 @@ class NavegacaoIT {
             tipo.setValue(TipoRubrica.GASTO);
         });
         var caixa = naInterface(() -> (ComboBox<?>) vista.lookup("#movement-rubric"));
-        aguardar(() -> !vista.lookup("#movement-refresh").isDisabled() && !caixa.getItems().isEmpty());
+        aguardar(() -> !caixa.getItems().isEmpty());
         var campo = naInterface(() -> (TextField) vista.lookup("#supplier-nif"));
         naInterface(() -> {
+            var destino = (ComboBox<?>) vista.lookup("#movement-destination");
+            assertTrue(destino.getParent().isVisible());
+            assertNull(destino.getValue());
+            ((Button) vista.lookup("#movement-save")).fire();
+            assertTrue(((Label) vista.lookup("#movement-form-status")).getText().contains("agregado"));
+            assertFalse(destino.getItems().isEmpty());
+            destino.getSelectionModel().selectFirst();
+            assertFalse(campo.isDisabled());
             campo.setText("503630330");
             campo.fireEvent(new javafx.event.ActionEvent());
             return null;
@@ -586,7 +651,23 @@ class NavegacaoIT {
             assertTrue(grafico.localToScene(0, 0).getY() > topo);
             assertTrue(categorias.getChildren().stream().allMatch(n -> n.isVisible()));
             assertTrue(painel.getChildren().stream().allMatch(n -> n.isVisible()));
+            // Uma mudança de período pode passar por um mês sem dados.
+            var linhas = java.util.List.copyOf(categorias.getChildren());
+            var avisos = java.util.List.copyOf(painel.getChildren());
+            categorias.getChildren().clear();
+            painel.getChildren().clear();
+            FiltroExecucaoView.prepararResumo(categorias, painel, botao);
+            assertFalse(botao.isManaged());
+            categorias.getChildren().setAll(linhas);
+            painel.getChildren().setAll(avisos);
+            FiltroExecucaoView.prepararResumo(categorias, painel, botao);
+            assertEquals("Recolher detalhes", botao.getText());
+            assertTrue(linhas.stream().allMatch(n -> n.isManaged()));
+            assertTrue(avisos.stream().allMatch(n -> n.isManaged()));
             botao.fire();
+            atualizar = FiltroExecucaoView.prepararResumo(categorias, painel, botao);
+            assertEquals(3, linhas.stream().filter(n -> n.isManaged()).count());
+            assertEquals(1, avisos.stream().filter(n -> n.isManaged()).count());
             vista.layout();
             assertEquals(topo, grafico.localToScene(0, 0).getY(), 1);
             categorias.getChildren().get(0).getStyleClass().add("filtered-out");
@@ -705,6 +786,7 @@ class NavegacaoIT {
             assertEquals(1, ((VBox) analise.lookup("#analysis-deviations")).getChildren().size());
             assertEquals("Excesso", ((ComboBox<?>) analise.lookup("#execution-state")).getValue());
             assertTrue(((Label) analise.lookup("#page-subtitle")).getText().startsWith("Ano "));
+            assertTrue(((Label) analise.lookup("#page-subtitle")).getText().contains(" · Pessoal · "));
             modo.getSelectionModel().selectFirst();
             meses.getSelectionModel().select(3);
             assertTrue(meses.isManaged());
@@ -811,6 +893,11 @@ class NavegacaoIT {
                 if (tipo.getValue() == null) {
                     assertNull(data.getValue());
                     tipo.getSelectionModel().selectFirst();
+                    @SuppressWarnings("unchecked")
+                    var agregado = (ComboBox<com.gestaofinanceira.model.membro.Membro>) formulario.lookup("#movement-destination");
+                    assertNull(agregado.getValue());
+                    agregado.setValue(agregado.getItems().stream().filter(m ->
+                            movimentos.membro().getId().equals(m.getId())).findFirst().orElseThrow());
                     ((TextField) formulario.lookup("#movement-description")).setText("Compra revista");
                     var lista = (ComboBox<?>) formulario.lookup("#movement-rubric");
                     for (int i = 0; i < lista.getItems().size(); i++) {
@@ -863,6 +950,9 @@ class NavegacaoIT {
         try {
             naInterface(() -> {
                 assertTrue(((CheckBox) finalizado.lookup("#movement-necessary")).isSelected());
+                var destinoEscolhido = (com.gestaofinanceira.model.membro.Membro)
+                        ((ComboBox<?>) finalizado.lookup("#movement-destination")).getValue();
+                assertEquals(movimentos.membro().getId(), destinoEscolhido.getId());
                 assertEquals("Supermercado", ((Rubrica) ((ComboBox<?>) finalizado.lookup("#movement-rubric")).getValue()).getNome());
                 assertEquals("31/12/2026", ((DatePicker) finalizado.lookup("#movement-date")).getEditor().getText());
                 var rever = (Button) finalizado.lookup("#movement-save");
@@ -1090,6 +1180,8 @@ class NavegacaoIT {
         var exportar = carregar("orcamento-exportar", editor::ligarExportacao);
         naInterface(() -> {
             assertTrue(((ComboBox<?>) exportar.lookup("#export-period")).getValue().toString().contains("2026"));
+            assertTrue(exportar.lookupAll("#budget-export-state .label").stream()
+                    .anyMatch(no -> "Fechado".equals(((Label) no).getText())));
             var mensal = (CheckBox) exportar.lookup("#budget-export-monthly");
             var previa = (Button) exportar.lookup("#budget-export-preview");
             previa.fire();
@@ -1277,8 +1369,26 @@ class NavegacaoIT {
             assertTrue(bloqueio.isVisible());
             campo.setText("01/01/2027");
             assertFalse(bloqueio.isVisible());
+            campo.setText("31/12/2026");
+            @SuppressWarnings("unchecked")
+            var tipo = (ComboBox<String>) formulario.lookup("#movement-type");
+            tipo.setValue(TipoRubrica.GASTO);
+            @SuppressWarnings("unchecked")
+            var destinos = (ComboBox<com.gestaofinanceira.model.membro.Membro>) formulario.lookup("#movement-destination");
+            destinos.setValue(destinos.getItems().stream().filter(m ->
+                    !m.getId().equals(movimentos.membro().getId())).findFirst().orElseThrow());
             return null;
         });
+        aguardar(() -> ((Label) formulario.lookup("#movement-form-status")).getText().isEmpty());
+        naInterface(() -> {
+            assertFalse(formulario.lookup("#movement-locked").isVisible());
+            @SuppressWarnings("unchecked")
+            var destinos = (ComboBox<com.gestaofinanceira.model.membro.Membro>) formulario.lookup("#movement-destination");
+            destinos.setValue(destinos.getItems().stream().filter(m ->
+                    m.getId().equals(movimentos.membro().getId())).findFirst().orElseThrow());
+            return null;
+        });
+        aguardar(() -> formulario.lookup("#movement-locked").isVisible());
     }
 
     private void verificarTrocaDeAgregado(ContaController conta, Rubrica agua) throws Exception {
@@ -1317,6 +1427,73 @@ class NavegacaoIT {
             assertTrue(((Label) outro.lookup("#group-grid .metric-value")).getText().startsWith("0,00"));
             return null;
         });
+
+        // A segunda casa está ativa. A escolha de destino não deve apagar a fatura.
+        var confirmado = new CompletableFuture<String>();
+        var form = carregar("registar-movimento", v -> {
+            ValidacaoCampos.configurarData(v, "movement-date", null);
+            movimentos.ligarFormulario(v, confirmado::complete);
+        });
+        @SuppressWarnings("unchecked")
+        var casa = naInterface(() -> (ComboBox<com.gestaofinanceira.model.membro.Membro>) form.lookup("#movement-destination"));
+        @SuppressWarnings("unchecked")
+        var rubrica = naInterface(() -> (ComboBox<Rubrica>) form.lookup("#movement-rubric"));
+        var nif = naInterface(() -> (TextField) form.lookup("#supplier-nif"));
+        var nome = naInterface(() -> (TextField) form.lookup("#movement-commercial-name"));
+        naInterface(() -> {
+            @SuppressWarnings("unchecked")
+            var tipo = (ComboBox<String>) form.lookup("#movement-type");
+            tipo.setValue(TipoRubrica.GASTO);
+            assertNull(casa.getValue());
+            assertFalse(nif.isDisabled());
+            nif.setText("503630330");
+            nif.fireEvent(new javafx.event.ActionEvent());
+            return null;
+        });
+        aguardar(() -> !form.isDisabled());
+        naInterface(() -> {
+            var pessoal = casa.getItems().stream().filter(m -> conta.membroPersistido().getId().equals(m.getId()))
+                    .findFirst().orElseThrow();
+            var familia = casa.getItems().stream().filter(m -> primeiro.getId().equals(m.getAgregado().getId()))
+                    .findFirst().orElseThrow();
+            assertEquals("Outras compras", rubrica.getValue().getNome());
+            casa.setValue(pessoal);
+            assertEquals("503630330", nif.getText());
+            assertEquals("Outras compras", rubrica.getValue().getNome());
+            casa.setValue(familia);
+            assertEquals("503630330", nif.getText());
+            assertEquals("Worten", nome.getText());
+            assertEquals("Outras compras", rubrica.getValue().getNome());
+            nome.setText("Loja escolhida");
+            rubrica.setValue(rubrica.getItems().stream().filter(r -> "Roupa e calçado".equals(r.getNome()))
+                    .findFirst().orElseThrow());
+            casa.setValue(pessoal);
+            casa.setValue(familia);
+            assertEquals("503630330", nif.getText());
+            assertEquals("Loja escolhida", nome.getText());
+            assertEquals("Roupa e calçado", rubrica.getValue().getNome());
+            ((Button) form.lookup("#movement-today")).fire();
+            ((TextField) form.lookup("#movement-description")).setText("Escolha de destino");
+            ((TextField) form.lookup("#movement-amount")).setText("3,50");
+            javafx.application.Platform.runLater(() -> javafx.stage.Window.getWindows().stream()
+                    .map(w -> w.getScene().getRoot()).filter(DialogPane.class::isInstance)
+                    .map(DialogPane.class::cast).findFirst().ifPresent(dialogo ->
+                            ((Button) dialogo.lookupButton(ButtonType.OK)).fire()));
+            ((Button) form.lookup("#movement-save")).fire();
+            return null;
+        });
+        assertEquals("movimento-detalhe", confirmado.get(5, TimeUnit.SECONDS));
+        assertEquals(primeiro.getId(), movimentos.membro().getAgregado().getId());
+        var dao = conta.servicos().movimentoDao;
+        var compra = dao.listarPorAgregado(primeiro.getId()).stream()
+                .filter(m -> "Escolha de destino".equals(m.getDescricao())).findFirst().orElseThrow();
+        assertEquals("503630330", compra.getFornecedor().getNif());
+        assertEquals("Loja escolhida", compra.getNomeComercial());
+        assertEquals("Roupa e calçado", compra.getRubrica().getNome());
+        assertTrue(dao.listarPorAgregado(conta.membroPersistido().getAgregado().getId()).stream()
+                .noneMatch(m -> "Escolha de destino".equals(m.getDescricao())));
+        assertTrue(dao.listarPorAgregado(segundo.getId()).stream()
+                .noneMatch(m -> "Escolha de destino".equals(m.getDescricao())));
     }
 
     private void verificarNovaTentativa() throws Exception {
@@ -1351,6 +1528,10 @@ class NavegacaoIT {
     @Test
     void reconectarSemPerderEmailENavegarDuranteLeitura() throws Exception {
         Platform.startup(() -> {});
+        naInterface(() -> {
+            AplicacaoPda.carregarFontes();
+            return null;
+        });
         String url = "jdbc:h2:mem:reconexao;MODE=MySQL";
         try (var base = DriverManager.getConnection(url, "sa", "");
              var sql = base.createStatement();

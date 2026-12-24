@@ -229,6 +229,9 @@ public final class AplicacaoPda extends Application {
         if (demonstracao && nomeEcra.equals("dashboard")) {
             painelDemo(view);
         }
+        if (nomeEcra.equals("movimento-detalhe") && conta.usaPersistencia()) {
+            contextoAgregado = movimentos.partilhado() != null;
+        }
         if (contextoAgregado) {
             definirContextoAgregado(view);
             view.getStyleClass().add("agregado");
@@ -527,7 +530,7 @@ public final class AplicacaoPda extends Application {
         }
         var selecionado = movimentos.membro();
         var agregadoId = selecionado.getAgregado().getId();
-        definirTexto(vista, "#page-subtitle", "Preferências · " + selecionado.getAgregado().getNome());
+        definirTexto(vista, "#page-subtitle", "Preferências · " + movimentos.nomeContexto(selecionado));
         guardar.setText("Voltar a carregar");
         ControlosView.acao(guardar, () -> ligarPreferencias(vista));
         ControlosView.executar(vista, guardar, status,
@@ -1419,12 +1422,12 @@ public final class AplicacaoPda extends Application {
         ImageIO.write(image, "png", new File(outputDirectory, nomeEcra + "-" + width + ".png"));
     }
 
-    private void carregarFontes() throws IOException {
+    static void carregarFontes() throws IOException {
         for (String file : new String[] {
                 "Inter-Regular.ttf", "Inter-SemiBold.ttf",
                 "PlusJakartaSans-SemiBold.ttf", "Poppins-SemiBold.ttf"
         }) {
-            try (var font = getClass().getResourceAsStream("fonts/" + file)) {
+            try (var font = AplicacaoPda.class.getResourceAsStream("fonts/" + file)) {
                 if (font == null || Font.loadFont(font, 16) == null) {
                     throw new IOException("Não foi possível carregar a fonte " + file);
                 }

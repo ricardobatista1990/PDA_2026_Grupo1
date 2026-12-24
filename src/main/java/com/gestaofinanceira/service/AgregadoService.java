@@ -226,6 +226,12 @@ public final class AgregadoService {
         });
     }
 
+    public List<Membro> destinosDeDespesa() {
+        return DatabaseConnection.inTransaction(() -> new MembroDaoImpl()
+                .listarPorUtilizador(exigirContaPersistida().getId()).stream()
+                .filter(m -> m.isAtivo() && m.getAgregado().isAtivo()).toList());
+    }
+
     /** Devolve os agregados da conta autenticada com participação ativa. */
     public List<Agregado> listarAgregadosPersistidos() {
         return DatabaseConnection.inTransaction(() -> {

@@ -13,7 +13,7 @@
     <center><VBox spacing="20" styleClass="content"><fx:include fx:id="pageHeader" source="page-header.fxml"/>
         <VBox spacing="16" styleClass="page-body">
 
-            <VBox spacing="10" styleClass="card"><Label text="Rever dados lidos do documento" styleClass="section-title"/><Label id="ocr-source" text="A leitura automática pode trocar números ou datas. Confirma e corrige cada campo." wrapText="true" styleClass="small, muted"/>
+            <VBox spacing="10" styleClass="card"><Label text="Rever dados da fatura" styleClass="section-title"/><Label id="ocr-source" text="Confirma os dados do QR fiscal e preenche os campos em falta." wrapText="true" styleClass="small, muted"/>
                 <VBox spacing="5"><Label text="Data do documento" styleClass="caption, muted"/><DatePicker id="ocr-date" maxWidth="Infinity" styleClass="soft-field"/></VBox>
                 <VBox spacing="5"><Label text="Descrição" styleClass="caption, muted"/><TextField id="ocr-description" styleClass="soft-field"/></VBox>
                 <VBox spacing="5"><Label text="Valor (€) · confirmar pelo documento" styleClass="caption, warning"/><TextField id="ocr-amount" promptText="0,00" styleClass="soft-field, warning-field"/><Label text="Confere o número no documento antes de avançar." styleClass="caption, warning"/></VBox>

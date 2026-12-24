@@ -19,19 +19,17 @@ class QrFiscalTest {
     private static final String QR = "A:509442013*B:501964843*C:PT*D:FR*E:N*F:20260312*G:FR A/1*O:143.05";
 
     @Test
-    void leQrDoPdfMesmoComClienteAntesDoEmitente(@TempDir Path pasta) throws Exception {
+    void leEmitenteDoQrEmVezDoCliente(@TempDir Path pasta) throws Exception {
         var pdf = pasta.resolve("fatura.pdf");
         try (var doc = new PDDocument()) {
             adicionarQr(doc, QR);
             doc.save(pdf.toFile());
         }
-        var servico = new OcrService(p -> "NIF: 501964843\nData do serviço: 24/03/2026\nTotal líquido 116,30", p -> "");
-        var proposta = servico.lerFatura(pdf);
+        var proposta = LeituraFatura.lerFatura(pdf);
         assertEquals("509442013", proposta.getNif());
         assertEquals(LocalDate.of(2026, 3, 12), proposta.getData());
         assertEquals(new BigDecimal("143.05"), proposta.getTotal());
         assertNull(proposta.getNomeComercial());
-        assertEquals("509442013", new OcrService(p -> "", p -> "").lerFatura(pdf).getNif());
     }
 
     private static void adicionarQr(PDDocument doc, String dados) throws Exception {
@@ -49,32 +47,20 @@ class QrFiscalTest {
 
     @Test
     void verificaTodasAsPaginasEDistingueDuplicados(@TempDir Path pasta) throws Exception {
-        var servico = new OcrService(p -> "", p -> "");
         var pdf = pasta.resolve("varias.pdf");
         try (var doc = new PDDocument()) {
             for (int i = 0; i < 3; i++) doc.addPage(new PDPage());
             adicionarQr(doc, QR);
             doc.getPage(3).setRotation(270);
             doc.save(pdf.toFile());
-            assertEquals("509442013", servico.lerFatura(pdf).getNif());
+            assertEquals("509442013", LeituraFatura.lerFatura(pdf).getNif());
             adicionarQr(doc, QR);
             doc.save(pdf.toFile());
-            assertEquals("509442013", servico.lerFatura(pdf).getNif());
+            assertEquals("509442013", LeituraFatura.lerFatura(pdf).getNif());
             adicionarQr(doc, QR.replace("FR A/1", "FR A/2"));
             doc.save(pdf.toFile());
-            assertThrows(IllegalArgumentException.class, () -> servico.lerFatura(pdf));
+            assertThrows(IllegalArgumentException.class, () -> LeituraFatura.lerFatura(pdf));
         }
-    }
-
-    @Test
-    void reconheceRodapesSemConfundirOCliente() {
-        String rodape = "Exemplo, S.A. - NIPC e Matrícula na CRC n.º 509442013 - Capital Social: 5000 Euros";
-        assertEquals("509442013", OcrService.procurarNif(rodape));
-        assertNull(OcrService.procurarNif("Cliente " + rodape));
-        String bloco = "NIF: 509 442 013\nCapital social: 5000\nConservatória: Reg nº 10 CRC Faro";
-        assertEquals("509442013", OcrService.procurarNif(bloco));
-        assertNull(OcrService.procurarNif("Cliente\n" + bloco));
-        assertEquals(new BigDecimal("24.60"), OcrService.procurarTotal("Total 24,60 €\nIVA total 4,60 €"));
     }
 
     @Test
@@ -86,11 +72,27 @@ class QrFiscalTest {
         assertTrue(QrFiscal.interpretar("https://example.org").isEmpty());
     }
 
+
     @Test
-    void recuperaCamposDeTextoQuandoNaoHaQr() {
-        assertEquals("509442013", OcrService.procurarNif("Cons. Reg. Comercial: Porto - 509442013\nNIF: PT509442013\nCliente\nNIF: 501964843"));
-        assertEquals(LocalDate.of(2026, 3, 12), OcrService.procurarData("Data de Emissão: 2026/03/12\nServiço 24/03/2026"));
-        assertEquals(new BigDecimal("143.05"), OcrService.procurarTotal("Total Pago:\n143,05€\nTotal Sem IVA: 116,30€"));
-        assertEquals(new BigDecimal("67.72"), OcrService.procurarTotal("CIVA    TOTAL 67,72 €\n63,89 € Subtotal"));
+    void ignoraTextoMesmoComDadosCompletosSemQr(@TempDir Path pasta) throws Exception {
+        var pdf = pasta.resolve("sem-qr.pdf");
+        try (var doc = new PDDocument()) {
+            var pagina = new PDPage();
+            doc.addPage(pagina);
+            try (var texto = new PDPageContentStream(doc, pagina)) {
+                texto.beginText();
+                texto.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                        org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                texto.newLineAtOffset(40, 700);
+                texto.showText("NIF: 509442013  Data: 12/03/2026  Total 143,05");
+                texto.endText();
+            }
+            doc.save(pdf.toFile());
+        }
+        var proposta = LeituraFatura.lerFatura(pdf);
+        assertTrue(proposta.isManual());
+        assertNull(proposta.getNif());
+        assertNull(proposta.getTotal());
+        assertNull(proposta.getData());
     }
 }

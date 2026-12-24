@@ -79,7 +79,7 @@ final class PropostasController {
                     cartao.getChildren().add(titulo("Em preparação"));
                     if (listas.rascunhos().isEmpty()) cartao.getChildren().add(mensagem("Sem rascunhos neste ambiente."));
                     for (var plano : listas.rascunhos()) {
-                        cartao.getChildren().add(botao(plano.getAgregado().getNome() + " · " + plano.getAno() + " · Rever proposta", () -> {
+                        cartao.getChildren().add(botao(movimentos.nomeContexto(plano.getAgregado()) + " · " + plano.getAno() + " · Rever proposta", () -> {
                             orcamentos.selecionarAno(plano.getAno());
                             navegar.accept("orcamento-detalhe");
                         }));
@@ -211,7 +211,7 @@ final class PropostasController {
         var rubricas = opcoesProposta.rubricas();
         for (var plano : opcoesProposta.planos()) {
             if (plano.isConfirmado() || !plano.isEditavel() || !plano.isAtivo()) continue;
-            var ano = new Label(plano.getAgregado().getNome() + " · " + plano.getAno());
+            var ano = new Label(movimentos.nomeContexto(plano.getAgregado()) + " · " + plano.getAno());
             ano.getStyleClass().add("section-title");
             var percentagem = new TextField();
             percentagem.setPromptText("Percentagem do rendimento a distribuir");

@@ -1,12 +1,13 @@
 package com.gestaofinanceira.service.lerpdf;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * O que se conseguiu ler de uma fatura (UC18, cenário OCR).
+ * O que se conseguiu ler de uma fatura (UC18, QR fiscal).
  * <p>
  * É só uma <b>proposta</b>: nada é gravado. O utilizador revê, corrige com os setters o que
  * estiver errado ou em falta e só depois confirma ({@link RegistoFaturaService#confirmar}).
@@ -14,41 +15,41 @@ import java.util.List;
  */
 public class LeituraFatura {
 
-    public static final String ORIGEM_DIGITAL = "PDF digital";
-    public static final String ORIGEM_OCR = "PDF digitalizado (OCR)";
+    public static final String ORIGEM_QR = "QR fiscal";
     public static final String ORIGEM_MANUAL = "Manual";
 
     private final String origem;
     private String nif;
-    private List<String> nifsPorConfirmar = List.of();
-
-    public List<String> getNifsPorConfirmar() { return nifsPorConfirmar; }
-    void setNifsPorConfirmar(List<String> opcoes) { nifsPorConfirmar = List.copyOf(opcoes); }
     private LocalDate data;
     private BigDecimal total;
-    private boolean moedaEstrangeira;
-
-    public boolean isMoedaEstrangeira() {
-        return moedaEstrangeira;
-    }
-
-    void setMoedaEstrangeira(boolean moedaEstrangeira) {
-        this.moedaEstrangeira = moedaEstrangeira;
-    }
     private String nomeComercial;
-    private String indicioRubrica;
 
-    public String getIndicioRubrica() { return indicioRubrica; }
-    void setIndicioRubrica(String nome) { indicioRubrica = nome; }
+    public static LeituraFatura lerFatura(Path pdf) {
+        if (pdf == null || pdf.getFileName() == null
+                || !pdf.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
+            throw new IllegalArgumentException("Seleciona um ficheiro PDF.");
+        }
+        var codigos = QrFiscal.ler(pdf);
+        if (codigos.size() > 1) {
+            throw new IllegalArgumentException("O PDF contém várias faturas. Seleciona uma fatura de cada vez.");
+        }
+        if (codigos.isEmpty()) return new LeituraFatura(ORIGEM_MANUAL);
+        var qr = codigos.iterator().next();
+        var proposta = new LeituraFatura(ORIGEM_QR);
+        proposta.setNif(qr.nif());
+        proposta.setData(qr.data());
+        proposta.setTotal(qr.total());
+        return proposta;
+    }
 
     public LeituraFatura(String origem) {
-        if (!ORIGEM_DIGITAL.equals(origem) && !ORIGEM_OCR.equals(origem) && !ORIGEM_MANUAL.equals(origem)) {
+        if (!ORIGEM_QR.equals(origem) && !ORIGEM_MANUAL.equals(origem)) {
             throw new IllegalArgumentException("Origem da leitura desconhecida.");
         }
         this.origem = origem;
     }
 
-    /** @return de onde vieram os dados: PDF digital, OCR ou manual */
+    /** @return de onde vieram os dados: QR fiscal ou manual */
     public String getOrigem() {
         return origem;
     }

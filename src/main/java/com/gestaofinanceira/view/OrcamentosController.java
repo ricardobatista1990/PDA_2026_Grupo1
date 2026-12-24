@@ -241,15 +241,17 @@ final class OrcamentosController {
         });
     }
 
-    private record DadosPlano(OrcamentoAnual plano, List<LinhaOrcamento> linhas, boolean podeImportar) {}
+    private record DadosPlano(OrcamentoAnual plano, List<LinhaOrcamento> linhas, boolean podeImportar,
+                              List<Rubrica> rubricasAtivas) {}
     private record DadosResumo(DadosPlano dados, List<OrcamentoAnual> planos, YearMonth periodo) {}
 
     private DadosPlano lerPlano(boolean gerir) {
         var plano = gerir ? planoParaGestao() : planoSelecionado();
-        boolean podeImportar = gerir && movimentos.usaPersistencia() && plano != null
-                && plano.isEditavel() && !plano.isConfirmado()
+        boolean editar = gerir && plano != null && plano.isEditavel() && !plano.isConfirmado();
+        boolean podeImportar = editar && movimentos.usaPersistencia()
                 && planosPessoais().stream().anyMatch(p -> p.getAno() == plano.getAno() - 1);
-        return new DadosPlano(plano, plano == null || !plano.isAtivo() ? List.of() : consultarLinhas(plano), podeImportar);
+        return new DadosPlano(plano, plano == null || !plano.isAtivo() ? List.of() : consultarLinhas(plano),
+                podeImportar, editar ? movimentos.catalogo().listar(false) : List.of());
     }
 
     void ligarResumo(BorderPane vista, Consumer<String> navegar) {
@@ -264,7 +266,7 @@ final class OrcamentosController {
                 var plano = planos.stream().filter(p -> p.getAno() == pedido.getYear()).findFirst()
                         .orElse(planos.isEmpty() ? null : planos.get(0));
                 var referencia = plano == null ? pedido : pedido.withYear(plano.getAno());
-                var dados = new DadosPlano(plano, plano == null ? List.of() : consultarLinhas(plano), false);
+                var dados = new DadosPlano(plano, plano == null ? List.of() : consultarLinhas(plano), false, List.of());
                 return new DadosResumo(dados, planos, referencia);
             }, resultado -> {
                 periodo = resultado.periodo();
@@ -365,12 +367,12 @@ final class OrcamentosController {
 
     void ligarDetalhe(BorderPane vista, Consumer<String> navegar) {
         atualizarContexto();
-        texto(vista, "page-subtitle", "Previsão anual · " + periodo.getYear() + " · "
-                + (movimentos.usaPersistencia() ? movimentos.membro().getAgregado().getNome() : "dados desta execução"));
+        texto(vista, "page-subtitle", "Previsão anual · " + periodo.getYear() + (movimentos.usaPersistencia() ? " · " + movimentos.nomeContexto(movimentos.membro()) : " · dados desta execução"));
         var resumo = (VBox) vista.lookup("#budget-detail-summary");
         var editor = (VBox) vista.lookup("#budget-detail-lines");
         var projecao = (GridPane) vista.lookup("#annual-month-projection");
         var estado = ControlosView.mensagem("");
+        estado.managedProperty().bind(estado.textProperty().isNotEmpty());
         boolean gerir = movimentos.gestorAtual();
         ControlosView.carregarPagina(vista, movimentos.usaPersistencia(), () -> lerPlano(gerir),
                 dados -> mostrarDetalhe(vista, navegar, resumo, editor, projecao, estado, gerir, dados));
@@ -430,7 +432,7 @@ final class OrcamentosController {
                 copiar.setId("budget-import");
                 editor.getChildren().add(new FlowPane(copiar));
             }
-            montarEditor(vista, resumo, editor, plano, doAno, projecao, estado, navegar);
+            montarEditor(vista, resumo, editor, dados, projecao, estado, navegar);
             return;
         }
         ComboBox<LinhaOrcamento> selecionada = new ComboBox<>();
@@ -519,8 +521,10 @@ final class OrcamentosController {
         return null;
     }
 
-    private void montarEditor(BorderPane vista, VBox resumo, VBox editor, OrcamentoAnual plano, List<LinhaOrcamento> doAno,
+    private void montarEditor(BorderPane vista, VBox resumo, VBox editor, DadosPlano dados,
                               GridPane projecao, Label estado, Consumer<String> navegar) {
+        var plano = dados.plano();
+        var doAno = dados.linhas();
         var tipo = new ComboBox<String>();
         tipo.setId("budget-line-type");
         tipo.setPromptText("Selecionar tipo");
@@ -529,7 +533,7 @@ final class OrcamentosController {
         tipo.setMaxWidth(Double.MAX_VALUE);
         var valores = new TextField();
         valores.setId("budget-line-value");
-        valores.setPromptText("Valor anual (€)");
+        valores.setPromptText("0,00");
         valores.getStyleClass().add("soft-field");
         var rubricas = new ComboBox<Rubrica>();
         rubricas.setId("budget-line-rubric");
@@ -626,40 +630,24 @@ final class OrcamentosController {
 
         // Mantém acessíveis as linhas guardadas mesmo se a rubrica foi entretanto desativada.
         var catalogo = new ArrayList<Rubrica>();
-        Runnable filtrar = () -> {
+        for (var linha : doAno) catalogo.add(linha.getRubrica());
+        for (var rubrica : dados.rubricasAtivas()) {
+            if (linhaDaRubrica(doAno, rubrica) == null) catalogo.add(rubrica);
+        }
+        tipo.valueProperty().addListener((obs, anterior, atual) -> {
             rubricas.setValue(null);
             valores.clear();
             rubricas.getItems().setAll(catalogo.stream()
-                    .filter(r -> r.getTipoRubrica().getDesignacao().equals(tipo.getValue())).toList());
+                    .filter(r -> r.getTipoRubrica().getDesignacao().equals(atual)).toList());
             rubricas.setDisable(rubricas.getItems().isEmpty());
-        };
-        tipo.valueProperty().addListener((obs, anterior, atual) -> filtrar.run());
-        var carregar = botao("Carregar catálogo", "outline-button", () -> { });
-        ControlosView.acao(carregar, () -> ControlosView.executar(vista, carregar, estado,
-                () -> movimentos.catalogo().listar(false), lista -> {
-                    var escolhida = linhaDaRubrica(doAno, rubricas.getValue());
-                    boolean devolverFoco = linhaAtiva != null;
-                    catalogo.clear();
-                    for (var linha : doAno) catalogo.add(linha.getRubrica());
-                    for (var rubrica : lista) {
-                        if (linhaDaRubrica(doAno, rubrica) == null) catalogo.add(rubrica);
-                    }
-                    filtrar.run();
-                    if (inicial != null) {
-                        selecionar.accept(escolhida == null ? inicial : escolhida);
-                        if (devolverFoco) javafx.application.Platform.runLater(tabela::focar);
-                    }
-                    if (lista.isEmpty()) estado.setText("O catálogo não tem rubricas ativas.");
-                }));
-        for (var botao : List.of(adicionar, retirar)) {
-            botao.visibleProperty().bind(botao.disableProperty().not());
-            botao.managedProperty().bind(botao.visibleProperty());
-        }
-        carregar.setText("Atualizar catálogo");
-        carregar.getStyleClass().setAll("button", "text-link");
+        });
+        adicionar.visibleProperty().bind(valores.visibleProperty());
+        adicionar.managedProperty().bind(adicionar.visibleProperty());
+        retirar.visibleProperty().bind(retirar.disableProperty().not());
+        retirar.managedProperty().bind(retirar.visibleProperty());
         var desativar = acaoRascunho(vista, plano, estado, navegar);
         desativar.getStyleClass().setAll("button", "text-link", "danger-title");
-        var edicao = new FlowPane(8, 8, adicionar, retirar, carregar);
+        var edicao = new FlowPane(8, 8, adicionar, retirar);
         resumo.getChildren().addAll(ControlosView.mensagem("Revê os valores guardados antes de confirmar. A confirmação termina a edição."), confirmar);
         if (!doAno.isEmpty()) {
             confirmar.disableProperty().bind(tabela.pendenteProperty());
@@ -675,7 +663,12 @@ final class OrcamentosController {
         editor.getChildren().addAll(ControlosView.mensagem("Adiciona ou retira rubricas aqui. Edita os valores na tabela abaixo."),
                 tipo, rubricas, rotulo, valores, edicao, gestao);
         ValidacaoCampos.configurarCampoNumerico(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, true);
-        carregar.fire();
+        if (inicial != null) {
+            boolean devolverFoco = linhaAtiva != null;
+            selecionar.accept(inicial);
+            if (devolverFoco) javafx.application.Platform.runLater(tabela::focar);
+        }
+        if (dados.rubricasAtivas().isEmpty()) estado.setText("O catálogo não tem rubricas ativas.");
     }
 
     void preencherResumo(VBox painel, List<LinhaOrcamento> linhas, String cabecalho, String descricao) {
@@ -935,7 +928,7 @@ final class OrcamentosController {
         var estado = ControlosView.mensagem("");
         var previa = new VBox(10);
         painel.getChildren().setAll(titulo("Resumo da exportação"), estado, previa);
-        texto(vista, "page-subtitle", "Ano " + periodo.getYear() + " · " + movimentos.membro().getAgregado().getNome());
+        texto(vista, "page-subtitle", "Ano " + periodo.getYear() + " · " + movimentos.nomeContexto(movimentos.membro()));
         if (plano != null) painel.getChildren().add(1, ControlosView.mensagem(estadoPlano(plano)));
         texto(vista, "budget-export-description", "As previsões anuais por rubrica são sempre incluídas. "
                 + "Podes acrescentar a repartição pelos doze meses.");

@@ -181,9 +181,9 @@
 }
 
 .margem .section-title {
-    -fx-font-family: "Plus Jakarta Sans";
+    -fx-font-family: "Poppins SemiBold";
     -fx-font-size: 17px;
-    -fx-font-weight: 600;
+    -fx-font-weight: normal;
 }
 
 .margem .caption {
@@ -234,9 +234,9 @@
 /* Navegação e contexto. */
 .margem .logo {
     -fx-padding: 0 0 0 14;
-    -fx-font-family: "Plus Jakarta Sans";
+    -fx-font-family: "Plus Jakarta Sans SemiBold";
     -fx-font-size: 24px;
-    -fx-font-weight: 600;
+    -fx-font-weight: normal;
 }
 
 .margem .logo-underline {
@@ -441,6 +441,24 @@
 .margem .button:disabled {
     -fx-opacity: 0.58;
     -fx-cursor: default;
+}
+
+/* Um único nível de atenuação, mesmo com a célula interna da ComboBox. */
+.margem .action-button:disabled,
+.margem .outline-button:disabled,
+.margem .combo-box:disabled {
+    -fx-opacity: 1;
+    -fx-background-color: -margem-neutral;
+    -fx-border-color: -margem-border;
+    -fx-text-fill: -margem-muted;
+    -fx-cursor: default;
+}
+.margem .combo-box:disabled > .list-cell {
+    -fx-opacity: 1;
+    -fx-text-fill: -margem-muted;
+}
+.margem .combo-box:disabled > .arrow-button > .arrow {
+    -fx-background-color: -margem-muted;
 }
 
 .margem .filter-panel {
@@ -1073,6 +1091,10 @@
 }
 .margem .help-link:hover, .margem .help-link:focused { -fx-background-color: -margem-action; }
 .margem .text-link:hover, .margem .text-link:focused { -fx-text-fill: -margem-navigation; -fx-background-color: -margem-soft; -fx-underline: true; }
+.margem .text-link.danger-title { -fx-text-fill: -margem-error-text; }
+.margem .text-link.danger-title:hover, .margem .text-link.danger-title:focused {
+    -fx-background-color: -margem-error-bg;
+}
 .margem.short-window .auth-form { -fx-padding: 24 32; -fx-spacing: 14; }
 .margem.short-window .auth-form .page-body { -fx-spacing: 12; }
 .margem.narrow .auth-content { -fx-padding: 6 12; }
@@ -1329,15 +1351,38 @@
 .margem #analysis-deviations { -fx-spacing: 4; }
 .margem #analysis-deviations .data-row { -fx-padding: 4 0; -fx-min-height: 0; -fx-border-width: 0; }
 .margem #analysis-deviations .label, .margem #forecast-alerts .alert-entry .muted { -fx-font-size: 13px; }
-.margem #forecast-alerts .alert-entry { -fx-spacing: 6; -fx-padding: 4 0 12; }
-.margem #forecast-alerts .alert-entry .text-link { -fx-font-family: "Inter SemiBold"; }
+.margem #forecast-alerts .alert-entry {
+    -fx-spacing: 10;
+    -fx-padding: 8 0 16;
+}
+.margem #forecast-alerts .alert-entry > .text-link {
+    -fx-font-family: "Inter SemiBold";
+    -fx-font-size: 16px;
+    -fx-padding: 2 0;
+}
+.margem #forecast-alerts .alert-entry > .small {
+    -fx-text-fill: -margem-text;
+    -fx-line-spacing: 7;
+}
 .margem #forecast-alerts { -fx-spacing: 8; }
 .margem.narrow #analysis-summary > VBox { -fx-padding: 8; }
 .margem.narrow #analysis-summary .metric-value { -fx-font-size: 17px; }
 .margem.narrow #analysis-actions { -fx-spacing: 4; }
 .margem #analysis-summary .deviation-card { -fx-border-width: 0; }
 .margem #analysis-grid .section-title { -fx-font-family: "Poppins SemiBold"; -fx-font-size: 17px; }
-.margem #analysis-grid .budget-row .caption { -fx-font-size: 12px; }
+.margem #category-execution .budget-row {
+    -fx-padding: 12;
+    -fx-spacing: 8;
+}
+.margem #category-execution .budget-row .data-row .muted {
+    -fx-font-family: "Inter SemiBold";
+    -fx-font-size: 16px;
+    -fx-text-fill: -margem-text;
+}
+.margem #category-execution .budget-row .caption {
+    -fx-font-size: 13px;
+    -fx-line-spacing: 3;
+}
 .margem #forecast-alerts .text-link.negative { -fx-text-fill: -margem-error-text; }
 .margem #forecast-alerts .text-link.warning { -fx-text-fill: -margem-warning-text; }
 
