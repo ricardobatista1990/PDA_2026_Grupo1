@@ -70,7 +70,7 @@ record QrFiscal(String nif, LocalDate data, BigDecimal total, String documento) 
                 }
             }
         } catch (IOException | RuntimeException ignorado) {
-            // A extração textual continua disponível.
+            return Set.of(); // Não usar uma leitura parcial se falhar uma página.
         }
         return encontrados;
     }

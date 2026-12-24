@@ -54,6 +54,4 @@ O perfil isolado usa H2. A verificação visual automática abre os ecrãs com d
 
 ## Leitura de faturas e integrações
 
-O PDF digital usa PDFBox. Para ler um PDF só com imagem, instala o Tesseract com português. No Mac usa `brew install tesseract tesseract-lang`. No Windows coloca o executável no PATH e instala o idioma português. Confirma que `tesseract --list-langs` inclui `por`. Reinicia a aplicação depois da instalação. Se a leitura falhar, podes preencher os campos manualmente.
-
-O comando `mvn -Dtest=LeitorPdfDigitalizadoIT test` cria um PDF temporário só com imagem e verifica o NIF, a data e o total. Não envia e-mail nem consulta o nif.pt.
+O Margem lê apenas o QR fiscal do PDF com PDFBox e ZXing. Sem QR válido, preenche os dados manualmente. Não é necessário instalar o Tesseract. Para testar, executa `mvn -Dtest=QrFiscalTest test`.

@@ -11,7 +11,6 @@
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.FlowPane?>
-<?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.control.TitledPane?>
 <BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900" stylesheets="@margem.css" styleClass="margem">
@@ -21,11 +20,11 @@
         <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
 
             <VBox spacing="10" styleClass="card">
-                <HBox alignment="CENTER_LEFT" spacing="8">
-                    <Label text="Dados do movimento" styleClass="section-title" wrapText="true"/>
-                    <Region HBox.hgrow="ALWAYS"/>
-                    <Button id="movement-refresh" text="Atualizar rubricas" styleClass="text-link"/>
-                </HBox>
+                <Label text="Dados do movimento" styleClass="section-title" wrapText="true"/>
+                <VBox id="movement-destination-row" spacing="4" visible="false" managed="false">
+                    <Label text="Em que agregado queres registar a despesa? (obrigatório)" styleClass="caption, muted" wrapText="true"/>
+                    <ComboBox id="movement-destination" promptText="Escolher agregado" accessibleText="Agregado da despesa" maxWidth="Infinity" styleClass="soft-field"/>
+                </VBox>
                 <GridPane hgap="12" vgap="10" styleClass="form-grid">
                     <VBox spacing="4"><Label text="Tipo (obrigatório)" styleClass="caption, muted"/><ComboBox id="movement-type" promptText="Selecionar tipo" maxWidth="Infinity" styleClass="soft-field"/></VBox>
                     <VBox spacing="4" GridPane.columnIndex="1"><Label text="Data do documento (obrigatória)" styleClass="caption, muted"/><HBox spacing="8" alignment="CENTER_LEFT">

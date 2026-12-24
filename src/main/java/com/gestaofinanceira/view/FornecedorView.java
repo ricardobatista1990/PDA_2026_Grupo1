@@ -52,6 +52,21 @@ final class FornecedorView {
 
     private final javafx.animation.PauseTransition espera;
     private final Function<String, NifPt.Empresa> api;
+    private Long agregadoId;
+    private long versaoConsulta;
+
+    void mudarDestino(Membro destino) {
+        Long novo = destino.getAgregado().getId();
+        if (java.util.Objects.equals(agregadoId, novo)) return;
+        // A fatura e a rubrica pertencem ao rascunho. Só as consultas dependem do agregado.
+        agregadoId = novo;
+        versaoConsulta++;
+        if (espera.getStatus() == javafx.animation.Animation.Status.RUNNING) {
+            espera.stop();
+            estado.setText("Consulta pendente cancelada. Podes voltar a consultar o NIF.");
+        }
+    }
+
     private boolean consultaDoPdf;
 
     private String indicioPdf;
@@ -129,6 +144,7 @@ final class FornecedorView {
         });
         nif.textProperty().addListener((obs, antes, agora) -> {
             if (java.util.Objects.equals(NifService.limpar(antes), NifService.limpar(agora))) return;
+            versaoConsulta++;
             espera.stop();
             detalhes.setText("");
             if (sugerida != null && (automaticos != null || !agora.isBlank())) rubrica.setValue(null);
@@ -141,8 +157,10 @@ final class FornecedorView {
             estado.setText("");
         });
         var consultas = conta.servicos().consultas;
-        var grupo = membro.getAgregado().getId();
+        agregadoId = membro.getAgregado().getId();
         Consumer<String> sugerir = codigo -> {
+            var grupo = agregadoId;
+            var pedido = versaoConsulta;
             var fornecedorAtual = automaticos;
             var empresa = fornecedorAtual.empresa();
             var alternativas = empresa != null && empresa.principalInferido()
@@ -152,7 +170,7 @@ final class FornecedorView {
             ControlosView.executarConta(vista, consultar, estado,
                     () -> conta.servicos().faturas.classificarFatura(grupo, fornecedorAtual.nif(),
                             codigo, alternativas, opcoes, indicio), resultado -> {
-                if (automaticos != fornecedorAtual) return;
+                if (pedido != versaoConsulta || automaticos != fornecedorAtual) return;
                 if (rubrica.getValue() != null && sugerida == null) {
                     estado.setText("Mantivemos a rubrica escolhida.");
                 } else if (resultado.isPresent()) {
@@ -170,12 +188,14 @@ final class FornecedorView {
         painel.getChildren().addAll(campos, detalhes, estado);
         ControlosView.acao(consultar, () -> {
             espera.stop();
+            var grupo = agregadoId;
+            var pedido = versaoConsulta;
             boolean procurarNaApi = consultaDoPdf;
             consultaDoPdf = false;
             var numero = nif.getText();
             ControlosView.executarConta(vista, consultar, estado,
                     () -> consultas.consultarFornecedor(grupo, numero), resultado -> {
-                if (!numero.equals(nif.getText())) return;
+                if (pedido != versaoConsulta || !numero.equals(nif.getText())) return;
                 if (resultado.isEmpty()) {
                     externo.setVisible(NifPt.empresa(numero));
                     if (procurarNaApi && externo.isVisible()) {
@@ -216,6 +236,7 @@ final class FornecedorView {
 
     private void consultarExterno(BorderPane vista, Consumer<String> sugerir, boolean repetir) {
         espera.stop();
+        var pedido = versaoConsulta;
         String numero = nif.getText();
         record Consulta(NifPt.Empresa empresa, boolean limite) {}
         ControlosView.executarConta(vista, externo, estado, () -> {
@@ -226,7 +247,7 @@ final class FornecedorView {
                 return new Consulta(null, true);
             }
         }, resultado -> {
-            if (!numero.equals(nif.getText())) return;
+            if (pedido != versaoConsulta || !numero.equals(nif.getText())) return;
             if (resultado.limite()) {
                 estado.setText("Limite do nif.pt atingido. Vamos tentar novamente em 65 segundos. "
                         + "Podes escolher a rubrica manualmente e limpar o NIF para guardar só o nome comercial.");

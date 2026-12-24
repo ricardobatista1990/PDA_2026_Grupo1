@@ -16,7 +16,6 @@ import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import java.math.BigDecimal;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.AbstractList;
 import java.util.ArrayList;
@@ -46,18 +45,15 @@ class RegistoFaturaServiceTest {
     }
 
     @Test
-    @DisplayName("Confirmação antes de gravar: leitura OCR é apenas proposta e só confirmar guarda movimento e PDF")
+    @DisplayName("Confirmação antes de gravar: leitura QR é apenas proposta e só confirmar guarda movimento e PDF")
     void confirmacaoAntesDeGravar() {
-        String textoFatura = "Café Central\n"
-                + "NIF Cliente: 501964843\n"
-                + "NIPC Fornecedor: 245190457\n"
-                + "Data: 14/04/2026\n"
-                + "Total: 15,80 €";
-        OcrService ocrService = new OcrService(p -> textoFatura, p -> "");
         List<Movimento> movimentos = new ArrayList<>();
         List<DocumentoPdf> documentos = new ArrayList<>();
 
-        LeituraFatura proposta = ocrService.lerFatura(Path.of("fatura_cafe.pdf"));
+        var proposta = new LeituraFatura(LeituraFatura.ORIGEM_QR);
+        proposta.setNif("245190457");
+        proposta.setData(LocalDate.of(2026, 4, 14));
+        proposta.setTotal(new BigDecimal("15.80"));
         assertTrue(movimentos.isEmpty());
         assertTrue(documentos.isEmpty());
 
@@ -172,7 +168,7 @@ class RegistoFaturaServiceTest {
     @Test
     @DisplayName("Rejeita fornecedor cujo NIF não coincide com o NIF da leitura")
     void rejeitaFornecedorComNifDiferenteDaLeitura() {
-        LeituraFatura leitura = new LeituraFatura(LeituraFatura.ORIGEM_DIGITAL);
+        LeituraFatura leitura = new LeituraFatura(LeituraFatura.ORIGEM_QR);
         leitura.setNif("245190457");
         leitura.setData(LocalDate.of(2026, 4, 10));
         leitura.setTotal(new BigDecimal("12.00"));

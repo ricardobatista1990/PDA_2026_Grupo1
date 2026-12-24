@@ -17,6 +17,8 @@ import java.util.Map;
 
 /** Filtra apenas a execução por categoria. O gráfico e a previsão continuam a resumir o período. */
 final class FiltroExecucaoView {
+    private static final String EXPANDIDO = "margem.analise.expandido";
+
     private FiltroExecucaoView() {}
 
     static void ligar(VBox painel, Map<VBox, AlertaLinha> linhas, Membro membro, AuthService auth,
@@ -75,21 +77,22 @@ final class FiltroExecucaoView {
     }
 
     static Runnable prepararResumo(VBox categorias, VBox painel, Button botao) {
-        var expandido = new javafx.beans.property.SimpleBooleanProperty(false);
+        // O botão permanece no ecrã quando as linhas são recriadas para outro período.
         var alertas = painel.getChildren().stream().filter(n -> n.getStyleClass().contains("alert-entry")).toList();
         Runnable atualizar = () -> {
+            boolean expandido = Boolean.TRUE.equals(botao.getProperties().get(EXPANDIDO));
             int rubricas = 0;
             for (var linha : categorias.getChildren()) {
                 if (!linha.getStyleClass().contains("budget-row")) continue;
                 boolean incluida = !linha.getStyleClass().contains("filtered-out");
                 if (incluida) rubricas++;
-                mostrar(linha, incluida && (expandido.get() || rubricas <= 3));
+                mostrar(linha, incluida && (expandido || rubricas <= 3));
             }
             alternarFundos(categorias);
-            for (int i = 0; i < alertas.size(); i++) mostrar(alertas.get(i), expandido.get() || i == 0);
+            for (int i = 0; i < alertas.size(); i++) mostrar(alertas.get(i), expandido || i == 0);
             mostrar(botao, rubricas > 3 || alertas.size() > 1);
-            botao.setText(expandido.get() ? "Recolher detalhes" : "Ver todos os detalhes");
-            botao.getGraphic().setRotate(expandido.get() ? 180 : 0);
+            botao.setText(expandido ? "Recolher detalhes" : "Ver todos os detalhes");
+            botao.getGraphic().setRotate(expandido ? 180 : 0);
         };
         var seta = new javafx.scene.shape.SVGPath();
         seta.setContent("M0 0 L6 6 L12 0 L12 3 L6 9 L0 3 Z");
@@ -97,7 +100,7 @@ final class FiltroExecucaoView {
         botao.setGraphic(seta);
         botao.setGraphicTextGap(8);
         ControlosView.acao(botao, () -> {
-            expandido.set(!expandido.get());
+            botao.getProperties().put(EXPANDIDO, !Boolean.TRUE.equals(botao.getProperties().get(EXPANDIDO)));
             atualizar.run();
         });
         atualizar.run();
