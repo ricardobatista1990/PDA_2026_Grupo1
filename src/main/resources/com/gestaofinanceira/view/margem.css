@@ -1244,8 +1244,8 @@
     -fx-background-color: -fx-bar-fill;
     -fx-background-radius: 3 3 0 0;
 }
-.margem #movement-plot .default-color0, .margem #analysis-flows .default-color0 { -fx-bar-fill: -margem-action; }
-.margem #movement-plot .default-color1, .margem #analysis-flows .default-color1 { -fx-bar-fill: -margem-warning-text; }
+.margem #movement-plot .default-color0, .margem #analysis-flows .default-color0 { -fx-bar-fill: -margem-success-text; }
+.margem #movement-plot .default-color1, .margem #analysis-flows .default-color1 { -fx-bar-fill: -margem-error-text; }
 .margem #movement-plot .chart-bar:hover, .margem #analysis-flows .chart-bar:hover { -fx-opacity: 0.75; }
 .margem #movement-plot .chart-legend, .margem #analysis-flows .chart-legend { -fx-background-color: transparent; -fx-padding: 0; }
 .margem #movement-plot .chart-legend-item, .margem #analysis-flows .chart-legend-item { -fx-font-size: 12px; }
@@ -1329,7 +1329,7 @@
 .margem #analysis-deviations { -fx-spacing: 4; }
 .margem #analysis-deviations .data-row { -fx-padding: 4 0; -fx-min-height: 0; -fx-border-width: 0; }
 .margem #analysis-deviations .label, .margem #forecast-alerts .alert-entry .muted { -fx-font-size: 13px; }
-.margem #forecast-alerts .alert-entry { -fx-spacing: 0; -fx-padding: 0 0 8; }
+.margem #forecast-alerts .alert-entry { -fx-spacing: 6; -fx-padding: 4 0 12; }
 .margem #forecast-alerts .alert-entry .text-link { -fx-font-family: "Inter SemiBold"; }
 .margem #forecast-alerts { -fx-spacing: 8; }
 .margem.narrow #analysis-summary > VBox { -fx-padding: 8; }
@@ -1429,3 +1429,15 @@
 .margem .budget-section.incoming { -fx-text-fill: -margem-success-text; -fx-background-color: -margem-success-bg; }
 .margem .budget-section.outgoing { -fx-text-fill: -margem-error-text; -fx-background-color: -margem-error-bg; }
 .margem #settings-close-section { -fx-padding: 12; -fx-background-color: -margem-soft; -fx-background-radius: 8; }
+
+.margem #group-summary .incoming { -fx-background-color: -margem-success-bg; }
+.margem #group-summary .outgoing { -fx-background-color: -margem-error-bg; }
+.margem #group-summary .incoming .label { -fx-text-fill: -margem-success-text; }
+.margem #group-summary .outgoing .label { -fx-text-fill: -margem-error-text; }
+.margem .chart-expense .chart-series-line { -fx-stroke: -margem-error-text; }
+.margem .chart-expense .chart-line-symbol { -fx-background-color: -margem-error-text, -margem-card; }
+.margem .chart-income .chart-series-line { -fx-stroke: -margem-success-text; }
+.margem .chart-income .chart-line-symbol { -fx-background-color: -margem-success-text, -margem-card; }
+.margem #budget-table .annual-readonly { -fx-background-color: transparent; }
+.margem #budget-table .annual-selected { -fx-background-color: -margem-soft; }
+.margem #budget-table .input-invalid { -fx-background-color: -margem-error-bg; -fx-border-color: -margem-error-text; }

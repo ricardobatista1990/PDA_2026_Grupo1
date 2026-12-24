@@ -5,6 +5,7 @@
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.FlowPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
@@ -18,7 +19,7 @@
                 <HBox spacing="12"><VBox spacing="5"><Label text="Formato" styleClass="caption, muted"/><ComboBox id="export-format" maxWidth="Infinity" styleClass="soft-field"/></VBox><VBox spacing="5"><Label text="Período" styleClass="caption, muted"/><ComboBox id="export-period" maxWidth="Infinity" styleClass="soft-field"/></VBox></HBox>
                 <CheckBox id="budget-export-annual" text="Incluir previsões anuais por rubrica" selected="true"/>
                 <CheckBox id="budget-export-monthly" text="Incluir valores mensais calculados" selected="true"/>
-                <HBox spacing="12"><Button id="budget-export-preview" text="Pré-visualizar resumo" styleClass="outline-button"/><Button id="budget-export-save" text="Exportar" styleClass="action-button"/></HBox>
+                <FlowPane hgap="12" vgap="8"><Button id="budget-export-preview" text="Pré-visualizar resumo" styleClass="outline-button"/><Button id="budget-export-save" text="Exportar" styleClass="action-button"/></FlowPane>
             </VBox>
             <VBox id="budget-export-state" spacing="8" styleClass="card"><Label text="Privacidade" styleClass="section-title"/><Label text="O resumo só inclui a informação financeira selecionada. Esta pré-visualização não cria nem guarda um ficheiro." wrapText="true" styleClass="caption, muted"/></VBox>
         </VBox>

@@ -25,6 +25,7 @@
                 </VBox>
                 <VBox id="budget-detail-lines" spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Habitação · 10.800 € / ano" styleClass="section-title"/><HBox styleClass="data-row"><Label text="Média mensal calculada"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox><ProgressBar progress="0.74" maxWidth="Infinity" styleClass="positive"/><HBox styleClass="data-row"><Label text="Realizado este mês"/><Region HBox.hgrow="ALWAYS"/><Label text="665 €"/></HBox></VBox>
             </GridPane>
+            <VBox id="budget-table-slot" spacing="8"/>
             <VBox spacing="10" styleClass="card"><Label id="budget-projection-title" text="Previsão mensal · Habitação" styleClass="section-title"/>
                 <GridPane id="annual-month-projection" hgap="10" vgap="8" styleClass="responsive-grid">
                     <HBox styleClass="month-cell"><Label text="Janeiro"/><Region HBox.hgrow="ALWAYS"/><Label text="900 €"/></HBox>

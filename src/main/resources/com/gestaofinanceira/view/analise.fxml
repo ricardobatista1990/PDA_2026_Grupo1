@@ -83,7 +83,7 @@
                 <Button id="analysis-expand" GridPane.rowIndex="1" GridPane.columnSpan="3"
                         GridPane.halignment="CENTER" styleClass="text-link" visible="false" managed="false"/>
                 <VBox GridPane.rowIndex="2" GridPane.columnSpan="3" spacing="10" styleClass="card, chart-panel">
-                    <Label text="Evolução mensal" styleClass="section-title"/>
+                    <Label text="Evolução mensal" wrapText="true" styleClass="section-title"/>
                     <Label id="analysis-chart-caption" text="Valores mensais de demonstração · euros" styleClass="caption, muted"/>
                     <LineChart id="monthly-expenses-chart" accessibleText="Gráfico de linha com os gastos mensais de junho a novembro de 2026" animated="false" createSymbols="true" legendVisible="false" minHeight="220" prefHeight="250" styleClass="margem-chart">
                         <xAxis><CategoryAxis label="Mês"/></xAxis>
@@ -92,7 +92,7 @@
                 </VBox>
             </GridPane>
             <VBox id="analysis-flows" spacing="8" styleClass="card, chart-panel">
-                <Label text="Rendimentos e gastos" styleClass="section-title"/>
+                <Label text="↗ Rendimentos e ↘ gastos" wrapText="true" styleClass="section-title"/>
                 <Label text="Movimentos reais dos últimos seis meses · euros" wrapText="true" styleClass="caption, muted"/>
             </VBox>
         </VBox>

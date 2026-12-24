@@ -1,5 +1,6 @@
 package com.gestaofinanceira.service.exportarorcamento;
 
+import com.gestaofinanceira.controller.orcamento.OrcamentoService;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -21,10 +22,12 @@ final class OrcamentoPdf {
     private static final Color CINZA = new Color(0x506779);
     private static final Color FUNDO = new Color(0xEFF6F4);
 
+    private final PDType0Font marca;
     private final PDType0Font normal;
     private final PDType0Font destaque;
 
     private OrcamentoPdf(PDDocument documento) throws IOException {
+        marca = fonte(documento, "PlusJakartaSans-SemiBold");
         normal = fonte(documento, "Inter-Regular");
         destaque = fonte(documento, "Inter-SemiBold");
     }
@@ -40,13 +43,17 @@ final class OrcamentoPdf {
     static byte[] gerar(OrcamentoAnual plano, List<LinhaOrcamento> linhas, boolean meses) throws IOException {
         try (var documento = new PDDocument(); var bytes = new ByteArrayOutputStream()) {
             var pdf = new OrcamentoPdf(documento);
+            var resumo = new OrcamentoService().calcularResumo(linhas);
             int indice = 0;
             while (indice < linhas.size()) {
                 var pagina = new PDPage(PDRectangle.A4);
                 documento.addPage(pagina);
                 try (var folha = new PDPageContentStream(documento, pagina)) {
                     pdf.cabecalho(folha, plano, documento.getNumberOfPages(), meses);
-                    int y = 714;
+                    pdf.total(folha, 40, "Rendimentos anuais", resumo.totalRendimentos());
+                    pdf.total(folha, 212, "Gastos anuais", resumo.totalGastos());
+                    pdf.total(folha, 384, "Saldo anual", resumo.saldoPrevisto());
+                    int y = 676;
                     while (indice < linhas.size()) {
                         var linha = linhas.get(indice);
                         var nome = pdf.dividirNome(linha.getRubrica().getNome());
@@ -63,9 +70,14 @@ final class OrcamentoPdf {
         }
     }
 
+    private void total(PDPageContentStream folha, int x, String titulo, java.math.BigDecimal valor) throws IOException {
+        texto(folha, normal, 9, CINZA, x, 714, titulo);
+        texto(folha, destaque, 11, TINTA, x, 698, FormatoCsv.dinheiro(valor) + " €");
+    }
+
     private void cabecalho(PDPageContentStream folha, OrcamentoAnual plano, int pagina, boolean meses)
             throws IOException {
-        texto(folha, destaque, 11, VERDE, 40, 794, "MARGEM");
+        texto(folha, marca, 17, VERDE, 40, 794, "margem.");
         direita(folha, normal, 10, CINZA, 555, 794, ExportarOrcamentoService.nomeEstado(plano));
         texto(folha, destaque, 23, TINTA, 40, 758, "Orçamento de " + plano.getAno());
         texto(folha, normal, 10, CINZA, 40, 738, meses

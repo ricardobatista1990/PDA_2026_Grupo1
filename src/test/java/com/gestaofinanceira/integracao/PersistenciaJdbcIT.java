@@ -978,6 +978,8 @@ class PersistenciaJdbcIT {
         var concluido = fechos.fecharAno(agregadoId, ano, agora);
         assertEquals(agora, dao.procurarPorId(orcamento.getId()).orElseThrow().getDataFecho());
         assertTrue(concluido.temProposta());
+        assertEquals(FechoService.AcaoFecho.ANO_IRREVERSIVEL,
+                fechos.consultarBloqueio(agregadoId, null, dezembro.atDay(1)).orElseThrow().acao());
         assertEquals(valor, concluido.linhasPropostas().get(0).getValorPrevisto());
         assertTrue(dao.procurarPorAgregadoEAno(agregadoId, ano + 1).isEmpty());
         assertThrows(IllegalStateException.class, () -> fechos.reabrirMes(agregadoId, dezembro, agora.plusMinutes(1)));
@@ -1101,6 +1103,174 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void erroNaSegundaDeTresLinhasIdentificaACelulaEPreservaOPlano() {
+        var auth = autenticacao();
+        var grupo = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var planos = new OrcamentoService(auth);
+        var id = planos.criarOrcamento(grupo.getId(), 2026).getId();
+        var tipo = inserirRubricaDespesa().getTipoRubrica();
+        var valores = new java.util.LinkedHashMap<Long, BigDecimal>();
+        for (int n : List.of(1, 2, 3)) {
+            var rubrica = new RubricaDaoImpl().inserir(new Rubrica("Linha " + n, tipo));
+            var linha = planos.adicionarLinha(id, rubrica.getId(), BigDecimal.TEN);
+            valores.put(linha.getId(), BigDecimal.valueOf(120L * n));
+        }
+        var meio = List.copyOf(valores.keySet()).get(1);
+        for (var invalido : new BigDecimal[]{null, BigDecimal.valueOf(-1), new BigDecimal("1.234")}) {
+            valores.put(meio, invalido);
+            var erro = assertThrows(OrcamentoService.LinhaInvalida.class, () -> planos.alterarValores(id, valores));
+            assertEquals(meio, erro.linhaId());
+            assertTrue(planos.consultarDetalhe(id).stream().allMatch(l -> BigDecimal.TEN.compareTo(l.getValorPrevisto()) == 0));
+        }
+        valores.put(meio, BigDecimal.valueOf(240));
+        assertEquals(new BigDecimal("720.00"), planos.alterarValores(id, valores).totalGastos());
+    }
+
+    @Test
+    void guardarVariasRubricasValidaTodasAntesDeAlterar() throws SQLException {
+        var auth = autenticacao();
+        var grupo = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var planos = new OrcamentoService(auth);
+        var id = planos.criarOrcamento(grupo.getId(), 2026).getId();
+        var tipo = inserirRubricaDespesa().getTipoRubrica();
+        var dao = new RubricaDaoImpl();
+        var mercado = dao.inserir(new Rubrica("Supermercado", tipo));
+        var rede = dao.inserir(new Rubrica("Internet e telefone", tipo));
+        var a = planos.adicionarLinha(id, mercado.getId(), BigDecimal.valueOf(120));
+        var b = planos.adicionarLinha(id, rede.getId(), BigDecimal.valueOf(60));
+        var valores = new java.util.LinkedHashMap<Long, BigDecimal>();
+        valores.put(a.getId(), BigDecimal.valueOf(240));
+        valores.put(b.getId(), BigDecimal.valueOf(-1));
+        var erro = assertThrows(OrcamentoService.LinhaInvalida.class, () -> planos.alterarValores(id, valores));
+        assertEquals(b.getId(), erro.linhaId());
+        assertTrue(erro.getMessage().contains("Internet e telefone"));
+        var outro = planos.criarOrcamento(grupo.getId(), 2027);
+        var externa = planos.adicionarLinha(outro.getId(), mercado.getId(), BigDecimal.ONE);
+        valores.remove(b.getId());
+        valores.put(externa.getId(), BigDecimal.ONE);
+        assertEquals(externa.getId(), assertThrows(OrcamentoService.LinhaInvalida.class,
+                () -> planos.alterarValores(id, valores)).linhaId());
+        assertEquals(new BigDecimal("180.00"), planos.calcularResumo(planos.consultarDetalhe(id)).totalGastos());
+        valores.remove(externa.getId());
+        assertEquals(new BigDecimal("300.00"), planos.alterarValores(id, valores).totalGastos());
+        for (var linha : planos.consultarDetalhe(id)) {
+            assertEquals(linha.getId().equals(a.getId()) ? new BigDecimal("20.00") : new BigDecimal("5.00"),
+                    linha.getValorMensal());
+        }
+        valores.put(a.getId(), BigDecimal.valueOf(360));
+        valores.put(b.getId(), BigDecimal.valueOf(120));
+        // Força a segunda escrita a falhar depois do UPDATE bem sucedido da primeira.
+        try (var sql = base.createStatement()) {
+            sql.execute("ALTER TABLE linha_orcamento ADD CONSTRAINT falha_segunda CHECK (id <> "
+                    + b.getId() + " OR valor_previsto <> 120)");
+            assertThrows(DaoException.class, () -> planos.alterarValores(id, valores));
+            assertEquals(new BigDecimal("300.00"), planos.calcularResumo(planos.consultarDetalhe(id)).totalGastos());
+            sql.execute("ALTER TABLE linha_orcamento DROP CONSTRAINT falha_segunda");
+        }
+        planos.alterarValores(id, valores);
+        assertEquals(new BigDecimal("480.00"), planos.calcularResumo(planos.consultarDetalhe(id)).totalGastos());
+    }
+
+    @Test
+    void serieEntreAnosEFaturaCorrigidaUsamDataDoDocumento() {
+        var auth = autenticacao();
+        var pessoal = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var familia = AgregadoService.paraMySql(auth).criarAgregadoPersistido("Família Silva").getAgregado();
+        var rubrica = inserirRubricaDespesa();
+        var planos = new OrcamentoService(auth);
+        for (int ano : List.of(2026, 2027)) {
+            var id = planos.criarOrcamento(familia.getId(), ano).getId();
+            planos.adicionarLinha(id, rubrica.getId(), BigDecimal.valueOf(1200));
+            planos.confirmarOrcamento(id);
+        }
+        var movimentos = new MovimentoService(auth);
+        var dezembro = LocalDate.of(2026, 12, 31);
+        var janeiro = dezembro.plusMonths(1);
+        var mensal = new PeriodicidadeDaoImpl().listarTodos().stream()
+                .filter(p -> "Mensal".equalsIgnoreCase(p.getDesignacao())).findFirst().orElseThrow();
+        movimentos.registarSerie(familia, rubrica, BigDecimal.TEN, "Mensalidade", null, false,
+                mensal.getId(), dezembro, janeiro, janeiro, new DespesaRecorrenteService(true));
+        var faturas = new RegistoFaturaService(auth);
+        var compra = faturas.guardarComDocumento(() -> faturas.registarComFornecedor(familia.getId(),
+                "123456789", "Loja", "47111", fornecedor -> movimentos.registarMovimento(familia, rubrica,
+                        BigDecimal.valueOf(30), dezembro, "Compra", "Loja Central", false, fornecedor)),
+                "teste.pdf", "/teste/teste.pdf");
+        verificarPeriodo(auth, familia.getId(), dezembro, 2, 40);
+        var csv = new ExportarMovimentosService(new ConsultaMovimentoService(auth)).exportar(familia.getId(),
+                new FiltroMovimentos().periodo(dezembro.withDayOfMonth(1), dezembro)).getConteudo();
+        assertTrue(csv.contains(";Nome comercial;Fornecedor;NIF fornecedor;"));
+        assertTrue(csv.contains(";Compra;Loja Central;Loja;123456789;"));
+        assertTrue(csv.contains(";Mensalidade;;;;"));
+        assertEquals(2, csv.lines().filter(l -> l.startsWith("31/12/2026;")).count());
+        verificarPeriodo(auth, familia.getId(), janeiro, 1, 10);
+        movimentos.alterarMovimento(compra, rubrica, compra.getValor(), janeiro, "Compra", "Loja Central", false);
+        verificarPeriodo(auth, familia.getId(), dezembro, 1, 10);
+        verificarPeriodo(auth, familia.getId(), janeiro, 2, 40);
+        assertTrue(faturas.consultarReferenciaPdf(familia.getId(), compra.getId()).isPresent());
+        var dao = new MovimentoDaoImpl();
+        assertEquals("123456789", dao.procurarPorId(compra.getId()).orElseThrow().getFornecedor().getNif());
+        assertTrue(dao.listarPorAgregado(pessoal.getId()).isEmpty());
+    }
+
+    @Test
+    void passagemDeAnoMantemOrcamentosSeparadosAposNovoLogin() {
+        var auth = autenticacao();
+        var pessoal = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        var familia = AgregadoService.paraMySql(auth).criarAgregadoPersistido("Família Silva").getAgregado();
+        var rubrica = inserirRubricaDespesa();
+        var planos = new OrcamentoService(auth);
+        var dezembro = LocalDate.of(2026, 12, 31);
+        var janeiro = dezembro.plusDays(1);
+        for (var grupo : List.of(pessoal, familia)) {
+            for (int ano : List.of(2026, 2027)) {
+                var plano = planos.criarOrcamento(grupo.getId(), ano);
+                planos.adicionarLinha(plano.getId(), rubrica.getId(), new BigDecimal("1200"));
+                planos.confirmarOrcamento(plano.getId());
+            }
+        }
+        assertThrows(IllegalStateException.class, () -> planos.criarOrcamento(familia.getId(), 2027));
+        var registo = new MovimentoService(auth);
+        var compra = registo.registarMovimento(familia, rubrica, BigDecimal.valueOf(100), dezembro, "Compra", null, false);
+        registo.registarMovimento(familia, rubrica, BigDecimal.valueOf(20), janeiro, "Casa", null, true);
+        registo.registarMovimento(pessoal, rubrica, BigDecimal.valueOf(7), janeiro, "Pessoal", null, true);
+
+        var nova = autenticacao();
+        nova.iniciarSessaoPersistida(EMAIL, SENHA);
+        verificarPeriodo(nova, familia.getId(), dezembro, 1, 100);
+        verificarPeriodo(nova, familia.getId(), janeiro, 1, 20);
+        verificarPeriodo(nova, pessoal.getId(), dezembro, 0, 0);
+        verificarPeriodo(nova, pessoal.getId(), janeiro, 1, 7);
+        var consulta = new ConsultaMovimentoService(nova);
+        var atual = consulta.consultarMovimento(familia.getId(), compra.getId());
+        new MovimentoService(nova).alterarMovimento(atual, rubrica, atual.getValor(), janeiro, "Compra", null, false);
+        verificarPeriodo(nova, familia.getId(), dezembro, 0, 0);
+        verificarPeriodo(nova, familia.getId(), janeiro, 2, 120);
+        verificarPeriodo(nova, pessoal.getId(), janeiro, 1, 7);
+        assertEquals(janeiro, consulta.consultarMovimento(familia.getId(), compra.getId()).getDataDocumento());
+    }
+
+    private void verificarPeriodo(AuthService auth, Long grupo, LocalDate data, int quantidade, int total) {
+        var mes = YearMonth.from(data);
+        var plano = new OrcamentoService(auth).consultarParaGestao(grupo, mes.getYear()).orElseThrow();
+        var csv = new ExportarMovimentosService(new ConsultaMovimentoService(auth)).exportar(grupo,
+                new FiltroMovimentos().periodo(mes.atDay(1), mes.atEndOfMonth()));
+        assertEquals(quantidade, csv.getQuantidade());
+        var analise = new com.gestaofinanceira.controller.analise.AnaliseService().doMes(plano.getAgregado(), mes,
+                new MovimentoDaoImpl().listarPorAgregado(grupo), List.of());
+        var esperado = BigDecimal.valueOf(total);
+        assertEquals(0, esperado.compareTo(analise.gastos()));
+        assertEquals(0, esperado.compareTo(csv.getMovimentos().stream().map(Movimento::getValor)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)));
+        var execucao = ExportarExecucaoService.comMySql(auth).exportar(plano.getId(), true);
+        assertEquals(0, esperado.compareTo(execucao.getMeses().get(mes.getMonthValue() - 1).gastos()));
+        assertEquals(0, esperado.compareTo(execucao.getTotaisDoAno().gastos()));
+    }
+
+    @Test
     void execucaoExportaOsTotaisDoAnoEAsDozeParcelasMensais() {
         var auth = autenticacao();
         var agregado = auth.registarContaPersistida("Conta de teste", EMAIL, SENHA).getAgregado();
@@ -1195,6 +1365,10 @@ class PersistenciaJdbcIT {
         fechos.fecharMes(casa.getId(), mes, agora);
         var bloqueios = historico.listarPorAgregado(casa.getId());
         assertFalse(fechos.podeAlterar(casa, dia, bloqueios, List.of()));
+        assertEquals(new FechoService.BloqueioPeriodo(dia, true, FechoService.AcaoFecho.REABRIR_MES),
+                fechos.consultarBloqueio(casa.getId(), dia, antes).orElseThrow());
+        assertEquals(new FechoService.BloqueioPeriodo(dia, false, FechoService.AcaoFecho.REABRIR_MES),
+                fechos.consultarBloqueio(casa.getId(), antes, dia).orElseThrow());
         assertTrue(fechos.podeAlterar(casa, antes, bloqueios, List.of()));
         assertThrows(IllegalArgumentException.class, () -> servico.registarMovimento(casa, rubrica,
                 BigDecimal.ONE, mes.atEndOfMonth(), "Outra", null, false));
@@ -1209,6 +1383,7 @@ class PersistenciaJdbcIT {
         assertEquals(2, dao.listarPorAgregado(casa.getId()).size());
         assertTrue(dao.procurarPorId(compra.getId()).orElseThrow().isNecessario());
         fechos.reabrirMes(casa.getId(), mes, agora.plusMinutes(1));
+        assertTrue(fechos.consultarBloqueio(casa.getId(), antes, dia).isEmpty());
         assertTrue(fechos.podeAlterar(casa, dia, historico.listarPorAgregado(casa.getId()), List.of()));
         var atual = dao.procurarPorId(compra.getId()).orElseThrow();
         servico.alterarMovimento(atual, rubrica, BigDecimal.TEN, dia, "Revista", null, false);
@@ -1547,6 +1722,30 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void consultaDeBloqueioRespeitaParticipacaoEPapel() {
+        var autor = autenticacao();
+        autor.registarContaPersistida("Autor", "autor@example.net", SENHA);
+        autor.iniciarSessaoPersistida("autor@example.net", SENHA);
+        var agregado = AgregadoService.paraMySql(autor).criarAgregadoPersistido("Casa").getAgregado();
+        var membroAuth = autenticacao();
+        var membroConta = membroAuth.registarContaPersistida("Membro", EMAIL, SENHA);
+        var membro = membroAuth.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador();
+        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        var estado = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        new MembroDaoImpl().inserir(new Membro(membro, agregado, papel, estado));
+
+        var dia = LocalDate.of(2026, 3, 5);
+        var gestor = new FechoService(new DespesaRecorrenteService(true), autor);
+        var consulta = new FechoService(new DespesaRecorrenteService(true), membroAuth);
+        assertThrows(SecurityException.class, () -> gestor.consultarBloqueio(membroConta.getAgregado().getId(), null, dia));
+        gestor.fecharMes(agregado.getId(), YearMonth.from(dia), dia.atTime(12, 0));
+        assertEquals(FechoService.AcaoFecho.CONTACTAR_GESTOR,
+                consulta.consultarBloqueio(agregado.getId(), null, dia).orElseThrow().acao());
+        gestor.reabrirMes(agregado.getId(), YearMonth.from(dia), dia.atTime(13, 0));
+        assertTrue(consulta.consultarBloqueio(agregado.getId(), null, dia).isEmpty());
+    }
+
+    @Test
     void listaDeParcelasSoMostraAsPendentesEVisiveisDaContaNoAgregado() {
         var autor = autenticacao();
         autor.registarContaPersistida("Autor", "autor@example.net", SENHA);
@@ -1576,6 +1775,12 @@ class PersistenciaJdbcIT {
         var gravadas = new MovimentoDaoImpl().listarPorAgregado(agregado.getId());
         assertEquals(1, gravadas.size());
         assertEquals(Boolean.FALSE, gravadas.get(0).isNecessario());
+        var pessoalAutor = autor.consultarParticipacaoPessoalPersistida().getAgregado();
+        var daoMovimentos = new MovimentoDaoImpl();
+        assertTrue(daoMovimentos.listarPorAgregado(pessoalAutor.getId()).isEmpty());
+        assertTrue(daoMovimentos.listarPorAgregado(membroConta.getAgregado().getId()).isEmpty());
+        var analise = new com.gestaofinanceira.controller.analise.AnaliseService();
+        assertEquals(total, analise.doMes(agregado, YearMonth.from(data), gravadas, List.of()).gastos());
         var fechos = new FechoService(new DespesaRecorrenteService(true), membroAuth);
         var agora = data.atTime(12, 0);
         assertThrows(SecurityException.class, () -> fechos.fecharMes(agregado.getId(), YearMonth.from(data), agora));

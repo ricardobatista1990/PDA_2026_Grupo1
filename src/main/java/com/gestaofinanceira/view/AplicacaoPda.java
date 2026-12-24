@@ -977,7 +977,7 @@ public final class AplicacaoPda extends Application {
         definirOpcoes(view, "export-period", List.of("Ano completo · 2026", "Novembro · 2026"), "Ano completo · 2026");
 
         ValidacaoCampos.configurarData(view, "movement-date", null);
-        ValidacaoCampos.configurarData(view, "ocr-date", LocalDate.of(2026, 11, 17));
+        ValidacaoCampos.configurarData(view, "ocr-date", demonstracao ? LocalDate.of(2026, 11, 17) : null);
         ValidacaoCampos.configurarData(view, "movement-end-date", null);
         ValidacaoCampos.configurarData(view, "goal-deadline", null);
 
@@ -1096,6 +1096,17 @@ public final class AplicacaoPda extends Application {
     }
 
     private void navegar(String destination, Scene scene) {
+        if (vistaAtiva != null && "orcamento-detalhe".equals(ecraAtivo)
+                && vistaAtiva.lookup("#budget-table") instanceof TabelaAnual tabela
+                && tabela.pendenteProperty().get()) {
+            var aviso = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION);
+            ControlosView.prepararConfirmacao(vistaAtiva, aviso, "Sair sem guardar");
+            aviso.setHeaderText("Tens valores anuais por guardar.");
+            aviso.setContentText("Se saíres agora, perdes as alterações da tabela.");
+            ((Button) aviso.getDialogPane().lookupButton(javafx.scene.control.ButtonType.OK)).setDefaultButton(false);
+            ((Button) aviso.getDialogPane().lookupButton(javafx.scene.control.ButtonType.CANCEL)).setDefaultButton(true);
+            if (aviso.showAndWait().orElse(null) != javafx.scene.control.ButtonType.OK) return;
+        }
         var vistaAnterior = vistaAtiva;
         var ecraAnterior = ecraAtivo;
         var membroAnterior = movimentos.partilhado();

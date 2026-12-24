@@ -49,6 +49,26 @@ class OrcamentoPdfTest {
     }
 
     @Test
+    void cabecalhoSegueEstadoETotaisDoPlano() throws Exception {
+        var entrada = new TipoRubrica(2L, "Rendimento", "Entradas");
+        var linhas = List.of(new LinhaOrcamento(plano, new Rubrica("Salário", entrada), BigDecimal.valueOf(800)),
+                new LinhaOrcamento(plano, new Rubrica("Casa", tipo), BigDecimal.valueOf(350)));
+        for (String estado : List.of("Rascunho", "Confirmado", "Fechado")) {
+            if (estado.equals("Confirmado")) plano.confirmar();
+            if (estado.equals("Fechado")) plano.fecharAno();
+            try (var pdf = Loader.loadPDF(servico.gerarPdf(plano, linhas, false))) {
+                var texto = new PDFTextStripper().getText(pdf);
+                assertTrue(texto.contains("margem."));
+                assertTrue(texto.contains(estado));
+                var normalizado = texto.replaceAll("\\s+", " ");
+                assertTrue(normalizado.contains("Rendimentos anuais 800,00 €"), texto);
+                assertTrue(normalizado.contains("Gastos anuais 350,00 €"), texto);
+                assertTrue(normalizado.contains("Saldo anual 450,00 €"), texto);
+            }
+        }
+    }
+
+    @Test
     void paginaSemPerderRubricasNemValoresGrandes() throws Exception {
         var linhas = new ArrayList<LinhaOrcamento>();
         for (int i = 0; i < 21; i++) {
