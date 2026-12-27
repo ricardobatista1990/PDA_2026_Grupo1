@@ -1,22 +1,19 @@
 
 import com.gestaofinanceira.dao.GenericDao;
-import com.gestaofinanceira.model.EntidadeIdentificavel;
-
-import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDaoImpl;
-import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
-import com.gestaofinanceira.dao.documentopdf.DocumentoPdfDaoImpl;
-import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
-import com.gestaofinanceira.dao.justificacaoemotivo.MotivoJustificacaoDaoImpl;
-import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDaoImpl;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
 import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
 import com.gestaofinanceira.dao.convite.ConviteDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
+import com.gestaofinanceira.dao.documentopdf.DocumentoPdfDaoImpl;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
 import com.gestaofinanceira.dao.integracao.ConfiguracaoApiDaoImpl;
 import com.gestaofinanceira.dao.integracao.ConfiguracaoServicoEmailDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.MotivoJustificacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.membro.TipoTrabalhadorDaoImpl;
@@ -27,6 +24,7 @@ import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
 import com.gestaofinanceira.dao.notificacao.TemplateNotificacaoDaoImpl;
 import com.gestaofinanceira.dao.notificacao.TipoNotificacaoDaoImpl;
+import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDaoImpl;
 import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
 import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
@@ -34,6 +32,7 @@ import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.EntidadeIdentificavel;
 
 import java.util.List;
 import java.util.Optional;

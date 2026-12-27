@@ -12,42 +12,50 @@ import java.util.Optional;
 public class FornecedorDaoImpl implements FornecedorDao {
 
     @Override
-    public Fornecedor inserir(Fornecedor f) {
+    public Fornecedor inserir(Fornecedor fornecedor) {
         String sql = "INSERT INTO fornecedor (nif, denominacao, cae, validado, validado_por_id, ativo) VALUES (?, ?, ?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, f.getNif());
-            ps.setString(2, f.getDenominacao());
-            ps.setString(3, f.getCae());
-            ps.setBoolean(4, f.isValidado());
-            if (f.getValidadoPorId() == null) ps.setNull(5, Types.BIGINT); else ps.setLong(5, f.getValidadoPorId());
-            ps.setBoolean(6, f.isAtivo());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (!rs.next()) {
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setString(1, fornecedor.getNif());
+            instrucao.setString(2, fornecedor.getDenominacao());
+            instrucao.setString(3, fornecedor.getCae());
+            instrucao.setBoolean(4, fornecedor.isValidado());
+            if (fornecedor.getValidadoPorId() == null) {
+                instrucao.setNull(5, Types.BIGINT);
+            } else {
+                instrucao.setLong(5, fornecedor.getValidadoPorId());
+            }
+            instrucao.setBoolean(6, fornecedor.isAtivo());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (!resultado.next()) {
                     throw new DaoException("O MySQL não devolveu o ID do fornecedor.");
                 }
-                f.setId(rs.getLong(1));
+                fornecedor.setId(resultado.getLong(1));
             }
-            return f;
+            return fornecedor;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir Fornecedor", e);
         }
     }
 
     @Override
-    public boolean atualizar(Fornecedor f) {
+    public boolean atualizar(Fornecedor fornecedor) {
         String sql = "UPDATE fornecedor SET nif = ?, denominacao = ?, cae = ?, validado = ?, validado_por_id = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, f.getNif());
-            ps.setString(2, f.getDenominacao());
-            ps.setString(3, f.getCae());
-            ps.setBoolean(4, f.isValidado());
-            if (f.getValidadoPorId() == null) ps.setNull(5, Types.BIGINT); else ps.setLong(5, f.getValidadoPorId());
-            ps.setBoolean(6, f.isAtivo());
-            ps.setLong(7, f.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, fornecedor.getNif());
+            instrucao.setString(2, fornecedor.getDenominacao());
+            instrucao.setString(3, fornecedor.getCae());
+            instrucao.setBoolean(4, fornecedor.isValidado());
+            if (fornecedor.getValidadoPorId() == null) {
+                instrucao.setNull(5, Types.BIGINT);
+            } else {
+                instrucao.setLong(5, fornecedor.getValidadoPorId());
+            }
+            instrucao.setBoolean(6, fornecedor.isAtivo());
+            instrucao.setLong(7, fornecedor.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar Fornecedor", e);
         }
@@ -56,11 +64,11 @@ public class FornecedorDaoImpl implements FornecedorDao {
     @Override
     public Optional<Fornecedor> procurarPorId(Long id) {
         String sql = "SELECT id, nif, denominacao, cae, validado, validado_por_id, ativo FROM fornecedor WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Fornecedor por ID", e);
@@ -70,11 +78,11 @@ public class FornecedorDaoImpl implements FornecedorDao {
     @Override
     public Optional<Fornecedor> procurarPorNif(String nif) {
         String sql = "SELECT id, nif, denominacao, cae, validado, validado_por_id, ativo FROM fornecedor WHERE nif = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, nif.replace(" ", ""));
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, nif.replace(" ", ""));
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Fornecedor por NIF", e);
@@ -95,11 +103,11 @@ public class FornecedorDaoImpl implements FornecedorDao {
     public List<Fornecedor> listarPorValidacao(boolean validado) {
         String sql = "SELECT id, nif, denominacao, cae, validado, validado_por_id, ativo FROM fornecedor WHERE validado = ? AND ativo = TRUE ORDER BY denominacao";
         List<Fornecedor> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setBoolean(1, validado);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setBoolean(1, validado);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) lista.add(mapear(resultado));
             }
             return lista;
         } catch (SQLException e) {
@@ -110,10 +118,10 @@ public class FornecedorDaoImpl implements FornecedorDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE fornecedor SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar Fornecedor", e);
         }
@@ -121,27 +129,27 @@ public class FornecedorDaoImpl implements FornecedorDao {
 
     private List<Fornecedor> executarLista(String sql) {
         List<Fornecedor> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar Fornecedores", e);
         }
     }
 
-    private Fornecedor mapear(ResultSet rs) throws SQLException {
-        long valPor = rs.getLong("validado_por_id");
-        Long validadoPorId = rs.wasNull() ? null : valPor;
+    private Fornecedor mapear(ResultSet resultado) throws SQLException {
+        long valPor = resultado.getLong("validado_por_id");
+        Long validadoPorId = resultado.wasNull() ? null : valPor;
         return new Fornecedor(
-                rs.getLong("id"),
-                rs.getString("nif"),
-                rs.getString("denominacao"),
-                rs.getString("cae"),
-                rs.getBoolean("validado"),
+                resultado.getLong("id"),
+                resultado.getString("nif"),
+                resultado.getString("denominacao"),
+                resultado.getString("cae"),
+                resultado.getBoolean("validado"),
                 validadoPorId,
-                rs.getBoolean("ativo")
+                resultado.getBoolean("ativo")
         );
     }
 }

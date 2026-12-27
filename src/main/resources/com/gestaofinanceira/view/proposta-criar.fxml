@@ -19,17 +19,17 @@
                 <GridPane hgap="16" vgap="12" styleClass="form-grid">
                     <VBox spacing="5"><Label text="Nome da proposta" styleClass="caption, muted"/><TextField text="Proposta equilibrada" styleClass="soft-field"/></VBox>
                     <VBox spacing="5" GridPane.columnIndex="1"><Label text="Ano" styleClass="caption, muted"/><ComboBox id="proposal-year" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="1"><Label text="Rendimento anual previsto (€)" styleClass="caption, muted"/><TextField id="proposal-income-annual" text="24000,00" promptText="0,00" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Habitação anual (€)" styleClass="caption, muted"/><TextField id="proposal-housing-annual" text="10800,00" promptText="0,00" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="2"><Label text="Alimentação anual (€)" styleClass="caption, muted"/><TextField id="proposal-food-annual" text="5400,00" promptText="0,00" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="1"><Label text="Transportes anual (€)" styleClass="caption, muted"/><TextField id="proposal-transport-annual" text="2400,00" promptText="0,00" styleClass="soft-field"/></VBox>
-                    <VBox spacing="5" GridPane.rowIndex="3"><Label text="Outras rubricas anual (€)" styleClass="caption, muted"/><TextField id="proposal-other-annual" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1"><Label text="Rendimentos (€)" styleClass="caption, muted"/><TextField id="proposal-income-annual" text="24000,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Habitação (€)" styleClass="caption, muted"/><TextField id="proposal-housing-annual" text="10800,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="2"><Label text="Alimentação (€)" styleClass="caption, muted"/><TextField id="proposal-food-annual" text="5400,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="1"><Label text="Transportes (€)" styleClass="caption, muted"/><TextField id="proposal-transport-annual" text="2400,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                    <VBox spacing="5" GridPane.rowIndex="3"><Label text="Outras categorias (€)" styleClass="caption, muted"/><TextField id="proposal-other-annual" promptText="0,00" styleClass="soft-field"/></VBox>
                 </GridPane>
-                <Label text="A projeção mensal real será calculada a partir dos valores anuais pelo serviço. Esta demonstração não atualiza os valores automaticamente." wrapText="true" styleClass="caption, info"/>
+                <Label text="A média mensal corresponde ao valor anual dividido por 12." wrapText="true" styleClass="caption, info"/>
             </VBox>
             <VBox spacing="10" styleClass="card">
                 <Label text="Pré-visualização" styleClass="section-title"/>
-                <Label text="Gastos anuais previstos · 18.600 €" styleClass="small"/>
+                <Label text="Gastos propostos · 18.600 €" styleClass="small"/>
                 <Label text="Média mensal calculada · 1.550 €" styleClass="small, muted"/>
                 <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-propostas" text="Cancelar" styleClass="outline-button"/><Button text="Guardar proposta" styleClass="action-button"/></FlowPane>
                 <Label text="Guardar é apenas visual nesta versão; os dados não são persistidos." wrapText="true" styleClass="caption, muted"/>

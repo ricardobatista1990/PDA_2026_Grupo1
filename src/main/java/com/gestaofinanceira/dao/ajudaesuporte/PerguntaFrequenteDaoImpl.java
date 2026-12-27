@@ -16,38 +16,38 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
     private final CategoriaAjudaDao categoriaDao = new CategoriaAjudaDaoImpl();
 
     @Override
-    public PerguntaFrequente inserir(PerguntaFrequente p) {
+    public PerguntaFrequente inserir(PerguntaFrequente perguntaFrequente) {
         String sql = "INSERT INTO pergunta_frequente (categoria_ajuda_id, pergunta, resposta, ativo) VALUES (?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setLong(1, p.getCategoria().getId());
-            ps.setString(2, p.getPergunta());
-            ps.setString(3, p.getResposta());
-            ps.setBoolean(4, p.isAtivo());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (!rs.next()) {
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setLong(1, perguntaFrequente.getCategoria().getId());
+            instrucao.setString(2, perguntaFrequente.getPergunta());
+            instrucao.setString(3, perguntaFrequente.getResposta());
+            instrucao.setBoolean(4, perguntaFrequente.isAtivo());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (!resultado.next()) {
                     throw new DaoException("O MySQL não devolveu a chave da nova pergunta frequente.");
                 }
-                p.setId(rs.getLong(1));
+                perguntaFrequente.setId(resultado.getLong(1));
             }
-            return p;
+            return perguntaFrequente;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir PerguntaFrequente", e);
         }
     }
 
     @Override
-    public boolean atualizar(PerguntaFrequente p) {
+    public boolean atualizar(PerguntaFrequente perguntaFrequente) {
         String sql = "UPDATE pergunta_frequente SET categoria_ajuda_id = ?, pergunta = ?, resposta = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, p.getCategoria().getId());
-            ps.setString(2, p.getPergunta());
-            ps.setString(3, p.getResposta());
-            ps.setBoolean(4, p.isAtivo());
-            ps.setLong(5, p.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, perguntaFrequente.getCategoria().getId());
+            instrucao.setString(2, perguntaFrequente.getPergunta());
+            instrucao.setString(3, perguntaFrequente.getResposta());
+            instrucao.setBoolean(4, perguntaFrequente.isAtivo());
+            instrucao.setLong(5, perguntaFrequente.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar PerguntaFrequente", e);
         }
@@ -66,11 +66,11 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
     }
 
     private Optional<PerguntaFrequente> procurarPorId(Long id, String sql) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar PerguntaFrequente por ID", e);
@@ -81,11 +81,11 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
     public List<PerguntaFrequente> listarPorCategoria(Long categoriaAjudaId) {
         String sql = "SELECT id, categoria_ajuda_id, pergunta, resposta, ativo FROM pergunta_frequente WHERE categoria_ajuda_id = ? AND ativo = TRUE";
         List<PerguntaFrequente> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, categoriaAjudaId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, categoriaAjudaId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) lista.add(mapear(resultado));
             }
             return lista;
         } catch (SQLException e) {
@@ -99,12 +99,12 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
                      "WHERE ativo = TRUE AND (pergunta LIKE ? OR resposta LIKE ?)";
         List<PerguntaFrequente> lista = new ArrayList<>();
         String padrao = "%" + termo.trim() + "%";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, padrao);
-            ps.setString(2, padrao);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, padrao);
+            instrucao.setString(2, padrao);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) lista.add(mapear(resultado));
             }
             return lista;
         } catch (SQLException e) {
@@ -119,17 +119,17 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
 
     /** Reutiliza o catálogo da própria consulta em vez de procurar a categoria de cada pergunta. */
     public List<PerguntaFrequente> listarComCategorias(List<CategoriaAjuda> categorias) {
-        var porId = new HashMap<Long, CategoriaAjuda>();
+        HashMap<Long, CategoriaAjuda> porId = new HashMap<Long, CategoriaAjuda>();
         for (CategoriaAjuda categoria : categorias) porId.put(categoria.getId(), categoria);
         String sql = "SELECT id, categoria_ajuda_id, pergunta, resposta, ativo FROM pergunta_frequente ORDER BY id";
         List<PerguntaFrequente> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                var categoria = porId.get(rs.getLong("categoria_ajuda_id"));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) {
+                CategoriaAjuda categoria = porId.get(resultado.getLong("categoria_ajuda_id"));
                 if (categoria == null) throw new DaoException("CategoriaAjuda não encontrada");
-                lista.add(mapear(rs, categoria));
+                lista.add(mapear(resultado, categoria));
             }
             return lista;
         } catch (SQLException e) {
@@ -140,28 +140,28 @@ public class PerguntaFrequenteDaoImpl implements PerguntaFrequenteDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE pergunta_frequente SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar PerguntaFrequente", e);
         }
     }
 
-    private PerguntaFrequente mapear(ResultSet rs) throws SQLException {
-        CategoriaAjuda cat = categoriaDao.procurarPorId(rs.getLong("categoria_ajuda_id"))
+    private PerguntaFrequente mapear(ResultSet resultado) throws SQLException {
+        CategoriaAjuda categoria = categoriaDao.procurarPorId(resultado.getLong("categoria_ajuda_id"))
                 .orElseThrow(() -> new DaoException("CategoriaAjuda não encontrada"));
-        return mapear(rs, cat);
+        return mapear(resultado, categoria);
     }
 
-    private PerguntaFrequente mapear(ResultSet rs, CategoriaAjuda cat) throws SQLException {
+    private PerguntaFrequente mapear(ResultSet resultado, CategoriaAjuda categoria) throws SQLException {
         return new PerguntaFrequente(
-                rs.getLong("id"),
-                cat,
-                rs.getString("pergunta"),
-                rs.getString("resposta"),
-                rs.getBoolean("ativo")
+                resultado.getLong("id"),
+                categoria,
+                resultado.getString("pergunta"),
+                resultado.getString("resposta"),
+                resultado.getBoolean("ativo")
         );
     }
 }

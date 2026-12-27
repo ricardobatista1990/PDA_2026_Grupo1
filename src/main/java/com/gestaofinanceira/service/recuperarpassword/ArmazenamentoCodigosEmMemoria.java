@@ -25,9 +25,9 @@ public class ArmazenamentoCodigosEmMemoria implements ArmazenamentoCodigos {
     /** Começa com os códigos já carregados (são copiados para a lista desta classe). */
     public ArmazenamentoCodigosEmMemoria(List<CodigoRecuperacao> carregados) {
         if (carregados != null) {
-            for (CodigoRecuperacao c : carregados) {
-                if (c != null) {
-                    codigos.add(c);
+            for (CodigoRecuperacao codigoRecuperacao : carregados) {
+                if (codigoRecuperacao != null) {
+                    codigos.add(codigoRecuperacao);
                 }
             }
         }
@@ -49,9 +49,9 @@ public class ArmazenamentoCodigosEmMemoria implements ArmazenamentoCodigos {
     @Override
     public void confirmarPedido(CodigoRecuperacao novo, List<CodigoRecuperacao> anteriores) {
         if (anteriores != null) {
-            for (CodigoRecuperacao c : anteriores) {
-                if (c != novo) {
-                    c.desativar();
+            for (CodigoRecuperacao codigoRecuperacao : anteriores) {
+                if (codigoRecuperacao != novo) {
+                    codigoRecuperacao.desativar();
                 }
             }
         }

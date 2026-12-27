@@ -1,9 +1,5 @@
 package com.gestaofinanceira.model.integracao;
 
-import com.gestaofinanceira.model.integracao.MetodoAutenticacao;
-import com.gestaofinanceira.model.integracao.MetodoEncriptacao;
-import com.gestaofinanceira.model.integracao.ValidacaoException;
-
 /**
  * Configuração do servidor SMTP usado para enviar e-mails (convites,
  * recuperação de palavra-passe, alertas). Tabela: configuracao_servico_email.

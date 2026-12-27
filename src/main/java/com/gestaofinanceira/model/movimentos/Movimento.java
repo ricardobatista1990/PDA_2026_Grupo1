@@ -129,7 +129,7 @@ public class Movimento implements EntidadeIdentificavel {
     // Guarda a rubrica do movimento.
     public void setRubrica(Rubrica rubrica) {
         if (rubrica == null) {
-            throw new IllegalArgumentException("A rubrica do movimento é obrigatória.");
+            throw new IllegalArgumentException("A categoria do movimento é obrigatória.");
         }
         this.rubrica = rubrica;
     }

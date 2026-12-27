@@ -1,12 +1,5 @@
 package com.gestaofinanceira.service.lerpdf;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.documentopdf.DocumentoPdf;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
@@ -15,14 +8,23 @@ import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.List;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Testes unitários JUnit 5 para {@link RegistoFaturaService} (D13 · PK3 · UC18/UC19).
@@ -50,7 +52,7 @@ class RegistoFaturaServiceTest {
         List<Movimento> movimentos = new ArrayList<>();
         List<DocumentoPdf> documentos = new ArrayList<>();
 
-        var proposta = new LeituraFatura(LeituraFatura.ORIGEM_QR);
+        LeituraFatura proposta = new LeituraFatura(LeituraFatura.ORIGEM_QR);
         proposta.setNif("245190457");
         proposta.setData(LocalDate.of(2026, 4, 14));
         proposta.setTotal(new BigDecimal("15.80"));

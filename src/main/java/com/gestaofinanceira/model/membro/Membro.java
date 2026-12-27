@@ -7,6 +7,8 @@ import com.gestaofinanceira.model.EntidadeIdentificavel;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.convite.Convite;
+import com.gestaofinanceira.model.convite.EstadoConvite;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -343,6 +345,22 @@ public class Membro implements EntidadeIdentificavel {
         return this.estadoParticipacao != null
                 && EstadoParticipacao.DESIGNACAO_ATIVA.equalsIgnoreCase(this.estadoParticipacao.getDesignacao())
                 && this.dataSaida == null;
+    }
+
+    public boolean isAdultoNoAgregado() {
+        if (utilizador == null || utilizador.getTipoUtilizador() == null || papelAgregado == null) return false;
+        String papel = papelAgregado.getDesignacao();
+        return TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(utilizador.getTipoUtilizador().getDesignacao())
+                && (PapelAgregado.MEMBRO.equalsIgnoreCase(papel) || PapelAgregado.GESTOR.equalsIgnoreCase(papel));
+    }
+
+    /** RF-AGR-03. A criança pendente aguarda o convite. Só o adulto convidado aguarda o orçamento. */
+    public boolean aguardaPropostaOrcamento() {
+        return isAdultoNoAgregado() && PapelAgregado.MEMBRO.equalsIgnoreCase(papelAgregado.getDesignacao())
+                && dataSaida == null && estadoParticipacao != null
+                && EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estadoParticipacao.getDesignacao())
+                && convite != null && convite.getTipoUtilizadorId().equals(utilizador.getTipoUtilizadorId())
+                && EstadoConvite.ACEITE.equals(convite.getEstado().getDesignacao());
     }
 
     /**

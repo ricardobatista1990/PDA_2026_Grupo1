@@ -1,104 +1,105 @@
 package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.model.movimentos.Movimento;
+import com.gestaofinanceira.service.lerpdf.LeituraFatura;
+import com.gestaofinanceira.service.lerpdf.LeituraFatura.Anexo;
 import com.gestaofinanceira.service.lerpdf.RegistoFaturaService;
-import javafx.scene.control.Alert;
+import com.gestaofinanceira.service.lerpdf.RegistoFaturaService.ReferenciaPdf;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.layout.BorderPane;
 import javafx.stage.FileChooser;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.function.Supplier;
-
-/** A leitura é independente da autorização para guardar o anexo. */
+/** O PDF fica no rascunho até o utilizador confirmar a gravação do movimento. */
 final class DocumentoView {
     private final Button escolher;
     private final Button retirar;
     private final Label estado;
+    private final Label leitura;
     private final RegistoFaturaService faturas;
-    private boolean podeAssociar;
-    private Path ficheiro;
+    private ReferenciaPdf original;
+    private Anexo anexo;
 
-    DocumentoView(BorderPane vista, ContaController conta, Movimento original, Path anterior) {
+    DocumentoView(BorderPane vista, ContaController conta) {
         escolher = (Button) vista.lookup("#movement-pdf");
         retirar = (Button) vista.lookup("#movement-pdf-remove");
         estado = (Label) vista.lookup("#movement-ocr-status");
+        leitura = (Label) vista.lookup("#movement-pdf-feedback");
+        leitura.visibleProperty().bind(leitura.textProperty().isNotEmpty());
+        leitura.managedProperty().bind(leitura.visibleProperty());
         faturas = conta.usaPersistencia() ? conta.servicos().faturas : null;
-        podeAssociar = faturas != null;
         retirar.managedProperty().bind(retirar.visibleProperty());
         ControlosView.acao(retirar, () -> selecionar(null));
-        escolher.setDisable(false);
-        escolher.setTooltip(null);
-        selecionar(anterior);
-        if (original != null && faturas != null) {
-            escolher.setDisable(true);
-            ControlosView.carregar(vista, estado,
-                    () -> faturas.consultarReferenciaPdf(original.getAgregado().getId(), original.getId()),
-                    referencia -> {
-                        podeAssociar = referencia.isEmpty();
-                        escolher.setDisable(false);
-                        if (referencia.isPresent()) {
-                            selecionar(null);
-                            estado.setText(referencia.get().nomeFicheiro() + " · A leitura de outro PDF mantém este anexo.");
-                        } else selecionar(anterior);
-                    });
-        }
     }
 
-    void selecionar(Path pdf) {
-        ficheiro = pdf;
+    void mostrar(ReferenciaPdf guardado, Anexo pendente) {
+        original = guardado;
+        selecionar(pendente);
+    }
+
+    private void selecionar(Anexo pdf) {
+        anexo = pdf;
+        leitura.setText("");
+        escolher.setText(pdf == null && original == null ? "Escolher PDF" : "Substituir PDF");
         retirar.setVisible(pdf != null);
-        estado.setText(pdf != null ? "Anexo a guardar · " + pdf.getFileName()
-                : podeAssociar ? "Podes ler sem associar o ficheiro. Revê os valores antes de aplicar."
-                : "Apenas leitura. Revê os valores antes de aplicar.");
+        retirar.setText(original == null ? "Retirar anexo" : "Manter original");
+        String resumo = resumoAnexo();
+        estado.setText(resumo != null ? resumo : faturas == null ? "Apenas leitura. O PDF não será guardado."
+                : "Até 10 MB. Ao guardar, o PDF fica disponível para quem puder consultar o movimento.");
+    }
+
+    String resumoAnexo() {
+        if (anexo == null) return original == null ? null : "Anexo atual · " + original.nomeFicheiro();
+        if (original == null) return "Anexo a guardar · " + anexo.nome();
+        return "Substituir «" + original.nomeFicheiro() + "» por «" + anexo.nome() + "».";
     }
 
     private static Path escolherPdf(BorderPane vista, String titulo) {
-        var seletor = new FileChooser();
+        FileChooser seletor = new FileChooser();
         seletor.setTitle(titulo);
         seletor.getExtensionFilters().add(new FileChooser.ExtensionFilter("Documento PDF", "*.pdf", "*.PDF"));
-        var pdf = seletor.showOpenDialog(vista.getScene().getWindow());
+        File pdf = seletor.showOpenDialog(vista.getScene().getWindow());
         return pdf == null ? null : pdf.toPath();
     }
 
-    Path escolherParaLeitura(BorderPane vista) {
-        var pdf = escolherPdf(vista, "Escolher uma fatura");
-        if (pdf == null || !podeAssociar) return pdf;
-        var ler = new ButtonType(ficheiro == null ? "Só ler" : "Ler e manter o anexo anterior");
-        var associar = new ButtonType(ficheiro == null ? "Ler e associar" : "Ler e substituir o anexo");
-        var aviso = new Alert(Alert.AlertType.CONFIRMATION,
-                "Ao associar, guardas uma cópia na base de dados (até 10 MB). "
-                + "Quem puder consultar o movimento poderá abrir o PDF.\n\n" + pdf.getFileName(), ler, associar, ButtonType.CANCEL);
-        aviso.initOwner(vista.getScene().getWindow());
-        aviso.setGraphic(null);
-        aviso.getDialogPane().getStylesheets().add(DocumentoView.class.getResource("margem.css").toExternalForm());
-        aviso.getDialogPane().getStyleClass().add("margem");
-        aviso.getDialogPane().lookupButton(associar).getStyleClass().add("action-button");
-        aviso.getDialogPane().lookupButton(ler).getStyleClass().add("outline-button");
-        aviso.setHeaderText("Como queres usar este PDF?");
-        var resposta = aviso.showAndWait().orElse(ButtonType.CANCEL);
-        if (resposta == ButtonType.CANCEL) return null;
-        if (resposta == associar) selecionar(pdf);
-        return pdf;
+    void ligarLeitura(BorderPane vista, java.util.function.BiConsumer<LeituraFatura, Anexo> rever) {
+        ControlosView.acao(escolher, () -> {
+            Anexo antes = anexo;
+            ler(vista, escolherPdf(vista, escolher.getText()), resultado -> rever.accept(resultado, antes));
+        });
+    }
+
+    void ler(BorderPane vista, Path pdf, Consumer<LeituraFatura> rever) {
+        if (pdf == null) return;
+        ControlosView.executarConta(vista, escolher, leitura,
+                () -> LeituraFatura.lerParaAnexar(pdf),
+                resultado -> {
+                    if (faturas != null) selecionar(resultado.getAnexo());
+                    rever.accept(resultado);
+                });
     }
 
     static void ligarAbertura(BorderPane vista, RegistoFaturaService faturas, Movimento movimento) {
-        var abrir = (Button) vista.lookup("#movement-open-pdf");
-        var estado = (Label) vista.lookup("#movement-document-status");
+        Button abrir = (Button) vista.lookup("#movement-open-pdf");
+        Label estado = (Label) vista.lookup("#movement-document-status");
         abrir.setVisible(true);
         abrir.setManaged(true);
         record DocumentoLocal(String nome, Path caminho) {}
         ControlosView.acao(abrir, () -> ControlosView.executar(vista, abrir, estado,
                 () -> {
-                    var referencia = faturas.consultarReferenciaPdf(movimento.getAgregado().getId(), movimento.getId())
+                    ReferenciaPdf referencia = faturas.consultarReferenciaPdf(movimento.getAgregado().getId(), movimento.getId())
                             .orElseThrow(() -> new IllegalStateException("Este movimento já não tem um PDF."));
                     if (referencia.partilhado()) {
-                        var bytes = faturas.consultarConteudoPdf(movimento.getAgregado().getId(), movimento.getId());
+                        byte[] bytes = faturas.consultarConteudoPdf(movimento.getAgregado().getId(), movimento.getId());
                         try {
-                            var copia = Files.createTempFile("margem-", ".pdf");
+                            Path copia = Files.createTempFile("margem-", ".pdf");
                             copia.toFile().deleteOnExit();
                             return new DocumentoLocal(referencia.nomeFicheiro(), Files.write(copia, bytes));
                         } catch (java.io.IOException erro) {
@@ -107,7 +108,7 @@ final class DocumentoView {
                     }
                     return new DocumentoLocal(referencia.nomeFicheiro(), caminhoLocal(referencia));
                 }, documento -> {
-                    var pdf = documento.caminho();
+                    Path pdf = documento.caminho();
                     if (pdf == null) {
                         estado.setText("O original não está disponível. Podes abrir uma cópia local sem alterar o registo.");
                         pdf = escolherPdf(vista, "Localizar uma cópia de " + documento.nome());
@@ -115,7 +116,7 @@ final class DocumentoView {
                     if (pdf == null) return;
                     Path copia = pdf;
                     ControlosView.executar(vista, abrir, estado, () -> {
-                        if (!pdfValido(copia)) throw new IllegalArgumentException("Escolhe um PDF local válido.");
+                        if (!LeituraFatura.parecePdfLocal(copia)) throw new IllegalArgumentException("Escolhe um PDF local válido.");
                         if (!java.awt.Desktop.isDesktopSupported()
                                 || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
                             throw new IllegalStateException("Abre o ficheiro num leitor de PDF.");
@@ -134,38 +135,24 @@ final class DocumentoView {
         String caminho = referencia.caminho();
         if (caminho == null || caminho.startsWith("\\\\") || caminho.startsWith("//")) return null;
         try {
-            var pdf = Path.of(caminho);
+            Path pdf = Path.of(caminho);
             return pdf.isAbsolute() && pdf.getFileName() != null
-                    && pdf.getFileName().toString().equals(referencia.nomeFicheiro()) && pdfValido(pdf) ? pdf : null;
+                    && pdf.getFileName().toString().equals(referencia.nomeFicheiro()) && LeituraFatura.parecePdfLocal(pdf) ? pdf : null;
         } catch (java.nio.file.InvalidPathException erro) {
             return null;
         }
     }
 
-    private static boolean pdfValido(Path pdf) {
-        if (!pdf.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")
-                || !Files.isRegularFile(pdf, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
-        try (var entrada = Files.newInputStream(pdf)) {
-            return "%PDF-".equals(new String(entrada.readNBytes(5), java.nio.charset.StandardCharsets.US_ASCII));
-        } catch (java.io.IOException erro) {
-            return false;
-        }
+    ReferenciaPdf original() {
+        return original;
     }
 
-    Path ficheiro() {
-        return ficheiro;
+    Anexo anexo() {
+        return anexo;
     }
 
     Movimento guardar(Supplier<Movimento> operacao) {
-        if (ficheiro == null) return operacao.get();
-        if (!pdfValido(ficheiro)) {
-            throw new IllegalArgumentException("PDF inválido ou indisponível. Escolhe novamente o ficheiro.");
-        }
-        try (var entrada = Files.newInputStream(ficheiro)) {
-            return faturas.guardarComPdf(operacao, ficheiro.getFileName().toString(),
-                    entrada.readNBytes(RegistoFaturaService.LIMITE_PDF + 1));
-        } catch (java.io.IOException erro) {
-            throw new IllegalArgumentException("Não foi possível ler o PDF. Escolhe novamente o ficheiro.", erro);
-        }
+        if (anexo == null) return operacao.get();
+        return faturas.guardarComPdf(operacao, anexo.nome(), anexo.conteudo(), original == null ? null : original.id());
     }
 }

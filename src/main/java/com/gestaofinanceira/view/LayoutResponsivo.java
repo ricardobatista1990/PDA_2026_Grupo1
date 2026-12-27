@@ -42,7 +42,7 @@ final class LayoutResponsivo {
             for (Node label : sidebar.lookupAll(".menu-short")) mostrar(label, columns == 1);
         }
 
-        if (ecraAtivo.equals("dashboard")) {
+        if (ecraAtivo.equals("dashboard") || ecraAtivo.equals("group")) {
             atualizarPainel(vistaAtiva, columns);
             return;
         }
@@ -65,10 +65,6 @@ final class LayoutResponsivo {
             case "analysis" -> organizarGrelha(vistaAtiva, "#analysis-grid", columns, columns == 3
                     ? new int[][] {{0, 0, 2}, {0, 2, 1}, {1, 0, 3}, {2, 0, 3}}
                     : new int[][] {{0, 0, columns}, {1, 0, columns}, {2, 0, columns}, {3, 0, columns}});
-            case "group" -> {
-                organizarGrelha(vistaAtiva, "#group-grid", columns, celulasAgregado(columns));
-                organizarGrelhaSimples((GridPane) vistaAtiva.lookup("#group-summary"), 2);
-            }
             case "movements" -> organizarGrelhaFiltros(vistaAtiva.lookup(".filter-grid"), Math.max(2, columns));
             default -> { }
         }
@@ -129,31 +125,23 @@ final class LayoutResponsivo {
         }
     }
 
-    private int[][] celulasAgregado(int columns) {
-        return switch (columns) {
-            case 3 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {0, 2, 1}, {1, 0, 3}, {2, 0, 2}, {2, 2, 1}};
-            case 2 -> new int[][] {{0, 0, 1}, {0, 1, 1}, {1, 0, 2}, {2, 0, 2}, {3, 0, 2}, {4, 0, 2}};
-            default -> new int[][] {{0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}, {4, 0, 1}, {5, 0, 1}};
-        };
-    }
-
     private void organizarGrelha(BorderPane view, String selector, int columns, int[][] positions) {
-        var grid = (GridPane) view.lookup(selector);
+        GridPane grid = (GridPane) view.lookup(selector);
         if (grid == null) {
             return;
         }
 
         grid.getColumnConstraints().clear();
         for (int index = 0; index < columns; index++) {
-            var constraint = new ColumnConstraints();
+            ColumnConstraints constraint = new ColumnConstraints();
             constraint.setPercentWidth(100.0 / columns);
             grid.getColumnConstraints().add(constraint);
         }
         grid.getRowConstraints().clear();
         int lastRow = positions[positions.length - 1][0];
         for (int row = 0; row <= lastRow; row++) {
-            var constraint = new RowConstraints();
-            if (row == ("#analysis-grid".equals(selector) || "#group-grid".equals(selector) ? lastRow : columns == 3 ? 1 : lastRow - 1)) {
+            RowConstraints constraint = new RowConstraints();
+            if (row == ("#analysis-grid".equals(selector) ? lastRow : columns == 3 ? 1 : lastRow - 1)) {
                 constraint.setVgrow(Priority.ALWAYS);
             }
             grid.getRowConstraints().add(constraint);
@@ -185,7 +173,7 @@ final class LayoutResponsivo {
         grid.getColumnConstraints().clear();
         int fieldColumns = columns == 3 ? 4 : columns;
         for (int index = 0; index < fieldColumns; index++) {
-            var constraint = new ColumnConstraints();
+            ColumnConstraints constraint = new ColumnConstraints();
             if (columns == 3) {
                 double[] widths = {35, 27, 25, 13};
                 constraint.setPercentWidth(widths[index]);
@@ -228,7 +216,7 @@ final class LayoutResponsivo {
         columns = Math.min(columns, Math.max(1, grid.getChildren().size()));
         grid.getColumnConstraints().clear();
         for (int column = 0; column < columns; column++) {
-            var constraint = new ColumnConstraints();
+            ColumnConstraints constraint = new ColumnConstraints();
             constraint.setPercentWidth(100.0 / columns);
             constraint.setHgrow(Priority.ALWAYS);
             grid.getColumnConstraints().add(constraint);
@@ -272,7 +260,8 @@ final class LayoutResponsivo {
     }
 
     private void atualizarPainel(BorderPane dashboard, int columns) {
-        var grid = (GridPane) dashboard.lookup("#dashboard-grid");
+        GridPane grid = (GridPane) dashboard.lookup("#dashboard-grid");
+        if (grid == null) return; // A escolha de agregado ainda não tem indicadores.
 
         // Cada grupo é {linha, coluna, largura em colunas}.
         // A sequência é a do FXML: indicadores, saldo, atividade, resumo e ações.
@@ -290,7 +279,7 @@ final class LayoutResponsivo {
 
         grid.getColumnConstraints().clear();
         for (int index = 0; index < columns; index++) {
-            var column = new ColumnConstraints();
+            ColumnConstraints column = new ColumnConstraints();
             column.setPercentWidth(100.0 / columns);
             grid.getColumnConstraints().add(column);
         }
@@ -298,7 +287,7 @@ final class LayoutResponsivo {
         grid.getRowConstraints().clear();
         int panelRow = cells[3][0];
         for (int row = 0; row <= cells[cells.length - 1][0]; row++) {
-            var constraints = new RowConstraints();
+            RowConstraints constraints = new RowConstraints();
             if (row == panelRow && columns > 1) {
                 constraints.setVgrow(Priority.ALWAYS);
             }
@@ -306,7 +295,7 @@ final class LayoutResponsivo {
         }
 
         for (int index = 0; index < grid.getChildren().size(); index++) {
-            var cell = grid.getChildren().get(index);
+            Node cell = grid.getChildren().get(index);
             int[] placement = cells[index];
             GridPane.setRowIndex(cell, placement[0]);
             GridPane.setColumnIndex(cell, placement[1]);

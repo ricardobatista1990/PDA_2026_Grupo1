@@ -29,9 +29,9 @@ public enum MetodoEncriptacao {
 
     /** Converte o texto lido da BD na constante correspondente. */
     public static MetodoEncriptacao fromDesignacao(String designacao) {
-        for (MetodoEncriptacao m : values()) {
-            if (m.designacao.equalsIgnoreCase(designacao)) {
-                return m;
+        for (MetodoEncriptacao metodoEncriptacao : values()) {
+            if (metodoEncriptacao.designacao.equalsIgnoreCase(designacao)) {
+                return metodoEncriptacao;
             }
         }
         throw new IllegalArgumentException("Método de encriptação desconhecido: " + designacao);

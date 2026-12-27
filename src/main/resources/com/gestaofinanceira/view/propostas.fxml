@@ -19,18 +19,18 @@
             <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-budget" text="Orçamento anual" styleClass="outline-button"/><Button id="go-orcamento-detalhe" text="Detalhe do orçamento" styleClass="outline-button"/><Button id="go-proposta-criar" text="Criar proposta" styleClass="action-button"/></FlowPane>
             <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
                 <VBox spacing="10" styleClass="card"><Label text="Proposta equilibrada" styleClass="section-title"/>
-                    <HBox styleClass="data-row"><Label text="Rendimento anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €"/></HBox>
-                    <HBox styleClass="data-row"><Label text="Gasto anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
-                    <HBox styleClass="data-row"><Label text="Saldo previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 €" styleClass="positive"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Rendimentos"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Gastos"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Saldo proposto"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 €" styleClass="positive"/></HBox>
                     <Button id="go-proposta-detalhe" text="Ver proposta" styleClass="action-button"/>
                 </VBox>
                 <VBox spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Comparação mensal" styleClass="section-title"/>
-                    <HBox styleClass="data-row"><Label text="Jan–Mar"/><Region HBox.hgrow="ALWAYS"/><Label text="Dentro do previsto" styleClass="positive"/></HBox>
-                    <HBox styleClass="data-row"><Label text="Abr–Jun"/><Region HBox.hgrow="ALWAYS"/><Label text="Dentro do previsto" styleClass="positive"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Jan–Mar"/><Region HBox.hgrow="ALWAYS"/><Label text="Dentro do limite" styleClass="positive"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Abr–Jun"/><Region HBox.hgrow="ALWAYS"/><Label text="Dentro do limite" styleClass="positive"/></HBox>
                     <HBox styleClass="data-row"><Label text="Jul–Set"/><Region HBox.hgrow="ALWAYS"/><Label text="A rever" styleClass="warning"/></HBox>
                 </VBox>
             </GridPane>
-            <VBox spacing="8" styleClass="card"><Label text="Ajustar cenário" styleClass="section-title"/><Label text="Compara cenários antes de aplicar valores ao orçamento anual." styleClass="small, muted"/><Button id="go-proposta-detalhe" text="Rever proposta por rubrica" styleClass="outline-button"/></VBox>
+            <VBox spacing="8" styleClass="card"><Label text="Ajustar cenário" styleClass="section-title"/><Label text="Compara cenários antes de aplicar valores ao orçamento anual." styleClass="small, muted"/><Button id="go-proposta-detalhe" text="Rever proposta por categoria" styleClass="outline-button"/></VBox>
         </VBox>
     </VBox></center>
 </BorderPane>

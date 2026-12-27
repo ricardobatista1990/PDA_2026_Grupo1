@@ -1,11 +1,13 @@
 package com.gestaofinanceira.view;
 
 import java.util.prefs.Preferences;
+
 import javafx.application.Platform;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.Label;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.VBox;
 
@@ -45,18 +47,18 @@ final class PreferenciaFechoView {
         if (!ecra.equals("movements") || preferencias.get(CHAVE, null) != null) return;
         Platform.runLater(() -> {
             if (vista.getScene() == null || vista.getScene().getRoot() != vista) return;
-            var aviso = new Alert(Alert.AlertType.CONFIRMATION);
+            Alert aviso = new Alert(Alert.AlertType.CONFIRMATION);
             ControlosView.prepararConfirmacao(vista, aviso, "Ativar fecho manual");
             aviso.setTitle("Fecho de períodos");
             aviso.setHeaderText(null);
-            var titulo = new javafx.scene.control.Label("Queres usar o fecho mensal?");
+            Label titulo = new javafx.scene.control.Label("Queres usar o fecho mensal?");
             titulo.getStyleClass().add("section-title");
             titulo.setWrapText(true);
             aviso.getDialogPane().setPrefWidth(460);
             aviso.getDialogPane().setContent(new VBox(12, titulo,
-                    ControlosView.mensagem("Com o fecho manual, o gestor pode bloquear alterações aos movimentos de um mês. Nenhum mês fecha automaticamente."),
+                    ControlosView.mensagem("Depois de o mês terminar, o gestor pode fechá-lo para bloquear alterações aos movimentos. Nenhum mês fecha automaticamente."),
                     ControlosView.mensagem("Esta escolha só muda os teus atalhos neste dispositivo. Outros gestores podem fechar períodos. Podes mudar a opção em Definições.")));
-            var nao = (Button) aviso.getDialogPane().lookupButton(ButtonType.CANCEL);
+            Button nao = (Button) aviso.getDialogPane().lookupButton(ButtonType.CANCEL);
             nao.setText("Não usar");
             nao.setDefaultButton(true);
             ((Button) aviso.getDialogPane().lookupButton(ButtonType.OK)).setDefaultButton(false);

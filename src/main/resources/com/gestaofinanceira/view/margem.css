@@ -34,7 +34,7 @@
 }
 
 .margem.agregado .summary-panel {
-    -fx-background-color: -margem-action;
+    -fx-background-color: -margem-navigation;
 }
 
 .margem #group-summary > HBox {
@@ -722,6 +722,17 @@
     -fx-text-fill: -margem-card;
 }
 
+/* Os rótulos e ícones identificam os valores mesmo sem a cor. */
+.margem .summary-panel #dashboard-income {
+    -fx-text-fill: #a6f5cf;
+    -fx-font-weight: 600;
+}
+
+.margem .summary-panel #dashboard-expenses {
+    -fx-text-fill: #ffd1bc;
+    -fx-font-weight: 600;
+}
+
 /* Ajustes para janelas estreitas e de pouca altura. */
 .margem.compact .content {
     -fx-padding: 20 16 24;
@@ -871,6 +882,10 @@
     -fx-min-height: 44;
     -fx-font-weight: 600;
 }
+.margem .danger-area .danger-button {
+    -fx-border-color: -margem-error-text;
+    -fx-border-radius: 8;
+}
 .margem .danger-area {
     -fx-padding: 12;
     -fx-background-color: -margem-error-bg;
@@ -931,6 +946,7 @@
     -fx-effect: dropshadow(gaussian, -margem-soft, 4, 0.75, 0, 0);
 }
 
+.margem .check-box.input-invalid > .box,
 .margem .soft-field.input-invalid {
     -fx-border-color: -margem-error-text;
     -fx-border-width: 1.5;
@@ -1266,8 +1282,8 @@
     -fx-background-color: -fx-bar-fill;
     -fx-background-radius: 3 3 0 0;
 }
-.margem #movement-plot .default-color0, .margem #analysis-flows .default-color0 { -fx-bar-fill: -margem-success-text; }
-.margem #movement-plot .default-color1, .margem #analysis-flows .default-color1 { -fx-bar-fill: -margem-error-text; }
+.margem #movement-plot .default-color0, .margem #analysis-flows .default-color0 { -fx-bar-fill: -margem-action; }
+.margem #movement-plot .default-color1, .margem #analysis-flows .default-color1 { -fx-bar-fill: -margem-warning-text; }
 .margem #movement-plot .chart-bar:hover, .margem #analysis-flows .chart-bar:hover { -fx-opacity: 0.75; }
 .margem #movement-plot .chart-legend, .margem #analysis-flows .chart-legend { -fx-background-color: transparent; -fx-padding: 0; }
 .margem #movement-plot .chart-legend-item, .margem #analysis-flows .chart-legend-item { -fx-font-size: 12px; }
@@ -1278,22 +1294,6 @@
 .margem #dashboard-plot .bar-value { -fx-font-size: 11px; -fx-text-fill: -margem-muted; -fx-background-color: transparent; }
 
 /* Objetivos de poupança */
-.margem .goal-summary {
-    -fx-background-color: -margem-navigation;
-    -fx-background-radius: 12;
-    -fx-padding: 20 0;
-}
-.margem .goal-summary > VBox { -fx-padding: 0 24; }
-.margem .goal-summary .goal-divider {
-    -fx-border-color: rgba(255,255,255,0.24);
-    -fx-border-width: 0 0 0 1;
-}
-.margem .goal-summary .label { -fx-text-fill: #d7efea; -fx-font-size: 13px; }
-.margem .goal-summary .goal-number {
-    -fx-text-fill: white;
-    -fx-font-family: "Poppins SemiBold";
-    -fx-font-size: 24px;
-}
 .margem .goal-entry { -fx-padding: 16 20; }
 .margem .goal-year {
     -fx-padding: 4 8;
@@ -1319,8 +1319,6 @@
     -fx-alignment: center-right;
     -fx-font-family: "Inter SemiBold";
 }
-.margem.narrow .goal-summary > VBox { -fx-padding: 0 8; }
-.margem.narrow .goal-summary .goal-number { -fx-font-size: 18px; }
 .margem.narrow .goal-columns, .margem.narrow .goal-record { -fx-spacing: 8; }
 
 .margem #goals-grid .section-title { -fx-font-family: "Poppins SemiBold"; -fx-font-size: 17px; }
@@ -1344,6 +1342,24 @@
 .margem #analysis-summary .deviation-card.negative { -fx-background-color: -margem-error-bg; }
 .margem #analysis-summary .deviation-card.negative .label { -fx-text-fill: -margem-error-text; }
 .margem #analysis-grid { -fx-vgap: 6; }
+.margem #analysis-totals .chart-bar {
+    -fx-background-color: -margem-action;
+    -fx-background-radius: 5 5 0 0;
+}
+.margem #analysis-totals .chart-bar.data1 { -fx-background-color: -margem-warning-text; }
+.margem .actual-amounts { -fx-padding: 0 16 0 0; }
+.margem #monthly-scroll, .margem #monthly-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+.margem .point-amount {
+    -fx-text-fill: -margem-navigation;
+    -fx-font-family: "Inter SemiBold";
+    -fx-font-size: 11px;
+    -fx-background-color: -margem-card;
+    -fx-padding: 1 2;
+    -fx-background-radius: 3;
+}
 .margem #forecast-heading { -fx-min-height: 38; }
 .margem #category-heading { -fx-padding: 0 0 8; -fx-min-height: 46; }
 .margem #analysis-thresholds { -fx-font-size: 12px; }
@@ -1473,16 +1489,21 @@
 }
 .margem .budget-section.incoming { -fx-text-fill: -margem-success-text; -fx-background-color: -margem-success-bg; }
 .margem .budget-section.outgoing { -fx-text-fill: -margem-error-text; -fx-background-color: -margem-error-bg; }
-.margem #settings-close-section { -fx-padding: 12; -fx-background-color: -margem-soft; -fx-background-radius: 8; }
 
-.margem #group-summary .incoming { -fx-background-color: -margem-success-bg; }
-.margem #group-summary .outgoing { -fx-background-color: -margem-error-bg; }
-.margem #group-summary .incoming .label { -fx-text-fill: -margem-success-text; }
-.margem #group-summary .outgoing .label { -fx-text-fill: -margem-error-text; }
-.margem .chart-expense .chart-series-line { -fx-stroke: -margem-error-text; }
-.margem .chart-expense .chart-line-symbol { -fx-background-color: -margem-error-text, -margem-card; }
-.margem .chart-income .chart-series-line { -fx-stroke: -margem-success-text; }
-.margem .chart-income .chart-line-symbol { -fx-background-color: -margem-success-text, -margem-card; }
-.margem #budget-table .annual-readonly { -fx-background-color: transparent; }
-.margem #budget-table .annual-selected { -fx-background-color: -margem-soft; }
-.margem #budget-table .input-invalid { -fx-background-color: -margem-error-bg; -fx-border-color: -margem-error-text; }
+/* A categoria ocupa a largura disponível entre o tipo e os dois valores. */
+.margem #budget-detail-table { -fx-spacing: 0; }
+.margem .budget-columns { -fx-padding: 8 12; -fx-spacing: 6; }
+.margem .budget-columns .label {
+    -fx-text-fill: -margem-muted;
+    -fx-font-family: "Inter SemiBold";
+}
+.margem .budget-type { -fx-min-width: 96; -fx-pref-width: 96; }
+.margem .budget-amount {
+    -fx-min-width: 136;
+    -fx-pref-width: 136;
+    -fx-alignment: center-right;
+}
+.margem.narrow #budget-detail-table { -fx-padding: 8; }
+.margem.narrow .budget-type { -fx-min-width: 88; -fx-pref-width: 88; }
+
+.margem #settings-close-section { -fx-padding: 12; -fx-background-color: -margem-soft; -fx-background-radius: 8; }

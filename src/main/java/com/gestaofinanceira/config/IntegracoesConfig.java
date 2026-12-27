@@ -6,9 +6,6 @@ import com.gestaofinanceira.model.integracao.MetodoAutenticacao;
 import com.gestaofinanceira.model.integracao.MetodoEncriptacao;
 import com.gestaofinanceira.model.integracao.ValidacaoException;
 
-import jakarta.mail.internet.AddressException;
-import jakarta.mail.internet.InternetAddress;
-
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +14,9 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
 
 /**
  * Carrega localmente as configurações da API nif.pt e do servidor SMTP.
@@ -49,7 +49,7 @@ public final class IntegracoesConfig {
     public static IntegracoesConfig carregar(Path ficheiro,
                                              Map<String, String> ambiente,
                                              Properties propriedadesSistema) {
-        var leitor = ler(ficheiro, ambiente, propriedadesSistema);
+        LeitorConfiguracao leitor = ler(ficheiro, ambiente, propriedadesSistema);
         return new IntegracoesConfig(criarConfiguracaoApi(leitor), criarConfiguracaoEmail(leitor));
     }
 
@@ -61,7 +61,7 @@ public final class IntegracoesConfig {
     }
 
     static EstadoLocal verificar(Path ficheiro, Map<String, String> ambiente, Properties sistema) {
-        var leitor = ler(ficheiro, ambiente, sistema);
+        LeitorConfiguracao leitor = ler(ficheiro, ambiente, sistema);
         boolean nifValido = true;
         boolean smtpValido = true;
         try {
@@ -112,11 +112,11 @@ public final class IntegracoesConfig {
     }
 
     public static String enderecoSuporte() {
-        var leitor = ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties());
+        LeitorConfiguracao leitor = ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties());
         String email = leitor.opcional("suporte.email", "SUPORTE_EMAIL");
         if (email == null) return null;
         try {
-            var destino = new InternetAddress(email, true);
+            InternetAddress destino = new InternetAddress(email, true);
             destino.validate();
             return !destino.isGroup() && email.equals(destino.getAddress()) ? email : null;
         } catch (AddressException erro) {
@@ -125,7 +125,7 @@ public final class IntegracoesConfig {
     }
 
     public static ConfiguracaoServicoEmail carregarEmail() {
-        var email = criarConfiguracaoEmail(ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties()));
+        ConfiguracaoServicoEmail email = criarConfiguracaoEmail(ler(Path.of(FICHEIRO_LOCAL), System.getenv(), System.getProperties()));
         validarEnvio(email);
         return email;
     }
@@ -139,7 +139,7 @@ public final class IntegracoesConfig {
             throw new IllegalStateException("Configura LOGIN, PLAIN ou XOAUTH2 para enviar e-mail.");
         }
         try {
-            var remetente = new InternetAddress(email.getUtilizador(), true);
+            InternetAddress remetente = new InternetAddress(email.getUtilizador(), true);
             remetente.validate();
             if (remetente.isGroup() || !email.getUtilizador().equals(remetente.getAddress())) {
                 throw new IllegalArgumentException("Usa o endereço de e-mail do remetente como utilizador SMTP.");

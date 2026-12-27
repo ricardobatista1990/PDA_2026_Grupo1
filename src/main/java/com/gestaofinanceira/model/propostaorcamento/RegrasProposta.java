@@ -38,14 +38,14 @@ final class RegrasProposta {
         }
     }
 
-    static boolean mesmoId(OrcamentoAnual a, OrcamentoAnual b) {
-        return a.getId() != null && a.getId().equals(b.getId());
+    static boolean mesmoId(OrcamentoAnual orcamentoA, OrcamentoAnual orcamentoB) {
+        return orcamentoA.getId() != null && orcamentoA.getId().equals(orcamentoB.getId());
     }
 
     /** Os dois orçamentos são da mesma família? */
-    static boolean mesmoAgregado(OrcamentoAnual a, OrcamentoAnual b) {
-        return a.getAgregado() == b.getAgregado()
-                || (a.getAgregado().getId() != null && a.getAgregado().getId().equals(b.getAgregado().getId()));
+    static boolean mesmoAgregado(OrcamentoAnual orcamentoA, OrcamentoAnual orcamentoB) {
+        return orcamentoA.getAgregado() == orcamentoB.getAgregado()
+                || (orcamentoA.getAgregado().getId() != null && orcamentoA.getAgregado().getId().equals(orcamentoB.getAgregado().getId()));
     }
 
     /** Procura a linha da rubrica; devolve null se não houver. */
@@ -60,8 +60,8 @@ final class RegrasProposta {
 
     /** A rubrica já está nesta lista? */
     static boolean contem(List<Rubrica> rubricas, Rubrica rubrica) {
-        for (Rubrica r : rubricas) {
-            if (mesmaRubrica(r, rubrica)) {
+        for (Rubrica rubricaDaLista : rubricas) {
+            if (mesmaRubrica(rubricaDaLista, rubrica)) {
                 return true;
             }
         }
@@ -69,8 +69,8 @@ final class RegrasProposta {
     }
 
     /** Mesmo objeto, ou ambas já gravadas com o mesmo id (equals, não ==: o id é um objeto). */
-    static boolean mesmaRubrica(Rubrica a, Rubrica b) {
-        return a == b || (a.getId() != null && a.getId().equals(b.getId()));
+    static boolean mesmaRubrica(Rubrica rubricaA, Rubrica rubricaB) {
+        return rubricaA == rubricaB || (rubricaA.getId() != null && rubricaA.getId().equals(rubricaB.getId()));
     }
 
     // ---------------------------------------------------------------- rubricas
@@ -81,10 +81,10 @@ final class RegrasProposta {
 
     static void exigirRubricaDeGastoAtiva(Rubrica rubrica) {
         if (!isGasto(rubrica)) {
-            throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" não é de gasto.");
+            throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" não é de gasto.");
         }
         if (!rubrica.isAtivo()) {
-            throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" está desativada.");
+            throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" está desativada.");
         }
     }
 
@@ -93,11 +93,11 @@ final class RegrasProposta {
     /** Percentagem maior que 0, no máximo 100, com até 2 casas decimais. */
     static BigDecimal validarPercentagem(BigDecimal percentagem, String campo) {
         Objects.requireNonNull(percentagem, campo + " é obrigatória.");
-        BigDecimal p = paraDuasCasas(percentagem, campo);
-        if (p.signum() <= 0 || p.compareTo(CEM) > 0) {
+        BigDecimal percentagemValidada = paraDuasCasas(percentagem, campo);
+        if (percentagemValidada.signum() <= 0 || percentagemValidada.compareTo(CEM) > 0) {
             throw new IllegalArgumentException(campo + " deve ser maior que 0 e no máximo 100.");
         }
-        return p;
+        return percentagemValidada;
     }
 
     /** Aceita 10, 10.5 ou 10.50, mas recusa 10.505. */

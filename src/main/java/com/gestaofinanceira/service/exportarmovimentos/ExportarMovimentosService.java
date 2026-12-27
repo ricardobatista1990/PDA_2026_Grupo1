@@ -59,19 +59,19 @@ public class ExportarMovimentosService {
         if (participacoes == null || movimentos == null) {
             throw new IllegalArgumentException("Indica as participações e os movimentos.");
         }
-        FiltroMovimentos f = filtro == null ? new FiltroMovimentos() : filtro;
+        FiltroMovimentos filtroMovimentos = filtro == null ? new FiltroMovimentos() : filtro;
         List<Movimento> filtrados = consulta.consultar(membro, participacoes, movimentos,
-                f.getInicio(), f.getFim(), f.getRubrica(), f.getFornecedor(), f.getAutor(),
-                f.getTipo(), f.getNecessario(), f.getPesquisa());
+                filtroMovimentos.getInicio(), filtroMovimentos.getFim(), filtroMovimentos.getRubrica(), filtroMovimentos.getFornecedor(), filtroMovimentos.getAutor(),
+                filtroMovimentos.getTipo(), filtroMovimentos.getNecessario(), filtroMovimentos.getPesquisa());
 
         return montarResultado(filtrados);
     }
 
     /** Exporta os movimentos do agregado que a conta da sessão pode consultar. */
     public ResultadoExportacao exportar(Long agregadoId, FiltroMovimentos filtro) {
-        FiltroMovimentos f = filtro == null ? new FiltroMovimentos() : filtro;
-        List<Movimento> filtrados = consulta.consultar(agregadoId, f.getInicio(), f.getFim(), f.getRubrica(),
-                f.getFornecedor(), f.getAutor(), f.getTipo(), f.getNecessario(), f.getPesquisa());
+        FiltroMovimentos filtroMovimentos = filtro == null ? new FiltroMovimentos() : filtro;
+        List<Movimento> filtrados = consulta.consultar(agregadoId, filtroMovimentos.getInicio(), filtroMovimentos.getFim(), filtroMovimentos.getRubrica(),
+                filtroMovimentos.getFornecedor(), filtroMovimentos.getAutor(), filtroMovimentos.getTipo(), filtroMovimentos.getNecessario(), filtroMovimentos.getPesquisa());
         return montarResultado(filtrados);
     }
 
@@ -160,17 +160,17 @@ public class ExportarMovimentosService {
         return ordenados;
     }
 
-    private static boolean vemAntes(Movimento a, Movimento b) {
-        if (a.getDataDocumento() == null || b.getDataDocumento() == null) {
-            return a.getDataDocumento() != null; // sem data fica no fim
+    private static boolean vemAntes(Movimento movimentoA, Movimento movimentoB) {
+        if (movimentoA.getDataDocumento() == null || movimentoB.getDataDocumento() == null) {
+            return movimentoA.getDataDocumento() != null; // sem data fica no fim
         }
-        int porData = a.getDataDocumento().compareTo(b.getDataDocumento());
+        int porData = movimentoA.getDataDocumento().compareTo(movimentoB.getDataDocumento());
         if (porData != 0) {
             return porData < 0;
         }
-        if (a.getId() == null) {
+        if (movimentoA.getId() == null) {
             return false;
         }
-        return b.getId() == null || a.getId() < b.getId();
+        return movimentoB.getId() == null || movimentoA.getId() < movimentoB.getId();
     }
 }

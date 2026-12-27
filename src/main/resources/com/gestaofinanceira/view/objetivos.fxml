@@ -18,22 +18,9 @@
         <VBox spacing="20" styleClass="content">
             <fx:include fx:id="pageHeader" source="page-header.fxml"/>
             <VBox id="goals-grid" spacing="20">
-                <HBox styleClass="goal-summary">
-                    <VBox spacing="4" prefWidth="1" HBox.hgrow="ALWAYS">
-                        <Label text="Saldo do mês"/>
-                        <Label id="savings-balance" text="1 185,00 €" styleClass="goal-number"/>
-                    </VBox>
-                    <VBox spacing="4" prefWidth="1" HBox.hgrow="ALWAYS" styleClass="goal-divider">
-                        <Label text="Taxa de poupança"/>
-                        <Label id="savings-rate" text="49,4%" styleClass="goal-number"/>
-                    </VBox>
-                    <VBox spacing="4" prefWidth="1" HBox.hgrow="ALWAYS" styleClass="goal-divider">
-                        <Label text="Metas em curso"/>
-                        <Label id="savings-goals" text="2" styleClass="goal-number"/>
-                    </VBox>
-                </HBox>
                 <HBox alignment="CENTER_LEFT" spacing="12">
                     <Label text="Metas em curso" styleClass="section-title"/>
+                    <Label id="savings-goals" text="2" styleClass="goal-year"/>
                     <Region HBox.hgrow="ALWAYS"/>
                     <Button id="goal-new" text="+  Nova meta" styleClass="action-button" visible="false" managed="false"/>
                 </HBox>

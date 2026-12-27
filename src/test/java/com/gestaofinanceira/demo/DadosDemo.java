@@ -9,16 +9,25 @@ import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
+import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.DespesaDivididaService;
 import com.gestaofinanceira.service.MovimentoService;
+import com.gestaofinanceira.service.MovimentoService.MovimentoDividido;
 
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -35,14 +44,14 @@ public class DadosDemo {
 
     public static void main(String[] args) throws Exception {
         if (!DatabaseConnection.demonstracaoLocal()) throw new IllegalStateException("Usa DEMO_PDA.command.");
-        var ficheiro = Path.of(System.getProperty("user.home"), ".pda-margem", "demo", "contas.txt");
+        Path ficheiro = Path.of(System.getProperty("user.home"), ".pda-margem", "demo", "contas.txt");
         DatabaseConnection.inTransaction(() -> {
-            try (var db = DatabaseConnection.getConnection(); var st = db.createStatement();
-                 var r = st.executeQuery("SELECT COUNT(*) FROM utilizador")) {
+            try (Connection db = DatabaseConnection.getConnection(); Statement st = db.createStatement();
+                 ResultSet r = st.executeQuery("SELECT COUNT(*) FROM utilizador")) {
                 r.next();
                 if (r.getInt(1) != 0) throw new IllegalStateException("Base ocupada. Nenhum dado alterado.");
             }
-            var demo = new DadosDemo();
+            DadosDemo demo = new DadosDemo();
             demo.preencher();
             Files.write(ficheiro, demo.acessos);
             return null;
@@ -50,30 +59,30 @@ public class DadosDemo {
     }
 
     private void preencher() {
-        for (var r : new RubricaDaoImpl().listarAtivas()) rubricas.put(r.getNome(), r);
-        var adulto = new TipoUtilizadorDaoImpl().procurarPorDesignacao("Adulto").orElseThrow();
-        var gestor = new PapelAgregadoDaoImpl().procurarPorDesignacao("Gestor").orElseThrow();
-        var ativo = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
+        for (Rubrica rubrica : new RubricaDaoImpl().listarAtivas()) rubricas.put(rubrica.getNome(), rubrica);
+        TipoUtilizador adulto = new TipoUtilizadorDaoImpl().procurarPorDesignacao("Adulto").orElseThrow();
+        PapelAgregado gestor = new PapelAgregadoDaoImpl().procurarPorDesignacao("Gestor").orElseThrow();
+        EstadoParticipacao ativo = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow();
         for (String nome : List.of("Ana Martins", "Bruno Reis", "Clara Silva")) {
             String email = nome.split(" ")[0].toLowerCase(java.util.Locale.ROOT) + "@pda.invalid";
             String senha = "Pd7!" + UUID.randomUUID().toString().substring(0, 12);
-            var auth = new AuthService(adulto, gestor, ativo);
-            var pessoal = auth.registarContaPersistida(nome, email, senha).getAgregado();
+            AuthService auth = new AuthService(adulto, gestor, ativo);
+            Agregado pessoal = auth.registarContaPersistida(nome, email, senha).getAgregado();
             auth.iniciarSessaoPersistida(email, senha);
             acessos.add(nome + "    " + email + "    " + senha);
             contas.add(auth);
             historico(auth, pessoal, contas.size());
         }
-        var ana = contas.get(0);
-        var casa = AgregadoService.paraMySql(ana).criarAgregadoPersistido("Casa da Ria").getAgregado();
-        var papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
-        var outros = contas.subList(1, 3).stream()
-                .map(c -> c.obterSessaoAtiva().orElseThrow().getUtilizador()).toList();
-        for (var pessoa : outros) new MembroDaoImpl().inserir(new Membro(pessoa, casa, papel, ativo));
+        AuthService ana = contas.get(0);
+        Agregado casa = AgregadoService.paraMySql(ana).criarAgregadoPersistido("Casa da Ria").getAgregado();
+        PapelAgregado papel = new PapelAgregadoDaoImpl().procurarPorDesignacao("Membro").orElseThrow();
+        List<Utilizador> outros = contas.subList(1, 3).stream()
+                .map(authService -> authService.obterSessaoAtiva().orElseThrow().getUtilizador()).toList();
+        for (Utilizador pessoa : outros) new MembroDaoImpl().inserir(new Membro(pessoa, casa, papel, ativo));
         historico(ana, casa, 4);
-        var movimentos = new MovimentoService(ana);
+        MovimentoService movimentos = new MovimentoService(ana);
         for (int i = 0; i < 12; i++) {
-            var compra = movimentos.registarDespesaDivididaPorIgual(casa, rubricas.get("Supermercado"),
+            MovimentoDividido compra = movimentos.registarDespesaDivididaPorIgual(casa, rubricas.get("Supermercado"),
                     BigDecimal.valueOf(90 + 3 * i), HOJE.minusMonths(i), "Compras da casa", null, true, null, outros);
             if (i > 0) {
                 new DespesaDivididaService(contas.get(1)).responder(compra.movimento(), true);
@@ -83,9 +92,9 @@ public class DadosDemo {
     }
 
     private void historico(AuthService auth, Agregado casa, int perfil) {
-        var orcamentos = new OrcamentoService(auth);
-        var plano = orcamentos.criarOrcamento(casa.getId(), HOJE.getYear());
-        var movimentos = new MovimentoService(auth);
+        OrcamentoService orcamentos = new OrcamentoService(auth);
+        OrcamentoAnual plano = orcamentos.criarOrcamento(casa.getId(), HOJE.getYear());
+        MovimentoService movimentos = new MovimentoService(auth);
         String[] nomes = {"Salário", "Subsídio de alimentação", "Renda da casa", "Água", "Eletricidade",
                 "Internet e telefone", "Supermercado", "Restaurantes", "Transportes públicos", "Lazer",
                 "Saúde e farmácia", "Subscrições"};
@@ -94,7 +103,7 @@ public class DadosDemo {
             Rubrica rubrica = rubricas.get(nomes[i]);
             orcamentos.adicionarLinha(plano.getId(), rubrica.getId(), BigDecimal.valueOf(12L * euros[i]));
             for (int m = 0; m < 12; m++) {
-                var mes = YearMonth.from(HOJE).minusMonths(m);
+                YearMonth mes = YearMonth.from(HOJE).minusMonths(m);
                 int dia = Math.min(1 + i * 2, m == 0 ? HOJE.getDayOfMonth() : mes.lengthOfMonth());
                 int centimos = euros[i] * 100;
                 if (i > 2) centimos += (m * 719 + perfil * 251 + i * 93) % 2600 - 1200;
@@ -104,7 +113,7 @@ public class DadosDemo {
             }
         }
         if (perfil != 3) orcamentos.confirmarOrcamento(plano.getId());
-        var objetivos = new ObjetivosPoupancaService(auth);
+        ObjetivosPoupancaService objetivos = new ObjetivosPoupancaService(auth);
         objetivos.criar(auth.obterSessaoAtiva().orElseThrow(), plano, "Fundo de emergência",
                 BigDecimal.valueOf(2500L * perfil), HOJE.withMonth(12).withDayOfMonth(31));
     }

@@ -12,33 +12,33 @@ import java.util.Optional;
 public class EstadoConviteDaoImpl implements EstadoConviteDao {
 
     @Override
-    public EstadoConvite inserir(EstadoConvite e) {
+    public EstadoConvite inserir(EstadoConvite estadoConvite) {
         String sql = "INSERT INTO estado_convite (designacao, descricao, ativo) VALUES (?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, e.getDesignacao());
-            ps.setString(2, e.getDescricao());
-            ps.setBoolean(3, e.isAtivo());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) e.setId(rs.getLong(1));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setString(1, estadoConvite.getDesignacao());
+            instrucao.setString(2, estadoConvite.getDescricao());
+            instrucao.setBoolean(3, estadoConvite.isAtivo());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (resultado.next()) estadoConvite.setId(resultado.getLong(1));
             }
-            return e;
+            return estadoConvite;
         } catch (SQLException ex) {
             throw new DaoException("Erro ao inserir EstadoConvite", ex);
         }
     }
 
     @Override
-    public boolean atualizar(EstadoConvite e) {
+    public boolean atualizar(EstadoConvite estadoConvite) {
         String sql = "UPDATE estado_convite SET designacao = ?, descricao = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, e.getDesignacao());
-            ps.setString(2, e.getDescricao());
-            ps.setBoolean(3, e.isAtivo());
-            ps.setLong(4, e.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, estadoConvite.getDesignacao());
+            instrucao.setString(2, estadoConvite.getDescricao());
+            instrucao.setBoolean(3, estadoConvite.isAtivo());
+            instrucao.setLong(4, estadoConvite.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException ex) {
             throw new DaoException("Erro ao atualizar EstadoConvite", ex);
         }
@@ -47,11 +47,11 @@ public class EstadoConviteDaoImpl implements EstadoConviteDao {
     @Override
     public Optional<EstadoConvite> procurarPorId(Long id) {
         String sql = "SELECT id, designacao, descricao, ativo FROM estado_convite WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException ex) {
             throw new DaoException("Erro ao procurar EstadoConvite por ID", ex);
@@ -61,11 +61,11 @@ public class EstadoConviteDaoImpl implements EstadoConviteDao {
     @Override
     public Optional<EstadoConvite> procurarPorDesignacao(String designacao) {
         String sql = "SELECT id, designacao, descricao, ativo FROM estado_convite WHERE designacao = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, designacao);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, designacao);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException ex) {
             throw new DaoException("Erro ao procurar EstadoConvite por designação", ex);
@@ -85,10 +85,10 @@ public class EstadoConviteDaoImpl implements EstadoConviteDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE estado_convite SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException ex) {
             throw new DaoException("Erro ao desativar EstadoConvite", ex);
         }
@@ -96,22 +96,22 @@ public class EstadoConviteDaoImpl implements EstadoConviteDao {
 
     private List<EstadoConvite> executarLista(String sql) {
         List<EstadoConvite> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException ex) {
             throw new DaoException("Erro ao listar EstadoConvite", ex);
         }
     }
 
-    private EstadoConvite mapear(ResultSet rs) throws SQLException {
+    private EstadoConvite mapear(ResultSet resultado) throws SQLException {
         return new EstadoConvite(
-                rs.getLong("id"),
-                rs.getString("designacao"),
-                rs.getString("descricao"),
-                rs.getBoolean("ativo")
+                resultado.getLong("id"),
+                resultado.getString("designacao"),
+                resultado.getString("descricao"),
+                resultado.getBoolean("ativo")
         );
     }
 }

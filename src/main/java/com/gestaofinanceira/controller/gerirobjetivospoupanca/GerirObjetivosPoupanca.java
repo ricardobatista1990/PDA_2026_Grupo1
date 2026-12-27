@@ -1,13 +1,13 @@
 package com.gestaofinanceira.controller.gerirobjetivospoupanca;
 
+import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.service.Sessao;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
-
-import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
-import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
-import com.gestaofinanceira.service.Sessao;
 
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -379,7 +379,7 @@ public class GerirObjetivosPoupanca {
         }
         OrcamentoAnual escolhido = cbOrcamento != null ? cbOrcamento.getValue() : null;
         boolean perdeuOEscolhido = escolhido != null
-                && acessiveis.stream().noneMatch(o -> o.getId().equals(escolhido.getId()));
+                && acessiveis.stream().noneMatch(orcamento -> orcamento.getId().equals(escolhido.getId()));
         if (!perdeuOEscolhido) {
             return;
         }

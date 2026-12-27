@@ -1,8 +1,8 @@
 package com.gestaofinanceira.dao.rubrica;
 
 import com.gestaofinanceira.dao.DaoException;
-import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 
@@ -20,34 +20,34 @@ public class RubricaDaoImpl implements RubricaDao {
             "INNER JOIN tipo_rubrica tr ON r.tipo_rubrica_id = tr.id ";
 
     @Override
-    public Rubrica inserir(Rubrica r) {
+    public Rubrica inserir(Rubrica rubrica) {
         // Nota: A tabela SQL tem coluna NOT NULL 'categoria'; preenche-se com r.getCategoria() derivado do TipoRubrica (regra M06)
         String sql = "INSERT INTO rubrica (tipo_rubrica_id, nome, categoria, ativo) VALUES (?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setLong(1, r.getTipoRubrica().getId());
-            ps.setString(2, r.getNome());
-            ps.setString(3, r.getCategoria());
-            ps.setBoolean(4, r.isAtivo());
-            ps.executeUpdate();
-            r.setId(JdbcHelper.extrairIdGerado(ps));
-            return r;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setLong(1, rubrica.getTipoRubrica().getId());
+            instrucao.setString(2, rubrica.getNome());
+            instrucao.setString(3, rubrica.getCategoria());
+            instrucao.setBoolean(4, rubrica.isAtivo());
+            instrucao.executeUpdate();
+            rubrica.setId(JdbcHelper.extrairIdGerado(instrucao));
+            return rubrica;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir Rubrica", e);
         }
     }
 
     @Override
-    public boolean atualizar(Rubrica r) {
+    public boolean atualizar(Rubrica rubrica) {
         String sql = "UPDATE rubrica SET tipo_rubrica_id = ?, nome = ?, categoria = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, r.getTipoRubrica().getId());
-            ps.setString(2, r.getNome());
-            ps.setString(3, r.getCategoria());
-            ps.setBoolean(4, r.isAtivo());
-            ps.setLong(5, r.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, rubrica.getTipoRubrica().getId());
+            instrucao.setString(2, rubrica.getNome());
+            instrucao.setString(3, rubrica.getCategoria());
+            instrucao.setBoolean(4, rubrica.isAtivo());
+            instrucao.setLong(5, rubrica.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar Rubrica", e);
         }
@@ -56,12 +56,12 @@ public class RubricaDaoImpl implements RubricaDao {
     /** Preserva a categoria original da BD quando o tipo não muda. */
     public boolean atualizarNomeEEstado(Rubrica rubrica) {
         String sql = "UPDATE rubrica SET nome = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, rubrica.getNome());
-            ps.setBoolean(2, rubrica.isAtivo());
-            ps.setLong(3, rubrica.getId());
-            return ps.executeUpdate() == 1;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, rubrica.getNome());
+            instrucao.setBoolean(2, rubrica.isAtivo());
+            instrucao.setLong(3, rubrica.getId());
+            return instrucao.executeUpdate() == 1;
         } catch (SQLException e) {
             throw new DaoException("Erro ao guardar o nome e o estado da rubrica.", e);
         }
@@ -78,11 +78,11 @@ public class RubricaDaoImpl implements RubricaDao {
     }
 
     private Optional<Rubrica> procurarPorId(Long id, String sql) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Rubrica por ID", e);
@@ -91,11 +91,11 @@ public class RubricaDaoImpl implements RubricaDao {
 
     @Override
     public Optional<Rubrica> procurarPorNome(String nome) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE r.nome = ?")) {
-            ps.setString(1, nome.trim());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT + "WHERE r.nome = ?")) {
+            instrucao.setString(1, nome.trim());
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Rubrica por nome", e);
@@ -115,11 +115,12 @@ public class RubricaDaoImpl implements RubricaDao {
     @Override
     public List<Rubrica> listarPorTipo(Long tipoRubricaId) {
         List<Rubrica> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE r.tipo_rubrica_id = ? AND r.ativo = TRUE ORDER BY r.nome")) {
-            ps.setLong(1, tipoRubricaId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(
+                     BASE_SELECT + "WHERE r.tipo_rubrica_id = ? AND r.ativo = TRUE ORDER BY r.nome")) {
+            instrucao.setLong(1, tipoRubricaId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) lista.add(mapear(resultado));
             }
             return lista;
         } catch (SQLException e) {
@@ -130,10 +131,10 @@ public class RubricaDaoImpl implements RubricaDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE rubrica SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar Rubrica", e);
         }
@@ -141,38 +142,38 @@ public class RubricaDaoImpl implements RubricaDao {
 
     private List<Rubrica> executarLista(String sql) {
         List<Rubrica> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar Rubricas", e);
         }
     }
 
-    private Rubrica mapear(ResultSet rs) throws SQLException {
+    private Rubrica mapear(ResultSet resultado) throws SQLException {
         TipoRubrica tipo = new TipoRubrica(
-                rs.getLong("tr_id"),
-                rs.getString("tr_designacao"),
-                rs.getString("tr_descricao")
+                resultado.getLong("tr_id"),
+                resultado.getString("tr_designacao"),
+                resultado.getString("tr_descricao")
         );
         return new Rubrica(
-                rs.getLong("id"),
-                rs.getString("nome"),
+                resultado.getLong("id"),
+                resultado.getString("nome"),
                 tipo,
-                rs.getBoolean("ativo"),
-                rs.getString("categoria")
+                resultado.getBoolean("ativo"),
+                resultado.getString("categoria")
         );
     }
 
     public Optional<Rubrica> procurarPorCae(String cae) {
         String sql = BASE_SELECT + "JOIN cae_rubrica m ON m.rubrica_id = r.id "
                 + "WHERE m.cae = ? AND r.ativo = TRUE AND tr.designacao IN ('Gasto','Despesa')";
-        try (var conn = DatabaseConnection.getConnection(); var ps = conn.prepareStatement(sql)) {
-            ps.setString(1, cae);
-            try (var rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection(); PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, cae);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             // Instalações anteriores à migração continuam a usar o histórico.

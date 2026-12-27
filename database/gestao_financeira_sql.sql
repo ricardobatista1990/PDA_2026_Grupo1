@@ -498,7 +498,7 @@ INSERT INTO rubrica (id, tipo_rubrica_id, nome, categoria, ativo) VALUES
  (13,2,'Roupa e calçado','Compras',1),
  (14,2,'Lazer','Lazer',1),
  (15,2,'Subscrições','Lazer',1),
- (16,2,'Poupança','Poupança',1),
+ (16,2,'Serviços financeiros','Serviços financeiros',1),
  (17,2,'Outras despesas','Outros',1),
  (18,1,'Salário','Rendimento',1),
  (19,1,'Subsídio de alimentação','Rendimento',1),
@@ -509,15 +509,15 @@ INSERT INTO categoria_ajuda (id, nome, categoria_pai_id, ativo) VALUES
  (1,'Conta e perfil',NULL,1),
  (2,'Agregados e convites',NULL,1),
  (3,'Orçamentos',NULL,1),
- (4,'Movimentos e despesas',NULL,1),
+ (4,'Movimentos e gastos',NULL,1),
  (5,'Segurança e recuperação de conta',NULL,1);
 
 INSERT INTO pergunta_frequente (id, categoria_ajuda_id, pergunta, resposta, ativo) VALUES
  (1,1,'Como posso criar uma conta?','Na página inicial, escolha a opção de registo e preencha os dados solicitados. Depois, inicie sessão com as credenciais criadas.',1),
  (2,2,'Como posso convidar outra pessoa para o agregado?','Na gestão do agregado, escolha a opção de convidar membro e indique o endereço de email da pessoa.',1),
  (3,2,'Como posso criar um agregado?','Depois de iniciar sessão, utilize a opção de criação de agregado e siga os passos apresentados pela aplicação.',1),
- (4,3,'Como posso definir o orçamento anual?','Aceda à área de orçamento, escolha o ano e distribua os valores pelas rubricas disponíveis.',1),
- (5,4,'Como posso registar uma despesa?','Na área de movimentos, escolha a opção para registar uma despesa, selecione a rubrica e preencha o valor, a data e a descrição.',1),
+ (4,3,'Como posso definir o orçamento anual?','Aceda à área de orçamento, escolha o ano e distribua os valores pelas categorias disponíveis.',1),
+ (5,4,'Como posso registar um gasto?','Na área de movimentos, escolha a opção para registar um movimento, selecione o tipo Gasto e a categoria, e preencha o valor, a data e a descrição.',1),
  (6,5,'O que devo fazer se não conseguir aceder à minha conta?','Utilize a opção de recuperação de palavra-passe e siga as instruções apresentadas pela aplicação.',1);
 
 INSERT INTO tipo_notificacao (id, designacao, descricao, ativo) VALUES

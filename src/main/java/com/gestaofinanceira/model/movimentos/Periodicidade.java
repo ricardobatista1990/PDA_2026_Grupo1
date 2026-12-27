@@ -1,10 +1,7 @@
 package com.gestaofinanceira.model.movimentos;
 
-import com.gestaofinanceira.model.ValidacaoId;
-
 import com.gestaofinanceira.model.EntidadeIdentificavel;
-
-import java.util.Objects;
+import com.gestaofinanceira.model.ValidacaoId;
 
 /**
  * Representa o intervalo de repetição de despesas recorrentes.

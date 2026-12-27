@@ -17,26 +17,27 @@
                 <VBox spacing="10" styleClass="card">
                     <Label text="Proposta equilibrada" styleClass="section-title"/>
                     <Label text="Criada por Sebastian · 18 de novembro de 2026" styleClass="caption, muted"/>
-                    <HBox styleClass="data-row"><Label text="Rendimento anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €"/></HBox>
-                    <HBox styleClass="data-row"><Label text="Gasto anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
-                    <HBox styleClass="data-row"><Label text="Saldo anual previsto"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 €" styleClass="positive"/></HBox>
-                    <Label text="Valores da proposta de demonstração. As previsões mensais são calculadas a partir dos valores anuais." wrapText="true" styleClass="caption, muted"/>
+                    <HBox styleClass="data-row"><Label text="Rendimentos"/><Region HBox.hgrow="ALWAYS"/><Label text="24.000 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Gastos"/><Region HBox.hgrow="ALWAYS"/><Label text="18.600 €"/></HBox>
+                    <HBox styleClass="data-row"><Label text="Saldo proposto"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 €" styleClass="positive"/></HBox>
+                    <Label text="Proposta de demonstração. Os valores mensais são calculados a partir dos valores anuais." wrapText="true" styleClass="caption, muted"/>
                 </VBox>
                 <VBox spacing="10" styleClass="card" GridPane.columnIndex="1">
-                    <Label text="Alterações por rubrica" styleClass="section-title"/>
+                    <Label text="Valores por categoria" styleClass="section-title"/>
                     <HBox styleClass="data-row"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="10.800 € / ano"/></HBox>
                     <HBox styleClass="data-row"><Label text="Alimentação"/><Region HBox.hgrow="ALWAYS"/><Label text="5.400 € / ano"/></HBox>
                     <HBox styleClass="data-row"><Label text="Transportes"/><Region HBox.hgrow="ALWAYS"/><Label text="2.400 € / ano"/></HBox>
                     <HBox styleClass="data-row"><Label text="Lazer e outros"/><Region HBox.hgrow="ALWAYS"/><Label text="0 € / ano"/></HBox>
-                    <Button id="go-orcamento-detalhe" text="Ver projeção mensal calculada" styleClass="outline-button"/>
+                    <Button id="go-orcamento-detalhe" text="Ver médias mensais" styleClass="outline-button"/>
                 </VBox>
             </GridPane>
             <VBox spacing="10" styleClass="card">
                 <Label text="Responder à proposta" styleClass="section-title"/>
-                <Label text="Revê os valores com o agregado antes de decidir." wrapText="true" styleClass="small, muted"/>
-                <FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-proposta-criar" text="Sugerir alterações" styleClass="outline-button"/><Button text="Aceitar proposta" styleClass="action-button"/></FlowPane>
-                <VBox spacing="6" styleClass="danger-area"><Label text="Zona de atenção" styleClass="danger-title"/><Label text="Eliminar a proposta é uma ação irreversível nesta demonstração." wrapText="true" styleClass="caption, muted"/><Button text="Eliminar proposta" styleClass="danger-button"/></VBox>
-                <Label text="Estas ações são apenas visuais nesta versão; nenhuma proposta é alterada ou eliminada." wrapText="true" styleClass="caption, muted"/>
+                <Label text="Se aceitares, entras no agregado. Se recusares, precisas de um novo convite para entrar. O orçamento mantém-se em ambos os casos." wrapText="true" styleClass="small, muted"/>
+                <FlowPane id="proposal-actions" hgap="20" vgap="8" styleClass="responsive-actions">
+                    <Button text="Aceitar proposta" styleClass="action-button"/>
+                    <Button text="Recusar proposta" styleClass="danger-button"/>
+                </FlowPane>
             </VBox>
         </VBox>
     </VBox></center>

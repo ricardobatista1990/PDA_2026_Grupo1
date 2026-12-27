@@ -1,5 +1,21 @@
 package com.gestaofinanceira.controller.gerirobjetivospoupanca;
 
+import com.gestaofinanceira.controller.gerirobjetivospoupanca.FonteParticipacoes.Participacao;
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
+import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDao;
+import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDao;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
+import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
+import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -9,25 +25,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-
-import com.gestaofinanceira.controller.gerirobjetivospoupanca.FonteParticipacoes.Participacao;
-import com.gestaofinanceira.dao.DaoException;
-import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
-import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDao;
-import com.gestaofinanceira.dao.objetivopoupanca.ObjetivoPoupancaDaoImpl;
-import com.gestaofinanceira.dao.membro.MembroDaoImpl;
-import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDao;
-import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
-import com.gestaofinanceira.model.agregado.Agregado;
-import com.gestaofinanceira.model.objetivopoupanca.ObjetivoPoupanca;
-import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
-import com.gestaofinanceira.model.utilizador.Utilizador;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.Sessao;
 
 /**
  * Serviço para Objetivos de Poupança (D22 / PK5).
@@ -138,8 +139,8 @@ public class ObjetivosPoupancaService {
         Objects.requireNonNull(objetivos, "A lista de objetivos e obrigatoria.");
 
         Set<Long> idsOrcamentos = new HashSet<>();
-        for (OrcamentoAnual o : orcamentos) {
-            OrcamentoAnual copia = copiarOrcamento(Objects.requireNonNull(o, "Orcamento nulo na lista."));
+        for (OrcamentoAnual orcamento : orcamentos) {
+            OrcamentoAnual copia = copiarOrcamento(Objects.requireNonNull(orcamento, "Orcamento nulo na lista."));
             if (!idsOrcamentos.add(copia.getId())) {
                 throw new IllegalArgumentException("Existem orcamentos com o mesmo identificador: " + copia.getId() + ".");
             }
@@ -147,22 +148,22 @@ public class ObjetivosPoupancaService {
         }
 
         long maiorId = 0;
-        for (ObjetivoPoupanca o : objetivos) {
-            Objects.requireNonNull(o, "Objetivo nulo na lista.");
-            if (o.getId() != null) {
-                maiorId = Math.max(maiorId, o.getId());
+        for (ObjetivoPoupanca objetivo : objetivos) {
+            Objects.requireNonNull(objetivo, "Objetivo nulo na lista.");
+            if (objetivo.getId() != null) {
+                maiorId = Math.max(maiorId, objetivo.getId());
             }
         }
         this.proximoIdObjetivo = new AtomicLong(maiorId + 1);
 
         Set<Long> idsObjetivos = new HashSet<>();
-        for (ObjetivoPoupanca o : objetivos) {
-            Long id = o.getId() != null ? o.getId() : proximoIdObjetivo.getAndIncrement();
+        for (ObjetivoPoupanca objetivoDaLista : objetivos) {
+            Long id = objetivoDaLista.getId() != null ? objetivoDaLista.getId() : proximoIdObjetivo.getAndIncrement();
             if (!idsObjetivos.add(id)) {
                 throw new IllegalArgumentException("Existem objetivos com o mesmo identificador: " + id + ".");
             }
-            exigirOrcamentoExistente(o.getOrcamentoAnual());
-            this.objetivos.add(copiarObjetivo(o, id));
+            exigirOrcamentoExistente(objetivoDaLista.getOrcamentoAnual());
+            this.objetivos.add(copiarObjetivo(objetivoDaLista, id));
         }
     }
 
@@ -368,13 +369,21 @@ public class ObjetivosPoupancaService {
     /** Segue a ordem dos fechos e das edições de orçamento. */
     private <T> T gravarComBloqueios(List<OrcamentoAnual> planos, Supplier<T> gravar) {
         return DatabaseConnection.inTransaction(() -> {
-            var agregadoDao = new AgregadoDaoImpl();
-            var idsAgregados = planos.stream().map(plano -> plano.getAgregado().getId()).distinct().sorted().toList();
+            AgregadoDaoImpl agregadoDao = new AgregadoDaoImpl();
+            // O TreeSet elimina repetições e mantém os identificadores por ordem crescente.
+            // Assim, duas operações que precisam dos mesmos registos pedem os bloqueios pela mesma ordem.
+            TreeSet<Long> idsAgregados = new TreeSet<>();
+            for (OrcamentoAnual plano : planos) {
+                idsAgregados.add(plano.getAgregado().getId());
+            }
             for (Long id : idsAgregados) {
                 agregadoDao.procurarParaAlterar(id)
                         .orElseThrow(() -> new IllegalStateException("O agregado deixou de existir."));
             }
-            var idsOrcamentos = planos.stream().map(OrcamentoAnual::getId).distinct().sorted().toList();
+            TreeSet<Long> idsOrcamentos = new TreeSet<>();
+            for (OrcamentoAnual plano : planos) {
+                idsOrcamentos.add(plano.getId());
+            }
             for (Long id : idsOrcamentos) {
                 orcamentoDao.procurarParaAlterar(id)
                         .orElseThrow(() -> new IllegalStateException("O orçamento deixou de existir."));
@@ -427,9 +436,9 @@ public class ObjetivosPoupancaService {
             throw new IllegalStateException("A fonte de participacoes nao devolveu dados.");
         }
         List<Participacao> doUtilizador = new ArrayList<>();
-        for (Participacao p : lidas) {
-            if (p != null && utilizadorId.equals(p.utilizadorId())) { // defesa: so as do proprio utilizador
-                doUtilizador.add(p);
+        for (Participacao participacao : lidas) {
+            if (participacao != null && utilizadorId.equals(participacao.utilizadorId())) { // defesa: so as do proprio utilizador
+                doUtilizador.add(participacao);
             }
         }
         return List.copyOf(doUtilizador);
@@ -437,9 +446,9 @@ public class ObjetivosPoupancaService {
 
     /** Participação ativa num agregado ativo, ou {@code null}. */
     private static Participacao participacaoNoAgregado(List<Participacao> atuais, Long agregadoId) {
-        for (Participacao p : atuais) {
-            if (p.agregadoAtivo() && p.agregadoId().equals(agregadoId)) {
-                return p;
+        for (Participacao participacao : atuais) {
+            if (participacao.agregadoAtivo() && participacao.agregadoId().equals(agregadoId)) {
+                return participacao;
             }
         }
         return null;
@@ -451,8 +460,8 @@ public class ObjetivosPoupancaService {
         if (!agregado.isAtivo()) {
             throw new IllegalStateException("O agregado selecionado esta desativado.");
         }
-        Participacao p = participacaoNoAgregado(atuais, agregado.getId());
-        if (p == null || !p.gestor()) {
+        Participacao participacao = participacaoNoAgregado(atuais, agregado.getId());
+        if (participacao == null || !participacao.gestor()) {
             throw new SecurityException("Acesso negado: apenas o Gestor do agregado pode " + acao + ".");
         }
     }
@@ -559,39 +568,39 @@ public class ObjetivosPoupancaService {
 
     // ------------------------------------------------------------------ cópias defensivas
 
-    private static OrcamentoAnual copiarOrcamento(OrcamentoAnual o) {
-        if (o.getId() == null) {
+    private static OrcamentoAnual copiarOrcamento(OrcamentoAnual orcamento) {
+        if (orcamento.getId() == null) {
             throw new IllegalArgumentException("Os orcamentos anuais tem de ter identificador.");
         }
         return new OrcamentoAnual(
-                o.getId(),
-                copiarAgregado(o.getAgregado()),
-                o.getAno(),
-                o.getDataConfirmacao(),
-                o.getDataFecho(),
-                o.isAtivo()
+                orcamento.getId(),
+                copiarAgregado(orcamento.getAgregado()),
+                orcamento.getAno(),
+                orcamento.getDataConfirmacao(),
+                orcamento.getDataFecho(),
+                orcamento.isAtivo()
         );
     }
 
-    private static Agregado copiarAgregado(Agregado a) {
-        return new Agregado(a.getId(), a.getNome(), a.getDataCriacao(), a.isAtivo());
+    private static Agregado copiarAgregado(Agregado agregado) {
+        return new Agregado(agregado.getId(), agregado.getNome(), agregado.getDataCriacao(), agregado.isAtivo());
     }
 
-    private static ObjetivoPoupanca copiarObjetivo(ObjetivoPoupanca o, Long id) {
+    private static ObjetivoPoupanca copiarObjetivo(ObjetivoPoupanca objetivo, Long id) {
         return new ObjetivoPoupanca(
                 id,
-                copiarOrcamento(o.getOrcamentoAnual()),
-                o.getDescricao(),
-                o.getValorAlvo(),
-                o.getPrazo(),
-                o.isAtivo()
+                copiarOrcamento(objetivo.getOrcamentoAnual()),
+                objetivo.getDescricao(),
+                objetivo.getValorAlvo(),
+                objetivo.getPrazo(),
+                objetivo.isAtivo()
         );
     }
 
     // ------------------------------------------------------------------ validação dos campos
 
-    private static boolean mesmoAgregado(Agregado a, Agregado b) {
-        return a == b || (a != null && a.equals(b));
+    private static boolean mesmoAgregado(Agregado agregadoA, Agregado agregadoB) {
+        return agregadoA == agregadoB || (agregadoA != null && agregadoA.equals(agregadoB));
     }
 
     private static String validarDescricao(String descricao) {

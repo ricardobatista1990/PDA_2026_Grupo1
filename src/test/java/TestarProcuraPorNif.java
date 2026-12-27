@@ -1,11 +1,11 @@
 import com.gestaofinanceira.dao.GenericDao;
+import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
-
-import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
-import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
 
 public class TestarProcuraPorNif {
     private static int sucesso = 0;

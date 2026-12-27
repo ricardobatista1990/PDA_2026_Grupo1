@@ -94,7 +94,7 @@ public class GerirRubricas {
     }
 
     public void setServico(CatalogoRubricasService servico) {
-        this.servico = Objects.requireNonNull(servico, "O servico de rubricas e obrigatorio.");
+        this.servico = Objects.requireNonNull(servico, "O serviço de categorias é obrigatório.");
         if (cbTipoRubrica != null) {
             cbTipoRubrica.setItems(FXCollections.observableArrayList(servico.getTiposCatalogo()));
         }
@@ -168,7 +168,7 @@ public class GerirRubricas {
     public void onCarregarRubricas() {
         atualizarTabela();
         if (lblMensagem != null) {
-            lblMensagem.setText("Lista de rubricas atualizada (" + dadosVisiveis.size() + ").");
+            lblMensagem.setText("Lista de categorias atualizada (" + dadosVisiveis.size() + ").");
         }
     }
 
@@ -176,7 +176,7 @@ public class GerirRubricas {
     public void onCriarRubrica() {
         try {
             exigirServico();
-            servico.validarPermissaoAdministrador(sessao, "criar rubricas");
+            servico.validarPermissaoAdministrador(sessao, "criar categorias");
 
             TipoRubrica tipo = cbTipoRubrica != null ? cbTipoRubrica.getValue() : null;
             String nomeTexto = txtNome != null ? txtNome.getText() : null;
@@ -185,7 +185,7 @@ public class GerirRubricas {
 
             limparFormulario();
             atualizarTabela();
-            mostrarInfo("Rubrica criada com sucesso.");
+            mostrarInfo("Categoria criada com sucesso.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException | DaoException e) {
             mostrarErro(e.getMessage());
         }
@@ -195,10 +195,10 @@ public class GerirRubricas {
     public void onEditarRubrica() {
         try {
             exigirServico();
-            servico.validarPermissaoAdministrador(sessao, "editar rubricas");
+            servico.validarPermissaoAdministrador(sessao, "editar categorias");
 
             if (rubricaSelecionada == null) {
-                throw new IllegalArgumentException("Seleciona uma rubrica na tabela para editar.");
+                throw new IllegalArgumentException("Seleciona uma categoria na tabela para editar.");
             }
 
             TipoRubrica novoTipo = cbTipoRubrica != null ? cbTipoRubrica.getValue() : null;
@@ -207,7 +207,7 @@ public class GerirRubricas {
             servico.editar(sessao, rubricaSelecionada, nomeTexto, novoTipo);
 
             atualizarTabela();
-            mostrarInfo("Rubrica atualizada com sucesso.");
+            mostrarInfo("Categoria atualizada com sucesso.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException | DaoException e) {
             mostrarErro(e.getMessage());
         }
@@ -217,17 +217,17 @@ public class GerirRubricas {
     public void onAlternarAtivo() {
         try {
             exigirServico();
-            servico.validarPermissaoAdministrador(sessao, "alterar o estado de rubricas");
+            servico.validarPermissaoAdministrador(sessao, "alterar o estado de categorias");
 
             if (rubricaSelecionada == null) {
-                throw new IllegalArgumentException("Seleciona uma rubrica na tabela.");
+                throw new IllegalArgumentException("Seleciona uma categoria na tabela.");
             }
 
             // Usa a copia devolvida: ao atualizar a tabela, a selecao (e rubricaSelecionada) pode ficar vazia.
             Rubrica atualizada = servico.alternarAtivo(sessao, rubricaSelecionada);
 
             atualizarTabela();
-            mostrarInfo(atualizada.isAtivo() ? "Rubrica ativada." : "Rubrica desativada.");
+            mostrarInfo(atualizada.isAtivo() ? "Categoria ativada." : "Categoria desativada.");
         } catch (SecurityException | IllegalArgumentException | IllegalStateException | DaoException e) {
             mostrarErro(e.getMessage());
         }
@@ -243,7 +243,7 @@ public class GerirRubricas {
 
     private void exigirServico() {
         if (servico == null) {
-            throw new IllegalStateException("O ecra ainda nao foi ligado ao servico de rubricas.");
+            throw new IllegalStateException("O ecrã ainda não foi ligado ao serviço de categorias.");
         }
     }
 
@@ -255,7 +255,7 @@ public class GerirRubricas {
         try {
             dadosVisiveis.setAll(servico.listar(mostrarInativas));
         } catch (DaoException e) {
-            mostrarErro("Nao foi possivel carregar as rubricas: " + e.getMessage());
+            mostrarErro("Não foi possível carregar as categorias. " + e.getMessage());
         }
     }
 

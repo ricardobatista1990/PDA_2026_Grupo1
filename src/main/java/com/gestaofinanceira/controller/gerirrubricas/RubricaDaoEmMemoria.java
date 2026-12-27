@@ -1,5 +1,9 @@
 package com.gestaofinanceira.controller.gerirrubricas;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.rubrica.RubricaDao;
+import com.gestaofinanceira.model.rubrica.Rubrica;
+
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -7,10 +11,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-
-import com.gestaofinanceira.dao.DaoException;
-import com.gestaofinanceira.dao.rubrica.RubricaDao;
-import com.gestaofinanceira.model.rubrica.Rubrica;
 
 /**
  * Implementação em memória do {@link RubricaDao} (contrato do PR #49) para o D04, que está
@@ -37,9 +37,9 @@ public class RubricaDaoEmMemoria implements RubricaDao {
 
     @Override
     public synchronized Rubrica inserir(Rubrica rubrica) {
-        Objects.requireNonNull(rubrica, "A rubrica a inserir e obrigatoria.");
+        Objects.requireNonNull(rubrica, "A categoria a inserir é obrigatória.");
         if (rubrica.getId() != null) {
-            throw new DaoException("A rubrica a inserir nao pode ter identificador: e atribuido na insercao.");
+            throw new DaoException("A nova categoria recebe um identificador ao ser inserida.");
         }
         exigirTipoComId(rubrica);
         exigirNomeLivre(rubrica.getNome(), null);
@@ -52,7 +52,7 @@ public class RubricaDaoEmMemoria implements RubricaDao {
 
     @Override
     public synchronized boolean atualizar(Rubrica rubrica) {
-        Objects.requireNonNull(rubrica, "A rubrica a atualizar e obrigatoria.");
+        Objects.requireNonNull(rubrica, "A categoria a atualizar é obrigatória.");
         if (rubrica.getId() == null) {
             return false;
         }
@@ -81,9 +81,9 @@ public class RubricaDaoEmMemoria implements RubricaDao {
             return Optional.empty();
         }
         String chave = chaveNome(nome);
-        for (Rubrica r : linhas) {
-            if (chaveNome(r.getNome()).equals(chave)) {
-                return Optional.of(copia(r));
+        for (Rubrica rubrica : linhas) {
+            if (chaveNome(rubrica.getNome()).equals(chave)) {
+                return Optional.of(copia(rubrica));
             }
         }
         return Optional.empty();
@@ -102,7 +102,7 @@ public class RubricaDaoEmMemoria implements RubricaDao {
     @Override
     public synchronized List<Rubrica> listarPorTipo(Long tipoRubricaId) {
         return ordenadas(linhas.stream()
-                .filter(r -> r.isAtivo() && r.getTipoRubrica().getId().equals(tipoRubricaId))
+                .filter(rubrica -> rubrica.isAtivo() && rubrica.getTipoRubrica().getId().equals(tipoRubricaId))
                 .toList());
     }
 
@@ -131,15 +131,15 @@ public class RubricaDaoEmMemoria implements RubricaDao {
 
     private static void exigirTipoComId(Rubrica rubrica) {
         if (rubrica.getTipoRubrica() == null || rubrica.getTipoRubrica().getId() == null) {
-            throw new DaoException("O tipo da rubrica tem de existir no catalogo (com identificador).");
+            throw new DaoException("O tipo da categoria tem de existir no catálogo.");
         }
     }
 
     private void exigirNomeLivre(String nome, Long idAIgnorar) {
         String chave = chaveNome(nome);
-        for (Rubrica r : linhas) {
-            if (!r.getId().equals(idAIgnorar) && chaveNome(r.getNome()).equals(chave)) {
-                throw new DaoException("Ja existe uma rubrica com o nome \"" + r.getNome() + "\".");
+        for (Rubrica rubrica : linhas) {
+            if (!rubrica.getId().equals(idAIgnorar) && chaveNome(rubrica.getNome()).equals(chave)) {
+                throw new DaoException("Já existe uma categoria com o nome \"" + rubrica.getNome() + "\".");
             }
         }
     }
@@ -152,14 +152,14 @@ public class RubricaDaoEmMemoria implements RubricaDao {
 
     private static List<Rubrica> ordenadas(List<Rubrica> origem) {
         List<Rubrica> resultado = new ArrayList<>();
-        for (Rubrica r : origem) {
-            resultado.add(copia(r));
+        for (Rubrica rubrica : origem) {
+            resultado.add(copia(rubrica));
         }
-        resultado.sort(Comparator.comparing((Rubrica r) -> chaveNome(r.getNome())));
+        resultado.sort(Comparator.comparing((Rubrica rubricaDaLista) -> chaveNome(rubricaDaLista.getNome())));
         return List.copyOf(resultado);
     }
 
-    private static Rubrica copia(Rubrica r) {
-        return new Rubrica(r.getId(), r.getNome(), r.getTipoRubrica(), r.isAtivo());
+    private static Rubrica copia(Rubrica rubrica) {
+        return new Rubrica(rubrica.getId(), rubrica.getNome(), rubrica.getTipoRubrica(), rubrica.isAtivo());
     }
 }

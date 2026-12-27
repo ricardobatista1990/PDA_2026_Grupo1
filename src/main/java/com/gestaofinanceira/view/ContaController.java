@@ -5,27 +5,44 @@ import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.diagnostico.VerificarBaseDados;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.Sessao;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+
+import javafx.application.Platform;
 import javafx.concurrent.Task;
+import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.layout.HBox;
 import javafx.scene.control.ButtonType;
-import javafx.scene.layout.VBox;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
-
-import java.util.Optional;
-import java.util.function.Consumer;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.stage.StageStyle;
 
 final class ContaController {
     private AuthService autenticacao;
     private ServicosMySql servicos;
     private boolean persistencia;
-    private com.gestaofinanceira.model.membro.Membro membroPersistido;
+    private Membro membroPersistido;
+    private String emailRegistado;
+    private boolean contaDesativada;
 
     void ativarPersistencia() {
         persistencia = true;
@@ -35,12 +52,12 @@ final class ContaController {
         return persistencia;
     }
 
-    com.gestaofinanceira.model.membro.Membro membroPersistido() {
-        return java.util.Objects.requireNonNull(membroPersistido);
+    Membro membroPersistido() {
+        return Objects.requireNonNull(membroPersistido);
     }
 
     void atualizarRecorrencias(Long agregadoId) {
-        servicos().fechos.tornarVisiveisNoArranque(agregadoId, java.time.LocalDate.now());
+        servicos().fechos.tornarVisiveisNoArranque(agregadoId, LocalDate.now());
     }
 
     ServicosMySql servicos() {
@@ -59,25 +76,25 @@ final class ContaController {
     }
 
     boolean administrador() {
-        return temTipo(com.gestaofinanceira.model.utilizador.TipoUtilizador.DESIGNACAO_ADMINISTRADOR);
+        return temTipo(TipoUtilizador.DESIGNACAO_ADMINISTRADOR);
     }
 
     boolean adulto() {
-        return temTipo(com.gestaofinanceira.model.utilizador.TipoUtilizador.DESIGNACAO_ADULTO);
+        return temTipo(TipoUtilizador.DESIGNACAO_ADULTO);
     }
 
     private boolean temTipo(String tipo) {
-        return sessao().map(s -> tipo.equalsIgnoreCase(
-                s.getUtilizador().getTipoUtilizador().getDesignacao())).orElse(false);
+        Optional<Sessao> atual = sessao();
+        if (atual.isEmpty()) return false;
+        Utilizador utilizador = atual.get().getUtilizador();
+        return tipo.equalsIgnoreCase(utilizador.getTipoUtilizador().getDesignacao());
     }
 
     String inicio() {
         if (administrador()) return "utilizadores-admin";
-        return persistencia && !temPessoal() ? "membros" : "dashboard";
+        if (persistencia && !temPessoal()) return "membros";
+        return "dashboard";
     }
-
-    private String emailRegistado;
-    private boolean contaDesativada;
 
     AuthService autenticacao() {
         if (autenticacao == null) {
@@ -87,17 +104,18 @@ final class ContaController {
     }
 
     private AuthService carregarAutenticacao() {
-        var adulto = new TipoUtilizadorDaoImpl().procurarPorDesignacao("Adulto").orElseThrow(
+        TipoUtilizador adulto = new TipoUtilizadorDaoImpl().procurarPorDesignacao("Adulto").orElseThrow(
                 () -> new IllegalStateException("O catálogo não contém o tipo Adulto."));
-        var gestor = new PapelAgregadoDaoImpl().procurarPorDesignacao("Gestor").orElseThrow(
+        PapelAgregado gestor = new PapelAgregadoDaoImpl().procurarPorDesignacao("Gestor").orElseThrow(
                 () -> new IllegalStateException("O catálogo não contém o papel Gestor."));
-        var ativa = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow(
+        EstadoParticipacao ativa = new EstadoParticipacaoDaoImpl().procurarPorDesignacao("Ativa").orElseThrow(
                 () -> new IllegalStateException("O catálogo não contém o estado Ativa."));
         return new AuthService(adulto, gestor, ativa);
     }
 
     Optional<Sessao> sessao() {
-        return autenticacao == null ? Optional.empty() : autenticacao.obterSessaoAtiva();
+        if (autenticacao == null) return Optional.empty();
+        return autenticacao.obterSessaoAtiva();
     }
 
     private void indicarBase(BorderPane vista, Label estado, String instrucao) {
@@ -113,20 +131,10 @@ final class ContaController {
         estado.getStyleClass().remove("feedback-error");
         String aviso = "A verificar a ligação…";
         estado.setText(aviso);
-        var tarefa = new Task<String>() {
+        Task<String> tarefa = new Task<String>() {
             @Override
             protected String call() {
-                return DatabaseConnection.inTransaction(() -> {
-                    try (var ligacao = DatabaseConnection.getConnection()) {
-                        String nome = ligacao.getCatalog();
-                        if (nome == null || nome.isBlank()) {
-                            throw new IllegalStateException("Seleciona uma base de dados na configuração MySQL.");
-                        }
-                        // Carrega os catálogos na mesma ligação que confirmou o destino.
-                        autenticacao();
-                        return DatabaseConnection.demonstracaoLocal() ? "Demonstração local" : "Ligação disponível";
-                    }
-                });
+                return DatabaseConnection.inTransaction(ContaController.this::confirmarLigacao);
             }
         };
         tarefa.setOnSucceeded(e -> {
@@ -138,12 +146,59 @@ final class ContaController {
         tarefa.setOnFailed(e -> {
             if (!aviso.equals(estado.getText())) return;
             Throwable erro = tarefa.getException();
-            ControlosView.erro(estado, erro instanceof IllegalStateException && erro.getCause() == null
-                    ? erro.getMessage()
-                    : VerificarBaseDados.mensagemLigacao(erro));
+            if (erro instanceof IllegalStateException && erro.getCause() == null) {
+                ControlosView.erro(estado, erro.getMessage());
+            } else {
+                ControlosView.erro(estado, VerificarBaseDados.mensagemLigacao(erro));
+            }
             repetir.setVisible(true);
         });
         ControlosView.executarEmSegundoPlano(tarefa);
+    }
+
+    private String confirmarLigacao() throws SQLException {
+        try (Connection ligacao = DatabaseConnection.getConnection()) {
+            String nome = ligacao.getCatalog();
+            if (nome == null || nome.isBlank()) {
+                throw new IllegalStateException("Seleciona uma base de dados na configuração MySQL.");
+            }
+            // Carrega os catálogos na mesma ligação que confirmou o destino.
+            autenticacao();
+            if (DatabaseConnection.demonstracaoLocal()) return "Demonstração local";
+            return "Ligação disponível";
+        }
+    }
+
+    // Aplicar as regras de Utilizador sem alterar o perfil da sessão durante a edição.
+    private static String erroDados(String valor, BiConsumer<Utilizador, String> definir) {
+        try {
+            definir.accept(new Utilizador(), valor);
+            return null;
+        } catch (IllegalArgumentException erro) {
+            return erro.getMessage();
+        }
+    }
+
+    static void validarEmail(ValidacaoFormulario campos, TextField email) {
+        campos.adicionar(email, () -> erroDados(email.getText(), Utilizador::setEmail));
+    }
+
+    private static String erroNovaSenha(String valor) {
+        if (valor.isBlank()) return "Indica a palavra-passe.";
+        int minimo = AuthService.MIN_TAMANHO_PALAVRA_PASSE;
+        int maximo = AuthService.MAX_TAMANHO_PALAVRA_PASSE_TEXTO;
+        if (valor.length() < minimo || valor.length() > maximo) {
+            return "Usa entre " + minimo + " e " + maximo + " caracteres.";
+        }
+        return null;
+    }
+
+    static void validarSenhaEConfirmacao(ValidacaoFormulario campos, TextField senha, TextField confirmar) {
+        campos.adicionar(senha, () -> erroNovaSenha(senha.getText()));
+        campos.adicionar(confirmar, () -> {
+            if (confirmar.getText().isBlank()) return "Confirma a palavra-passe.";
+            return confirmar.getText().equals(senha.getText()) ? null : "As palavras-passe têm de coincidir.";
+        });
     }
 
     void ligarEntrada(BorderPane vista, Consumer<String> navegar) {
@@ -162,30 +217,39 @@ final class ContaController {
                     : "Conta criada para esta execução. Introduz a palavra-passe para entrar.");
             emailRegistado = null;
         }
+        ValidacaoFormulario campos = new ValidacaoFormulario(estado);
+        validarEmail(campos, email);
+        campos.adicionar(senha, () -> senha.getText().isBlank() ? "Indica a palavra-passe." : null);
         ControlosView.acao(entrar, () -> {
+            if (!campos.validar()) return;
             String endereco = email.getText();
             String palavraPasse = senha.getText();
             senha.clear();
             ControlosView.executarConta(vista, entrar, estado,
-                    () -> {
-                        if (!persistencia) {
-                            return autenticacao().iniciarSessao(endereco, palavraPasse);
-                        }
-                        var sessao = autenticacao().iniciarSessaoPersistida(endereco, palavraPasse);
-                        try {
-                            servicos = new ServicosMySql(autenticacao);
-                            membroPersistido = adulto() ? autenticacao.consultarParticipacaoPessoalPersistida() : null;
-                            if (temPessoal()) atualizarRecorrencias(membroPersistido.getAgregado().getId());
-                            return sessao;
-                        } catch (RuntimeException erro) {
-                            terminarSessao();
-                            throw erro;
-                        }
-                    },
+                    () -> iniciarSessao(endereco, palavraPasse),
                     sessao -> navegar.accept(inicio()));
         });
         email.setOnAction(e -> senha.requestFocus());
         senha.setOnAction(e -> entrar.fire());
+    }
+
+    private Sessao iniciarSessao(String email, String palavraPasse) {
+        if (!persistencia) return autenticacao().iniciarSessao(email, palavraPasse);
+
+        Sessao atual = autenticacao().iniciarSessaoPersistida(email, palavraPasse);
+        try {
+            servicos = new ServicosMySql(autenticacao);
+            membroPersistido = null;
+            if (adulto()) {
+                membroPersistido = autenticacao.consultarParticipacaoPessoalPersistida();
+            }
+            if (temPessoal()) atualizarRecorrencias(membroPersistido.getAgregado().getId());
+            return atual;
+        } catch (RuntimeException erro) {
+            // Evita manter a sessão aberta se falhar a preparação do espaço pessoal.
+            terminarSessao();
+            throw erro;
+        }
     }
 
     void ligarRegisto(BorderPane vista, Consumer<String> navegar) {
@@ -196,21 +260,20 @@ final class ContaController {
         Button criar = (Button) vista.lookup("#register-submit");
         Label estado = (Label) vista.lookup("#register-status");
         indicarBase(vista, estado, "A tua conta inclui um espaço pessoal.");
+        ValidacaoFormulario campos = new ValidacaoFormulario(estado);
+        campos.adicionar(nome, () -> erroDados(nome.getText(), Utilizador::setNome));
+        validarEmail(campos, email);
+        validarSenhaEConfirmacao(campos, senha, confirmar);
         ControlosView.acao(criar, () -> {
-            if (!senha.getText().equals(confirmar.getText())) {
-                ControlosView.erro(estado, "As palavras-passe têm de coincidir.");
-                confirmar.requestFocus();
-                confirmar.selectAll();
-                return;
-            }
+            if (!campos.validar()) return;
             String nomeConta = nome.getText();
             String endereco = email.getText();
             String palavraPasse = senha.getText();
             senha.clear();
             confirmar.clear();
             ControlosView.executarConta(vista, criar, estado,
-                    () -> persistencia ? autenticacao().registarContaPersistida(nomeConta, endereco, palavraPasse)
-                            : autenticacao().registarConta(nomeConta, endereco, palavraPasse), resultado -> {
+                    () -> registarConta(nomeConta, endereco, palavraPasse),
+                    resultado -> {
                         emailRegistado = resultado.getUtilizador().getEmail();
                         navegar.accept("entrar");
                     });
@@ -219,6 +282,11 @@ final class ContaController {
         email.setOnAction(e -> senha.requestFocus());
         senha.setOnAction(e -> confirmar.requestFocus());
         confirmar.setOnAction(e -> criar.fire());
+    }
+
+    private AuthService.ResultadoRegisto registarConta(String nome, String email, String palavraPasse) {
+        if (persistencia) return autenticacao().registarContaPersistida(nome, email, palavraPasse);
+        return autenticacao().registarConta(nome, email, palavraPasse);
     }
 
     void ligarPerfil(BorderPane vista, Consumer<String> navegar) {
@@ -230,13 +298,18 @@ final class ContaController {
         TextField novaSenha = campo(vista, "profile-new-password");
         Button guardar = (Button) vista.lookup("#profile-save");
         Label estado = (Label) vista.lookup("#profile-status");
-        nome.setText(conta.getNome());
-        email.setText(conta.getEmail());
-        nif.setText(conta.getNif());
+        mostrarPerfil(conta, nome, email, nif);
         estado.managedProperty().bind(estado.textProperty().isNotEmpty());
         estado.setText(persistencia ? ""
                 : "As alterações ficam em memória até fechares a aplicação.");
+        ValidacaoFormulario campos = new ValidacaoFormulario(estado);
+        campos.adicionar(nome, () -> erroDados(nome.getText(), Utilizador::setNome));
+        validarEmail(campos, email);
+        campos.adicionar(nif, () -> erroDados(nif.getText(), Utilizador::setNif));
+        campos.adicionar(senha, () -> senha.getText().isBlank() ? "Indica a palavra-passe atual." : null);
+        campos.adicionar(novaSenha, () -> novaSenha.getText().isEmpty() ? null : erroNovaSenha(novaSenha.getText()));
         ControlosView.acao(guardar, () -> {
+            if (!campos.validar()) return;
             String nomeConta = nome.getText();
             String endereco = email.getText();
             String nifConta = nif.getText();
@@ -244,40 +317,52 @@ final class ContaController {
             String nova = novaSenha.getText().isEmpty() ? null : novaSenha.getText();
             senha.clear();
             novaSenha.clear();
-            ControlosView.executarConta(vista, guardar, estado, () -> {
-                try {
-                    return persistencia
-                            ? autenticacao().editarPerfilPersistido(conta, palavraPasse, nomeConta, endereco, nifConta, nova)
-                            : autenticacao().editarPerfil(conta, palavraPasse, nomeConta, endereco, nifConta, nova);
-                } finally {
-                    if (!autenticacao.temSessaoAtiva()) {
-                        javafx.application.Platform.runLater(() -> navegar.accept("entrar"));
-                    }
-                }
-            }, atualizado -> {
-                nome.setText(atualizado.getNome());
-                email.setText(atualizado.getEmail());
-                nif.setText(atualizado.getNif());
-                estado.setText(persistencia ? "Perfil atualizado." : "Perfil atualizado nesta execução.");
-            });
+            ControlosView.executarConta(vista, guardar, estado,
+                    () -> guardarPerfil(conta, palavraPasse, nomeConta, endereco, nifConta, nova, navegar),
+                    atualizado -> {
+                        mostrarPerfil(atualizado, nome, email, nif);
+                        estado.setText(persistencia ? "Perfil atualizado." : "Perfil atualizado nesta execução.");
+                    });
         });
     }
 
+    private void mostrarPerfil(Utilizador utilizador, TextField nome, TextField email, TextField nif) {
+        nome.setText(utilizador.getNome());
+        email.setText(utilizador.getEmail());
+        nif.setText(utilizador.getNif());
+    }
+
+    private Utilizador guardarPerfil(Utilizador conta, String palavraPasse, String nome, String email,
+                                      String nif, String novaSenha, Consumer<String> navegar) {
+        try {
+            if (persistencia) {
+                return autenticacao().editarPerfilPersistido(conta, palavraPasse, nome, email, nif, novaSenha);
+            }
+            return autenticacao().editarPerfil(conta, palavraPasse, nome, email, nif, novaSenha);
+        } finally {
+            // Mesmo quando a edição falha, a sessão pode ter terminado entretanto.
+            if (!autenticacao.temSessaoAtiva()) {
+                Platform.runLater(() -> navegar.accept("entrar"));
+            }
+        }
+    }
+
     void ligarDesativacao(BorderPane vista, Consumer<String> navegar) {
-        var painel = (VBox) vista.lookup(".settings-risk");
-        var botao = (Button) painel.lookup(".danger-button");
+        VBox painel = (VBox) vista.lookup(".settings-risk");
+        Button botao = (Button) painel.lookup(".danger-button");
         botao.setId("account-deactivate");
-        var estado = ControlosView.mensagem("");
+        Label estado = ControlosView.mensagem("");
         estado.setId("account-deactivate-status");
         painel.getChildren().add(estado);
         if (!persistencia || administrador()) {
+            botao.setDisable(true);
             estado.setText(administrador() ? "Um administrador não pode desativar a própria conta."
                     : "Só podes desativar uma conta permanente.");
             return;
         }
 
         ControlosView.acao(botao, () -> {
-            var aviso = confirmarDesativacao(vista, sessao().orElseThrow().getUtilizador().getEmail());
+            Alert aviso = confirmarDesativacao(vista, sessao().orElseThrow().getUtilizador().getEmail(), false);
             if (aviso.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
             ControlosView.executarConta(vista, botao, estado, () -> autenticacao().eliminarContaPersistida(true),
                     conta -> {
@@ -289,36 +374,38 @@ final class ContaController {
         });
     }
 
-    static Alert confirmarDesativacao(BorderPane vista, String email) {
-        var aviso = new Alert(Alert.AlertType.CONFIRMATION);
-        aviso.initStyle(javafx.stage.StageStyle.TRANSPARENT);
+    static Alert confirmarDesativacao(BorderPane vista, String email, boolean peloAdministrador) {
+        Alert aviso = new Alert(Alert.AlertType.CONFIRMATION);
+        aviso.initStyle(StageStyle.TRANSPARENT);
         ControlosView.prepararConfirmacao(vista, aviso, "Desativar conta");
         aviso.setTitle("Desativar conta");
         aviso.setHeaderText(null);
-        var painel = aviso.getDialogPane();
-        painel.getScene().setFill(javafx.scene.paint.Color.TRANSPARENT);
+        DialogPane painel = aviso.getDialogPane();
+        painel.getScene().setFill(Color.TRANSPARENT);
         painel.getStyleClass().add("deactivate-dialog");
         painel.setPrefWidth(464);
 
-        var icone = new Label("!");
+        Label icone = new Label("!");
         icone.getStyleClass().add("warning-mark");
-        var titulo = new Label("Desativar conta?");
+        Label titulo = new Label("Desativar conta definitivamente?");
+        titulo.setWrapText(true);
         titulo.getStyleClass().add("section-title");
-        var endereco = ControlosView.mensagem(email);
+        Label endereco = ControlosView.mensagem(email);
         endereco.setMinWidth(0);
-        var identidade = new VBox(4, titulo, endereco);
-        var topo = new HBox(12, icone, identidade);
-        topo.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        var efeito = ControlosView.mensagem("Vais perder o acesso à conta e sair dos agregados. "
-                + "As participações pendentes também serão encerradas.");
-        var historico = ControlosView.mensagem("O histórico financeiro fica guardado. "
-                + "Se reativares a conta, terás de voltar a aderir aos agregados.");
+        VBox identidade = new VBox(4, titulo, endereco);
+        HBox topo = new HBox(12, icone, identidade);
+        topo.setAlignment(Pos.CENTER_LEFT);
+        Label efeito = ControlosView.mensagem(peloAdministrador
+                ? "Esta pessoa vai perder o acesso à conta. Para suspender o acesso temporariamente, usa «Bloquear»."
+                : "Vais perder o acesso à conta e sair dos agregados. As participações pendentes também serão encerradas.");
+        Label historico = ControlosView.mensagem("O histórico financeiro fica guardado. "
+                + "Não será possível voltar a entrar nem criar outra conta com este e-mail.");
         painel.setContent(new VBox(16, topo, efeito, historico));
 
-        var confirmar = (Button) painel.lookupButton(ButtonType.OK);
+        Button confirmar = (Button) painel.lookupButton(ButtonType.OK);
         confirmar.getStyleClass().setAll("button", "logout-button");
         confirmar.setDefaultButton(false);
-        var cancelar = (Button) painel.lookupButton(ButtonType.CANCEL);
+        Button cancelar = (Button) painel.lookupButton(ButtonType.CANCEL);
         cancelar.setDefaultButton(true);
         aviso.setOnShown(e -> cancelar.requestFocus());
         return aviso;

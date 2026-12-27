@@ -1,54 +1,57 @@
 package com.gestaofinanceira.service.lerpdf;
 
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.qrcode.QRCodeWriter;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.awt.image.BufferedImage;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
+
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static com.gestaofinanceira.service.lerpdf.FaturaPdfTeste.QR;
+import static com.gestaofinanceira.service.lerpdf.FaturaPdfTeste.adicionarQr;
 import static org.junit.jupiter.api.Assertions.*;
 
 class QrFiscalTest {
-    private static final String QR = "A:509442013*B:501964843*C:PT*D:FR*E:N*F:20260312*G:FR A/1*O:143.05";
 
     @Test
     void leEmitenteDoQrEmVezDoCliente(@TempDir Path pasta) throws Exception {
-        var pdf = pasta.resolve("fatura.pdf");
-        try (var doc = new PDDocument()) {
+        Path pdf = pasta.resolve("fatura.pdf");
+        try (PDDocument doc = new PDDocument()) {
             adicionarQr(doc, QR);
             doc.save(pdf.toFile());
         }
-        var proposta = LeituraFatura.lerFatura(pdf);
+        LeituraFatura proposta = LeituraFatura.lerFatura(pdf);
         assertEquals("509442013", proposta.getNif());
         assertEquals(LocalDate.of(2026, 3, 12), proposta.getData());
         assertEquals(new BigDecimal("143.05"), proposta.getTotal());
         assertNull(proposta.getNomeComercial());
     }
 
-    private static void adicionarQr(PDDocument doc, String dados) throws Exception {
-        var matriz = new QRCodeWriter().encode(dados, BarcodeFormat.QR_CODE, 300, 300);
-        var img = new BufferedImage(300, 300, BufferedImage.TYPE_INT_RGB);
-        for (int x = 0; x < 300; x++) {
-            for (int y = 0; y < 300; y++) img.setRGB(x, y, matriz.get(x, y) ? 0 : 0xffffff);
-        }
-        var pagina = new PDPage();
-        doc.addPage(pagina);
-        try (var stream = new PDPageContentStream(doc, pagina)) {
-            stream.drawImage(LosslessFactory.createFromImage(doc, img), 40, 35, 130, 130);
-        }
+    @Test
+    void leServicosSemSubstituirOsDadosFiscaisDoQr(@TempDir Path pasta) throws Exception {
+        Path pdf = FaturaPdfTeste.criar(pasta, "Website 1,00 un 590,00   Shooting fotográfico");
+        LeituraFatura leitura = LeituraFatura.lerFatura(pdf);
+        assertEquals("Serviços de design e fotografia", leitura.getIndicioRubrica());
+        assertEquals("509442013", leitura.getNif());
+        assertEquals(new BigDecimal("143.05"), leitura.getTotal());
+        assertEquals(LocalDate.of(2026, 3, 12), leitura.getData());
+        assertNull(leitura.getNomeComercial());
+    }
+
+    @Test
+    void textoAmbiguoNaoInvalidaQr(@TempDir Path pasta) throws Exception {
+        LeituraFatura leitura = LeituraFatura.lerFatura(FaturaPdfTeste.criar(pasta, "ISBN e consumo de água"));
+        assertNull(leitura.getIndicioRubrica());
+        assertEquals(LeituraFatura.ORIGEM_QR, leitura.getOrigem());
     }
 
     @Test
     void verificaTodasAsPaginasEDistingueDuplicados(@TempDir Path pasta) throws Exception {
-        var pdf = pasta.resolve("varias.pdf");
-        try (var doc = new PDDocument()) {
+        Path pdf = pasta.resolve("varias.pdf");
+        try (PDDocument doc = new PDDocument()) {
             for (int i = 0; i < 3; i++) doc.addPage(new PDPage());
             adicionarQr(doc, QR);
             doc.getPage(3).setRotation(270);
@@ -75,11 +78,11 @@ class QrFiscalTest {
 
     @Test
     void ignoraTextoMesmoComDadosCompletosSemQr(@TempDir Path pasta) throws Exception {
-        var pdf = pasta.resolve("sem-qr.pdf");
-        try (var doc = new PDDocument()) {
-            var pagina = new PDPage();
+        Path pdf = pasta.resolve("sem-qr.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage pagina = new PDPage();
             doc.addPage(pagina);
-            try (var texto = new PDPageContentStream(doc, pagina)) {
+            try (PDPageContentStream texto = new PDPageContentStream(doc, pagina)) {
                 texto.beginText();
                 texto.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
                         org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
@@ -89,7 +92,7 @@ class QrFiscalTest {
             }
             doc.save(pdf.toFile());
         }
-        var proposta = LeituraFatura.lerFatura(pdf);
+        LeituraFatura proposta = LeituraFatura.lerFatura(pdf);
         assertTrue(proposta.isManual());
         assertNull(proposta.getNif());
         assertNull(proposta.getTotal());

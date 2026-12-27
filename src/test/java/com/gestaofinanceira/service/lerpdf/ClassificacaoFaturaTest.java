@@ -2,9 +2,10 @@ package com.gestaofinanceira.service.lerpdf;
 
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
-import org.junit.jupiter.api.Test;
 
 import java.util.List;
+
+import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -16,29 +17,40 @@ class ClassificacaoFaturaTest {
     private final Rubrica livros = new Rubrica(4L, "Educação", gasto, true, "Educação");
     private final List<Rubrica> lista = List.of(restaurante, mercado, outras, livros);
 
-    @Test void naoEscolhePrimeiraNemRepeteClassificacaoGenerica() {
-        assertTrue(ClassificacaoFatura.escolher(lista, "Alimentação", null, null, null).isEmpty());
-        assertTrue(ClassificacaoFatura.escolher(lista, "Outros", outras, outras, null).isEmpty());
+    @Test void usaOutrasDespesasSoEmUltimoCaso() {
+        assertSame(outras, ClassificacaoFatura.escolher(lista, "Alimentação", null, null, null)
+                .orElseThrow().rubrica());
+        assertTrue(ClassificacaoFatura.escolher(lista, "Outros", outras, outras, null).orElseThrow().generica());
         assertSame(mercado, ClassificacaoFatura.escolher(lista, "Alimentação", outras, mercado, null)
+                .orElseThrow().rubrica());
+        Rubrica inativa = new Rubrica(5L, "Outras despesas", gasto, false, "Outros");
+        assertTrue(ClassificacaoFatura.escolher(List.of(mercado, inativa), null, null, null, null).isEmpty());
+    }
+
+    @Test void historicoEspecificoDoFornecedorTemPrioridadeSobreCaeETexto() {
+        assertSame(mercado, ClassificacaoFatura.escolher(lista, "Alimentação", mercado, restaurante, null)
+                .orElseThrow().rubrica());
+        assertSame(mercado, ClassificacaoFatura.escolher(lista, "Educação", mercado, livros, "Educação")
                 .orElseThrow().rubrica());
     }
 
-    @Test void historicoCompativelTemPrioridadeMasRespeitaCategoria() {
-        assertSame(mercado, ClassificacaoFatura.escolher(lista, "Alimentação", mercado, restaurante, null)
+    @Test void categoriaInequivocaVenceTextoMasCategoriaAmbiguaPermiteUsaLo() {
+        assertSame(livros, ClassificacaoFatura.escolher(lista, "Educação", null, null, "Supermercado")
                 .orElseThrow().rubrica());
-        assertSame(livros, ClassificacaoFatura.escolher(lista, "Educação", mercado, restaurante, null)
+        assertSame(restaurante, ClassificacaoFatura.escolher(lista, "Alimentação", null, null, "Restaurantes")
                 .orElseThrow().rubrica());
     }
 
     @Test void servicoCriativoIdentificadoDistingueSeDeUmRodapeOuCaeDesconhecido() {
         assertNull(ClassificacaoFatura.indicio("Visite o nosso website em exemplo.pt"));
         String indicio = ClassificacaoFatura.indicio("Website 1,00 un 590,00\\nShooting fotográfico");
-        var proposta = ClassificacaoFatura.escolher(lista, null, null, null, indicio).orElseThrow();
+        ClassificacaoFatura proposta = ClassificacaoFatura.escolher(lista, null, null, null, indicio).orElseThrow();
         assertSame(outras, proposta.rubrica());
         assertTrue(proposta.origem().contains("fotografia"));
         assertSame(livros, ClassificacaoFatura.escolher(lista, "Educação", null, null, indicio)
                 .orElseThrow().rubrica());
-        assertTrue(ClassificacaoFatura.escolher(lista, null, null, null, null).isEmpty());
+        assertEquals("Sem correspondência específica",
+                ClassificacaoFatura.escolher(lista, null, null, null, null).orElseThrow().origem());
     }
 
     @Test void aceitaIndicioUnicoSemCae() {

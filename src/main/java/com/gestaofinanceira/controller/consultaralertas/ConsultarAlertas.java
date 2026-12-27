@@ -175,9 +175,9 @@ public class ConsultarAlertas {
             } else {
                 txtDetalheAlerta.setText(nova.detalhe() != null && !nova.detalhe().isBlank()
                         ? nova.detalhe()
-                        : "Rubrica: " + nova.rubricaNome()
+                        : "Categoria: " + nova.rubricaNome()
                         + " | Estado: " + nova.estado()
-                        + " | Previsto: " + nova.valorPrevisto()
+                        + " | Orçamentado: " + nova.valorPrevisto()
                         + " | Gasto: " + nova.valorGasto()
                         + " (" + nova.percentagem() + "%)");
             }

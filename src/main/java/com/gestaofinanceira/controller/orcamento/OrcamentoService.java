@@ -11,18 +11,19 @@ import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDao;
 import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.dao.rubrica.RubricaDao;
 import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
-import com.gestaofinanceira.model.agregado.PapelAgregado;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.Sessao;
 import com.gestaofinanceira.model.agregado.Agregado;
-import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -84,8 +85,8 @@ public final class OrcamentoService {
 
     public LinhaOrcamento adicionarLinha(Long orcamentoId, Long rubricaId, BigDecimal valorAnual) {
         return alterarOrcamento(orcamentoId, orcamento -> {
-            Rubrica rubrica = rubricaDao.procurarPorId(Objects.requireNonNull(rubricaId, "Indica a rubrica."))
-                    .orElseThrow(() -> new IllegalArgumentException("A rubrica não existe."));
+            Rubrica rubrica = rubricaDao.procurarPorId(Objects.requireNonNull(rubricaId, "Indica a categoria."))
+                    .orElseThrow(() -> new IllegalArgumentException("A categoria não existe."));
             return linhaDao.inserir(adicionarLinha(orcamento, linhaDao.listarPorOrcamento(orcamentoId),
                     rubrica, valorAnual));
         });
@@ -101,11 +102,174 @@ public final class OrcamentoService {
         });
     }
 
+    /** Cópia independente das linhas mutáveis do editor. Uma nova linha ainda não tem ID. */
+    public record ValorLinha(Long linhaId, Long rubricaId, BigDecimal valor, BigDecimal percentagem) {
+        private static ValorLinha de(LinhaOrcamento linha) {
+            return new ValorLinha(linha.getId(), linha.getRubrica().getId(),
+                    linha.getValorPrevisto(), linha.getPercentagemRendimento());
+        }
+    }
+
+    public static List<ValorLinha> valores(List<LinhaOrcamento> linhas) {
+        return linhas.stream().map(ValorLinha::de).toList();
+    }
+
+    private enum AcaoEdicao { GUARDAR, CONFIRMAR, DESATIVAR }
+
+    /** Grava as diferenças do rascunho e, se pedido, confirma o plano na mesma transação. */
+    public OrcamentoAnual guardarEdicao(Long agregadoId, Long orcamentoId, List<ValorLinha> originais,
+                                         List<ValorLinha> finais, boolean confirmar) {
+        return concluirEdicao(agregadoId, orcamentoId, originais, finais,
+                confirmar ? AcaoEdicao.CONFIRMAR : AcaoEdicao.GUARDAR);
+    }
+
+    /** Conserva as alterações pendentes para quando o gestor voltar a ativar o rascunho. */
+    public OrcamentoAnual desativarEdicao(Long agregadoId, Long orcamentoId, List<ValorLinha> originais,
+                                          List<ValorLinha> finais) {
+        return concluirEdicao(agregadoId, orcamentoId, originais, finais, AcaoEdicao.DESATIVAR);
+    }
+
+    private OrcamentoAnual concluirEdicao(Long agregadoId, Long orcamentoId, List<ValorLinha> originais,
+                                          List<ValorLinha> finais, AcaoEdicao acao) {
+        exigirAutenticacao();
+        Map<Long, ValorLinha> aoAbrir = porCategoria(originais);
+        Map<Long, ValorLinha> pretendidas = porCategoria(finais);
+        return DatabaseConnection.inTransaction(() -> {
+            // Bloquear primeiro para ler as linhas já com as alterações da transação anterior.
+            bloquearAgregado(Objects.requireNonNull(agregadoId, "Indica o agregado."));
+            OrcamentoAnual plano = carregarOrcamento(orcamentoId, true);
+            if (!agregadoId.equals(plano.getAgregado().getId())) {
+                throw new SecurityException("O orçamento não pertence ao agregado selecionado.");
+            }
+            exigirEmPreparacao(plano);
+            if (plano.isFechado()) throw new IllegalStateException("O orçamento já foi fechado.");
+
+            List<Rubrica> catalogo = rubricaDao.listarTodos();
+            List<LinhaOrcamento> atuais = linhaDao.listarPorOrcamentos(List.of(plano), catalogo).get(orcamentoId);
+            if (!aoAbrir.equals(porCategoria(valores(atuais)))) {
+                throw new IllegalStateException("O orçamento foi alterado noutra sessão. "
+                        + "As tuas alterações não foram guardadas. Revê os valores antes de continuar.");
+            }
+            List<LinhaOrcamento> resultado = aplicarEdicao(plano, atuais, pretendidas, catalogo);
+            if (acao == AcaoEdicao.CONFIRMAR) confirmarOrcamento(plano, resultado);
+            if (acao == AcaoEdicao.DESATIVAR) eliminarOrcamento(plano);
+            if (acao != AcaoEdicao.GUARDAR && !orcamentoDao.atualizar(plano)) {
+                throw new DaoException("O orçamento deixou de existir.");
+            }
+            return plano;
+        });
+    }
+
+    private static Map<Long, ValorLinha> porCategoria(List<ValorLinha> linhas) {
+        Map<Long, ValorLinha> categorias = new LinkedHashMap<>();
+        for (ValorLinha linha : linhas) {
+            if (linha.rubricaId() == null || linha.valor() == null) {
+                throw new IllegalArgumentException("Indica a categoria e o valor anual.");
+            }
+            if (categorias.put(linha.rubricaId(), linha) != null) {
+                throw new IllegalArgumentException("Uma categoria só pode aparecer uma vez no orçamento.");
+            }
+        }
+        return categorias;
+    }
+
+    private List<LinhaOrcamento> aplicarEdicao(OrcamentoAnual plano, List<LinhaOrcamento> atuais,
+            Map<Long, ValorLinha> pretendidas, List<Rubrica> catalogo) {
+        List<LinhaOrcamento> resultado = new ArrayList<>();
+        for (LinhaOrcamento linha : atuais) {
+            ValorLinha nova = pretendidas.remove(linha.getRubrica().getId());
+            if (nova == null) {
+                if (!linhaDao.eliminar(linha.getId())) throw new DaoException("A linha deixou de existir.");
+                continue;
+            }
+            if (nova.linhaId() != null && !nova.linhaId().equals(linha.getId())) {
+                throw new IllegalArgumentException("A linha não corresponde à categoria do orçamento.");
+            }
+            // Retirar e repor a mesma categoria no editor conserva a identidade da linha.
+            ValorLinha anterior = ValorLinha.de(linha);
+            linha.setValorPrevisto(nova.valor());
+            linha.setPercentagemRendimento(nova.percentagem());
+            if (!anterior.equals(ValorLinha.de(linha)) && !linhaDao.atualizar(linha)) {
+                throw new DaoException("A linha deixou de existir.");
+            }
+            resultado.add(linha);
+        }
+        for (ValorLinha nova : pretendidas.values()) {
+            if (nova.linhaId() != null) throw new IllegalArgumentException("A linha não pertence ao orçamento.");
+            Rubrica rubrica = catalogo.stream().filter(r -> nova.rubricaId().equals(r.getId())).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("A categoria já não existe."));
+            resultado.add(linhaDao.inserir(new LinhaOrcamento(plano, rubrica, nova.valor(), nova.percentagem())));
+        }
+        return resultado;
+    }
+
     public List<OrcamentoAnual> consultarOrcamentos(Long agregadoId) {
         return DatabaseConnection.inTransaction(() -> {
             Membro membro = exigirParticipacao(agregadoId, false);
             return consultarOrcamentos(membro, orcamentoDao.listarPorAgregado(agregadoId));
         });
+    }
+
+    public record OrcamentosComLinhas(List<OrcamentoAnual> ativos, List<LinhaOrcamento> linhas) {}
+
+    /** A Visão geral e a Análise usam a mesma participação e o mesmo catálogo para todos os anos. */
+    public OrcamentosComLinhas consultarComLinhas(Long agregadoId) {
+        return DatabaseConnection.inTransaction(() -> {
+            Membro membro = exigirParticipacao(agregadoId, false);
+            List<OrcamentoAnual> ativos = consultarOrcamentos(membro, orcamentoDao.listarPorAgregado(agregadoId));
+            if (ativos.isEmpty()) return new OrcamentosComLinhas(ativos, List.of());
+            return new OrcamentosComLinhas(ativos, consultarLinhas(membro, ativos, rubricaDao.listarTodos()));
+        });
+    }
+
+    public enum ConsultaAno { RESUMO, DETALHE, GESTAO }
+
+    public record OrcamentoDoAno(List<OrcamentoAnual> ativos, OrcamentoAnual orcamento,
+                                 List<LinhaOrcamento> linhas, List<Rubrica> rubricasAtivas) {}
+
+    /** Só o resumo passa ao ano ativo mais recente quando o ano pedido não está disponível. */
+    public OrcamentoDoAno consultarAno(Long agregadoId, int ano, ConsultaAno consulta) {
+        Objects.requireNonNull(consulta, "Indica o tipo de consulta.");
+        return DatabaseConnection.inTransaction(() -> {
+            boolean gerir = consulta == ConsultaAno.GESTAO;
+            Membro membro = exigirParticipacao(agregadoId, gerir);
+            List<OrcamentoAnual> todos = orcamentoDao.listarPorAgregado(agregadoId);
+            List<OrcamentoAnual> ativos = consultarOrcamentos(membro, todos);
+            // O gestor pode reativar o rascunho do ano pedido, mas as linhas continuam ocultas.
+            OrcamentoAnual escolhido = null;
+            for (OrcamentoAnual plano : gerir ? todos : ativos) {
+                if (plano.getAno() == ano) {
+                    escolhido = plano;
+                    break;
+                }
+            }
+            if (escolhido == null && consulta == ConsultaAno.RESUMO && !ativos.isEmpty()) {
+                escolhido = ativos.get(0); // O DAO devolve os anos por ordem decrescente.
+            }
+            if (escolhido == null || !escolhido.isAtivo()) {
+                return new OrcamentoDoAno(ativos, escolhido, List.of(), List.of());
+            }
+            List<Rubrica> catalogo = rubricaDao.listarTodos();
+            List<LinhaOrcamento> linhas = consultarLinhas(membro, List.of(escolhido), catalogo);
+            List<Rubrica> disponiveis = new ArrayList<>();
+            if (gerir && escolhido.isEditavel() && !escolhido.isConfirmado()) {
+                for (Rubrica rubrica : catalogo) {
+                    if (rubrica.isAtivo()) disponiveis.add(rubrica);
+                }
+            }
+            return new OrcamentoDoAno(ativos, escolhido, linhas, List.copyOf(disponiveis));
+        });
+    }
+
+    private List<LinhaOrcamento> consultarLinhas(Membro membro, List<OrcamentoAnual> orcamentos,
+                                                 List<Rubrica> catalogo) {
+        Map<Long, List<LinhaOrcamento>> porOrcamento = linhaDao.listarPorOrcamentos(orcamentos, catalogo);
+        List<LinhaOrcamento> linhas = new ArrayList<>();
+        // A ordem dos anos é a dos orçamentos autorizados, independentemente da ordem do IN.
+        for (OrcamentoAnual plano : orcamentos) {
+            linhas.addAll(consultarDetalhe(membro, plano, porOrcamento.get(plano.getId())));
+        }
+        return List.copyOf(linhas);
     }
 
     /** O gestor pode recuperar o rascunho desativado que ainda ocupa o ano no MySQL. */
@@ -120,52 +284,19 @@ public final class OrcamentoService {
         return DatabaseConnection.inTransaction(() -> {
             OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, false);
             Membro membro = exigirParticipacao(orcamento.getAgregado().getId(), false);
-            return consultarDetalhe(membro, orcamento, linhaDao.listarPorOrcamento(orcamentoId));
+            return consultarLinhas(membro, List.of(orcamento), rubricaDao.listarTodos());
         });
     }
 
     public ResumoOrcamento alterarValor(Long orcamentoId, Long linhaId, BigDecimal novoValorAnual) {
-        return alterarValores(orcamentoId, java.util.Collections.singletonMap(linhaId, novoValorAnual));
-    }
-
-    /** Erro de validação de uma célula, identificado mesmo após ordenar a tabela. */
-    public static final class LinhaInvalida extends IllegalArgumentException {
-        private final Long linhaId;
-
-        private LinhaInvalida(Long linhaId, String mensagem, Throwable causa) {
-            super(mensagem, causa);
-            this.linhaId = linhaId;
-        }
-
-        public Long linhaId() { return linhaId; }
-    }
-
-    /** IDs das linhas e respetivos valores anuais. Valida o conjunto antes do primeiro UPDATE. */
-    public ResumoOrcamento alterarValores(Long orcamentoId, Map<Long, BigDecimal> valoresPorLinha) {
-        Objects.requireNonNull(valoresPorLinha, "Indica os valores anuais.");
         return alterarOrcamento(orcamentoId, orcamento -> {
-            exigirEmPreparacao(orcamento);
-            var linhas = linhaDao.listarPorOrcamento(orcamentoId);
-            var alteradas = new ArrayList<LinhaOrcamento>();
-            for (var entrada : valoresPorLinha.entrySet()) {
-                var linha = exigirLinhaGuardada(linhas, entrada.getKey());
-                var valor = entrada.getValue();
-                String nome = linha.getRubrica().getNome();
-                if (valor == null) throw new LinhaInvalida(linha.getId(), "Falta o valor anual de " + nome + ".", null);
-                if (linha.getValorPrevisto().compareTo(valor) == 0) continue;
-                try {
-                    linha.setValorPrevisto(valor);
-                } catch (IllegalArgumentException erro) {
-                    throw new LinhaInvalida(linha.getId(), nome + " — " + erro.getMessage(), erro);
-                }
-                alteradas.add(linha);
+            List<LinhaOrcamento> linhas = linhaDao.listarPorOrcamento(orcamentoId);
+            LinhaOrcamento linha = exigirLinhaGuardada(linhas, linhaId);
+            ResumoOrcamento resumo = alterarValor(orcamento, linhas, linha, novoValorAnual);
+            if (!linhaDao.atualizar(linha)) {
+                throw new DaoException("A linha do orçamento deixou de existir.");
             }
-            for (var linha : alteradas) {
-                if (!linhaDao.atualizar(linha)) {
-                    throw new DaoException("A linha do orçamento deixou de existir.");
-                }
-            }
-            return calcularResumo(linhas);
+            return resumo;
         });
     }
 
@@ -268,7 +399,7 @@ public final class OrcamentoService {
                 }
             }
         }
-        throw new LinhaInvalida(id, "A linha não pertence a este orçamento.", null);
+        throw new IllegalArgumentException("A linha não pertence a este orçamento.");
     }
 
     // ================================================================ UC07 · Definir orçamento
@@ -303,9 +434,9 @@ public final class OrcamentoService {
     public LinhaOrcamento adicionarLinha(OrcamentoAnual orcamento, List<LinhaOrcamento> linhas,
                                          Rubrica rubrica, BigDecimal valorAnual) {
         exigirLinhasDoOrcamento(orcamento, linhas);
-        Objects.requireNonNull(rubrica, "A rubrica é obrigatória.");
+        Objects.requireNonNull(rubrica, "A categoria é obrigatória.");
         if (procurarLinha(linhas, rubrica) != null) {
-            throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
+            throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
         }
         exigirEmPreparacao(orcamento);
         // A LinhaOrcamento verifica: orçamento aberto e ativo, rubrica ativa, valor ≥ 0 com 2 casas.
@@ -407,9 +538,9 @@ public final class OrcamentoService {
         exigirLinhaNaLista(linhas, linha);
         exigirEmPreparacao(orcamento);
         List<LinhaOrcamento> restantes = new ArrayList<>();
-        for (LinhaOrcamento l : linhas) {
-            if (l != linha) {
-                restantes.add(l);
+        for (LinhaOrcamento linhaOrcamento : linhas) {
+            if (linhaOrcamento != linha) {
+                restantes.add(linhaOrcamento);
             }
         }
         return List.copyOf(restantes);
@@ -455,8 +586,8 @@ public final class OrcamentoService {
 
     private static void exigirLinhaNaLista(List<LinhaOrcamento> linhas, LinhaOrcamento linha) {
         Objects.requireNonNull(linha, "A linha é obrigatória.");
-        for (LinhaOrcamento l : linhas) {
-            if (l == linha) {
+        for (LinhaOrcamento linhaOrcamento : linhas) {
+            if (linhaOrcamento == linha) {
                 return;
             }
         }
@@ -466,16 +597,16 @@ public final class OrcamentoService {
     /** Procura a linha da rubrica; devolve null se não houver. */
     private static LinhaOrcamento procurarLinha(List<LinhaOrcamento> linhas, Rubrica rubrica) {
         for (LinhaOrcamento linha : linhas) {
-            Rubrica r = linha.getRubrica();
-            if (r == rubrica || mesmoId(r.getId(), rubrica.getId())) {
+            Rubrica rubricaDaLista = linha.getRubrica();
+            if (rubricaDaLista == rubrica || mesmoId(rubricaDaLista.getId(), rubrica.getId())) {
                 return linha;
             }
         }
         return null;
     }
 
-    private static boolean mesmoAgregado(Agregado a, Agregado b) {
-        return a == b || mesmoId(a.getId(), b.getId());
+    private static boolean mesmoAgregado(Agregado agregadoA, Agregado agregadoB) {
+        return agregadoA == agregadoB || mesmoId(agregadoA.getId(), agregadoB.getId());
     }
 
     /** Ids iguais e já gravados (equals, não ==: o id é um objeto Long). */

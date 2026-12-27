@@ -1,5 +1,17 @@
 package com.gestaofinanceira.controller.gerirrubricas;
 
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.rubrica.RubricaDao;
+import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
+import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.model.rubrica.TipoRubrica;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
+
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -9,18 +21,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
-
-import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.rubrica.RubricaDao;
-import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
-import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
-import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
-import com.gestaofinanceira.model.rubrica.Rubrica;
-import com.gestaofinanceira.model.rubrica.TipoRubrica;
-import com.gestaofinanceira.model.utilizador.TipoUtilizador;
-import com.gestaofinanceira.model.utilizador.Utilizador;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.Sessao;
 
 /**
  * Serviço para gerir as rubricas do catálogo (PK8, cartão D04 · Gerir rubricas).
@@ -89,19 +89,19 @@ public class CatalogoRubricasService {
         this.utilizadorDao = utilizadorDao;
         this.sessaoAtiva = Objects.requireNonNull(sessaoAtiva, "A fonte da sessao ativa e obrigatoria.");
         this.rubricaDao = Objects.requireNonNull(rubricaDao, "Indica o acesso as rubricas (RubricaDao).");
-        Objects.requireNonNull(tiposCatalogo, "Indica o catalogo de tipos de rubrica.");
+        Objects.requireNonNull(tiposCatalogo, "Indica o catálogo de tipos de categoria.");
         if (tiposCatalogo.isEmpty()) {
-            throw new IllegalArgumentException("O catalogo de tipos de rubrica nao pode estar vazio.");
+            throw new IllegalArgumentException("O catálogo de tipos de categoria não pode estar vazio.");
         }
         Set<Long> ids = new HashSet<>();
         for (TipoRubrica tipo : tiposCatalogo) {
-            Objects.requireNonNull(tipo, "O catalogo de tipos de rubrica tem um tipo nulo.");
+            Objects.requireNonNull(tipo, "O catálogo de tipos de categoria tem um tipo nulo.");
             if (tipo.getId() == null) {
                 throw new IllegalArgumentException(
-                        "Os tipos de rubrica do catalogo tem de estar gravados (com identificador).");
+                        "Os tipos de categoria do catálogo têm de estar gravados.");
             }
             if (!ids.add(tipo.getId())) {
-                throw new IllegalArgumentException("O catalogo tem tipos de rubrica repetidos: " + tipo.getId() + ".");
+                throw new IllegalArgumentException("Há tipos de categoria repetidos no catálogo. Identificador " + tipo.getId() + ".");
             }
         }
         // TipoRubrica e imutavel depois de ter id (designacao e descricao sao final; o id nao muda).
@@ -117,9 +117,9 @@ public class CatalogoRubricasService {
     /** Rubricas do catálogo, como cópias novas. Alterar o que é devolvido não muda o catálogo. */
     public List<Rubrica> listar(boolean incluirInativas) {
         List<Rubrica> resultado = new ArrayList<>();
-        for (Rubrica r : rubricaDao.listarTodos()) {
-            if (incluirInativas || r.isAtivo()) {
-                resultado.add(copiar(r));
+        for (Rubrica rubrica : rubricaDao.listarTodos()) {
+            if (incluirInativas || rubrica.isAtivo()) {
+                resultado.add(copiar(rubrica));
             }
         }
         return List.copyOf(resultado);
@@ -143,7 +143,7 @@ public class CatalogoRubricasService {
      * a gravar; devolve uma cópia já com o id atribuído pela base de dados.
      */
     public synchronized Rubrica criar(Sessao sessao, String nome, TipoRubrica tipo) {
-        return gerirRubrica(sessao, "criar rubricas", () -> {
+        return gerirRubrica(sessao, "criar categorias", () -> {
             TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(tipo);
 
             Rubrica nova = new Rubrica(nome, tipoDoCatalogo); // id null, ativa; o construtor valida o nome
@@ -151,7 +151,7 @@ public class CatalogoRubricasService {
 
             Rubrica gravada = rubricaDao.inserir(nova);
             if (gravada == null || gravada.getId() == null) {
-                throw new IllegalStateException("A base de dados nao devolveu o identificador da rubrica criada.");
+                throw new IllegalStateException("A base de dados não devolveu o identificador da categoria criada.");
             }
             return copiar(gravada);
         });
@@ -162,8 +162,8 @@ public class CatalogoRubricasService {
      * Devolve uma cópia da rubrica já atualizada.
      */
     public synchronized Rubrica editar(Sessao sessao, Rubrica rubrica, String novoNome, TipoRubrica novoTipo) {
-        return gerirRubrica(sessao, "editar rubricas", () -> {
-            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela para editar.");
+        return gerirRubrica(sessao, "editar categorias", () -> {
+            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma categoria na tabela para editar.");
             TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(novoTipo);
 
             return gravar(guardada, novoNome, tipoDoCatalogo, guardada.isAtivo());
@@ -172,11 +172,11 @@ public class CatalogoRubricasService {
 
     /** Guarda apenas os campos do formulário, sem alterar o tipo ou a categoria. */
     public synchronized Rubrica editarNomeEEstado(Sessao sessao, Rubrica apresentada, String nome, boolean ativa) {
-        return gerirRubrica(sessao, "editar rubricas", () -> {
-            var guardada = exigirGuardada(apresentada, "Seleciona uma rubrica para editar.");
+        return gerirRubrica(sessao, "editar categorias", () -> {
+            Rubrica guardada = exigirGuardada(apresentada, "Seleciona uma categoria para editar.");
             if (!guardada.getNome().equals(apresentada.getNome()) || guardada.isAtivo() != apresentada.isAtivo()
                     || !guardada.getTipoRubrica().equals(apresentada.getTipoRubrica())) {
-                throw new IllegalStateException("A rubrica mudou. Atualiza a lista e volta a selecioná-la.");
+                throw new IllegalStateException("A categoria mudou. Atualiza a lista e volta a selecioná-la.");
             }
             return gravar(guardada, nome, guardada.getTipoRubrica(), ativa);
         });
@@ -187,8 +187,8 @@ public class CatalogoRubricasService {
      * Devolve uma cópia da rubrica já com o novo estado.
      */
     public synchronized Rubrica alternarAtivo(Sessao sessao, Rubrica rubrica) {
-        return gerirRubrica(sessao, "alterar o estado de rubricas", () -> {
-            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma rubrica na tabela.");
+        return gerirRubrica(sessao, "alterar o estado de categorias", () -> {
+            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma categoria na tabela.");
 
             return gravar(guardada, guardada.getNome(), guardada.getTipoRubrica(), !guardada.isAtivo());
         });
@@ -261,17 +261,17 @@ public class CatalogoRubricasService {
     private Rubrica exigirGuardada(Rubrica rubrica, String mensagemSemSelecao) {
         Objects.requireNonNull(rubrica, mensagemSemSelecao);
         if (rubrica.getId() == null) {
-            throw new IllegalArgumentException("Esta rubrica nao pertence a este catalogo.");
+            throw new IllegalArgumentException("Esta categoria não pertence a este catálogo.");
         }
         Optional<Rubrica> guardada = utilizadorDao != null && rubricaDao instanceof RubricaDaoImpl jdbc
                 ? jdbc.procurarPorIdParaAlterar(rubrica.getId())
                 : rubricaDao.procurarPorId(rubrica.getId());
-        return guardada.orElseThrow(() -> new IllegalArgumentException("Esta rubrica nao pertence a este catalogo."));
+        return guardada.orElseThrow(() -> new IllegalArgumentException("Esta categoria não pertence a este catálogo."));
     }
 
     /** Devolve o tipo do catálogo com o mesmo id e a mesma designação; recusa tipos de fora. */
     private TipoRubrica exigirTipoDoCatalogo(TipoRubrica tipo) {
-        Objects.requireNonNull(tipo, "Seleciona um tipo de rubrica.");
+        Objects.requireNonNull(tipo, "Seleciona um tipo de categoria.");
         if (tipo.getId() != null) {
             for (TipoRubrica doCatalogo : tiposCatalogo) {
                 if (doCatalogo.getId().equals(tipo.getId())
@@ -280,7 +280,7 @@ public class CatalogoRubricasService {
                 }
             }
         }
-        throw new IllegalArgumentException("O tipo de rubrica selecionado nao pertence ao catalogo.");
+        throw new IllegalArgumentException("O tipo de categoria selecionado não pertence ao catálogo.");
     }
 
     private Rubrica gravar(Rubrica guardada, String nome, TipoRubrica tipo, boolean ativa) {
@@ -292,7 +292,7 @@ public class CatalogoRubricasService {
         boolean atualizada = mesmoTipo && rubricaDao instanceof RubricaDaoImpl jdbc
                 ? jdbc.atualizarNomeEEstado(rubrica) : rubricaDao.atualizar(rubrica);
         if (!atualizada) {
-            throw new IllegalStateException("A rubrica já não existe na base de dados. Atualiza a lista.");
+            throw new IllegalStateException("A categoria já não existe na base de dados. Atualiza a lista.");
         }
         return copiar(rubrica);
     }
@@ -300,10 +300,10 @@ public class CatalogoRubricasService {
     /** Compara como a coluna UNIQUE do MySQL (utf8mb4_0900_ai_ci): sem maiúsculas nem acentos. */
     private void exigirNomeLivre(String nome, Long idAIgnorar) {
         String chave = chaveNome(nome);
-        for (Rubrica r : rubricaDao.listarTodos()) {
-            boolean mesmaRubrica = idAIgnorar != null && idAIgnorar.equals(r.getId());
-            if (!mesmaRubrica && chaveNome(r.getNome()).equals(chave)) {
-                throw new IllegalArgumentException("Ja existe uma rubrica com esse nome.");
+        for (Rubrica rubrica : rubricaDao.listarTodos()) {
+            boolean mesmaRubrica = idAIgnorar != null && idAIgnorar.equals(rubrica.getId());
+            if (!mesmaRubrica && chaveNome(rubrica.getNome()).equals(chave)) {
+                throw new IllegalArgumentException("Já existe uma categoria com esse nome.");
             }
         }
     }
@@ -313,7 +313,7 @@ public class CatalogoRubricasService {
         return semAcentos.toLowerCase(Locale.ROOT);
     }
 
-    private static Rubrica copiar(Rubrica r) {
-        return new Rubrica(r.getId(), r.getNome(), r.getTipoRubrica(), r.isAtivo(), r.getCategoriaCatalogo());
+    private static Rubrica copiar(Rubrica rubrica) {
+        return new Rubrica(rubrica.getId(), rubrica.getNome(), rubrica.getTipoRubrica(), rubrica.isAtivo(), rubrica.getCategoriaCatalogo());
     }
 }

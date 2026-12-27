@@ -2,8 +2,7 @@ package com.gestaofinanceira.service.validarnif;
 
 import com.gestaofinanceira.config.IntegracoesConfig;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonParser;
+import com.gestaofinanceira.model.integracao.ConfiguracaoApi;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -22,6 +21,10 @@ import javax.swing.text.html.HTML;
 import javax.swing.text.html.HTMLEditorKit;
 import javax.swing.text.html.parser.ParserDelegator;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
 /** Consulta explícita de empresas. O pedido nunca é feito durante uma transação JDBC. */
 public final class NifPt {
     private static final String URL = "https://www.nif.pt/";
@@ -35,6 +38,8 @@ public final class NifPt {
     private NifPt() {}
 
     public static final class LimiteMinuto extends IllegalArgumentException {
+        private static final long serialVersionUID = -2601022168644321406L;
+
         public LimiteMinuto() {
             super("Limite por minuto do nif.pt atingido. Tenta novamente mais tarde.");
         }
@@ -52,26 +57,26 @@ public final class NifPt {
     public static Empresa consultar(String numero) {
         String nif = NifService.limpar(numero);
         if (!empresa(nif)) throw new IllegalArgumentException("Indica o NIF de uma empresa portuguesa.");
-        var config = IntegracoesConfig.carregarNif();
+        ConfiguracaoApi config = IntegracoesConfig.carregarNif();
         if (!URL.equals(config.getUrl()) && !"https://www.nif.pt".equals(config.getUrl())) {
             throw new IllegalArgumentException("Configura o endereço https://www.nif.pt/ para consultar empresas.");
         }
         synchronized (recentes) {
-            var anterior = recentes.get(nif);
+            Consulta anterior = recentes.get(nif);
             if (anterior != null && System.nanoTime() - anterior.instante() < Duration.ofMinutes(10).toNanos()) {
                 return anterior.empresa();
             }
         }
         String chave = URLEncoder.encode(config.getChave(), StandardCharsets.UTF_8);
-        var pedido = HttpRequest.newBuilder(URI.create(URL + "?json=1&q=" + nif + "&key=" + chave))
+        HttpRequest pedido = HttpRequest.newBuilder(URI.create(URL + "?json=1&q=" + nif + "&key=" + chave))
                 .timeout(TEMPO).header("Accept", "application/json").GET().build();
         try {
-            var resposta = CLIENTE.send(pedido, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> resposta = CLIENTE.send(pedido, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resposta.statusCode() == 429) {
                 throw new IllegalStateException("Limite de consultas do nif.pt atingido. Tenta mais tarde.");
             }
             if (resposta.statusCode() == 200) {
-                var empresa = interpretar(nif, resposta.body());
+                Empresa empresa = interpretar(nif, resposta.body());
                 if (empresa != null && !empresa.caePrincipal().isBlank()) {
                     synchronized (recentes) {
                         recentes.put(nif, new Consulta(empresa, System.nanoTime()));
@@ -92,7 +97,7 @@ public final class NifPt {
 
     static Empresa interpretar(String nif, String json) {
         try {
-            var dados = JsonParser.parseString(json).getAsJsonObject();
+            JsonObject dados = JsonParser.parseString(json).getAsJsonObject();
             if (!"success".equals(dados.get("result").getAsString())) {
                 // O serviço também comunica o limite num JSON com HTTP 200.
                 if (texto(dados.get("message")).toLowerCase(java.util.Locale.ROOT).contains("limit per minute")) {
@@ -102,28 +107,28 @@ public final class NifPt {
             }
             if (dados.has("nif_validation") && !dados.get("nif_validation").getAsBoolean()) return null;
             if (dados.has("is_nif") && !dados.get("is_nif").getAsBoolean()) return null;
-            var registos = dados.get("records");
+            JsonElement registos = dados.get("records");
             if (registos == null || !registos.isJsonObject() || !registos.getAsJsonObject().has(nif)) return null;
-            var entrada = registos.getAsJsonObject().get(nif);
+            JsonElement entrada = registos.getAsJsonObject().get(nif);
             if (!entrada.isJsonObject()) return null;
-            var registo = entrada.getAsJsonObject();
-            var numero = registo.get("nif");
+            JsonObject registo = entrada.getAsJsonObject();
+            JsonElement numero = registo.get("nif");
             if (numero == null || !numero.isJsonPrimitive() || !nif.equals(numero.getAsString())) return null;
             String nome = texto(registo.get("title"));
             if (nome.isBlank()) return null;
-            var codigos = new ArrayList<String>();
-            var principal = registo.get("cae_principal");
+            ArrayList<String> codigos = new ArrayList<String>();
+            JsonElement principal = registo.get("cae_principal");
             boolean explicito = principal != null && !principal.isJsonNull()
                     && !(principal.isJsonPrimitive() && principal.getAsString().isBlank());
-            var cae = registo.get("cae");
+            JsonElement cae = registo.get("cae");
             // Sem indicação explícita, o primeiro é apenas uma sugestão.
             // Se o principal for inválido, nunca promover um secundário.
-            var primeiro = cae != null && cae.isJsonArray() && cae.getAsJsonArray().size() > 0
+            JsonElement primeiro = cae != null && cae.isJsonArray() && cae.getAsJsonArray().size() > 0
                     ? cae.getAsJsonArray().get(0) : cae;
             String codigo = codigo(explicito ? principal : primeiro);
             if (!codigo.isEmpty()) codigos.add(codigo);
             if (cae != null && cae.isJsonArray()) {
-                for (var item : cae.getAsJsonArray()) adicionar(codigos, item);
+                for (JsonElement item : cae.getAsJsonArray()) adicionar(codigos, item);
             } else {
                 adicionar(codigos, cae);
             }
@@ -139,7 +144,7 @@ public final class NifPt {
         if (valor == null || !valor.isJsonPrimitive() || !valor.getAsJsonPrimitive().isString()) return "";
         String original = valor.getAsString();
         if (original.contains("<") || original.contains("&")) {
-            var limpo = new StringBuilder();
+            StringBuilder limpo = new StringBuilder();
             try {
                 new ParserDelegator().parse(new StringReader(original), new HTMLEditorKit.ParserCallback() {
                     @Override public void handleText(char[] texto, int pos) { limpo.append(texto); }

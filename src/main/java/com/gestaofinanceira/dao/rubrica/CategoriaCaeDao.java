@@ -3,6 +3,9 @@ package com.gestaofinanceira.dao.rubrica;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Collections;
 import java.util.HashMap;
@@ -14,13 +17,13 @@ public final class CategoriaCaeDao {
         if (codigos.isEmpty()) return Map.of();
         String parametros = String.join(",", Collections.nCopies(codigos.size(), "?"));
         String sql = "SELECT cae, categoria FROM cae_categoria WHERE cae IN (" + parametros + ")";
-        try (var conn = DatabaseConnection.getConnection(); var ps = conn.prepareStatement(sql)) {
-            for (int i = 0; i < codigos.size(); i++) ps.setString(i + 1, codigos.get(i));
-            var mapa = new HashMap<String, String>();
-            try (var rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    String categoria = rs.getString("categoria");
-                    if (categoria != null && !categoria.isBlank()) mapa.put(rs.getString("cae"), categoria.strip());
+        try (Connection ligacao = DatabaseConnection.getConnection(); PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            for (int i = 0; i < codigos.size(); i++) instrucao.setString(i + 1, codigos.get(i));
+            HashMap<String, String> mapa = new HashMap<String, String>();
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) {
+                    String categoria = resultado.getString("categoria");
+                    if (categoria != null && !categoria.isBlank()) mapa.put(resultado.getString("cae"), categoria.strip());
                 }
             }
             return mapa;

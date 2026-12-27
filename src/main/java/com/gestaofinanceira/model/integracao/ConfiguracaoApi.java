@@ -1,7 +1,5 @@
 package com.gestaofinanceira.model.integracao;
 
-import com.gestaofinanceira.model.integracao.ValidacaoException;
-
 /**
  * Configuração de uma API externa (ex.: nif.pt). Tabela: configuracao_api.
  */

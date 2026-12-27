@@ -1,12 +1,15 @@
 package com.gestaofinanceira.config;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import com.gestaofinanceira.config.IntegracoesConfig.EstadoLocal;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -15,20 +18,20 @@ class IntegracoesConfigTest {
 
     @Test
     void validaEmailMesmoQuandoFaltaNif() {
-        var ambiente = Map.of("SMTP_HOST", "smtp.example.net", "SMTP_PORT", "587",
+        Map<String, String> ambiente = Map.of("SMTP_HOST", "smtp.example.net", "SMTP_PORT", "587",
                 "SMTP_AUTH", "LOGIN", "SMTP_ENCRYPTION", "STARTTLS",
                 "SMTP_USERNAME", "teste@example.net", "SMTP_PASSWORD", "exemplo");
-        var estado = IntegracoesConfig.verificar(pasta.resolve("local"), ambiente, new Properties());
+        EstadoLocal estado = IntegracoesConfig.verificar(pasta.resolve("local"), ambiente, new Properties());
         assertTrue(estado.smtpValido());
         assertFalse(estado.nifValido());
     }
 
     @Test
     void verificaRequisitosDoTransporteSemEnviarEmail() {
-        var ambiente = new java.util.HashMap<>(Map.of("SMTP_HOST", "smtp.example.net", "SMTP_PORT", "465",
+        HashMap<String, String> ambiente = new java.util.HashMap<>(Map.of("SMTP_HOST", "smtp.example.net", "SMTP_PORT", "465",
                 "SMTP_AUTH", "PLAIN", "SMTP_ENCRYPTION", "SSL_TLS",
                 "SMTP_USERNAME", "teste@example.net", "SMTP_PASSWORD", "exemplo"));
-        var ficheiro = pasta.resolve("local");
+        Path ficheiro = pasta.resolve("local");
         assertTrue(IntegracoesConfig.verificar(ficheiro, ambiente, new Properties()).smtpValido());
         ambiente.put("SMTP_ENCRYPTION", "NENHUMA");
         assertFalse(IntegracoesConfig.verificar(ficheiro, ambiente, new Properties()).smtpValido());
@@ -42,13 +45,13 @@ class IntegracoesConfigTest {
 
     @Test
     void configuracaoNifIndependenteDoEmailEComPrioridadeDoAmbiente() throws Exception {
-        var ficheiro = pasta.resolve("local");
+        Path ficheiro = pasta.resolve("local");
         Files.writeString(ficheiro, "nif.url=https://example.net\nnif.chave=exemplo\nnif.limitePedidos=25\n");
-        var sistema = new Properties();
+        Properties sistema = new Properties();
         sistema.setProperty("nif.limitePedidos", "0");
         assertFalse(IntegracoesConfig.verificar(ficheiro, Map.of(), sistema).nifValido());
-        var ambiente = Map.of("NIF_API_LIMITE_PEDIDOS", "10");
-        var estado = IntegracoesConfig.verificar(ficheiro, ambiente, sistema);
+        Map<String, String> ambiente = Map.of("NIF_API_LIMITE_PEDIDOS", "10");
+        EstadoLocal estado = IntegracoesConfig.verificar(ficheiro, ambiente, sistema);
         assertTrue(estado.nifValido());
         assertFalse(estado.smtpValido());
         assertThrows(IllegalStateException.class, () -> IntegracoesConfig.carregar(ficheiro, ambiente, sistema));

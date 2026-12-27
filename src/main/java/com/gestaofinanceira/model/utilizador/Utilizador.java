@@ -26,13 +26,12 @@ public class Utilizador implements EntidadeIdentificavel {
     private int tentativasFalhadas;
     private boolean bloqueado;
     private LocalDateTime dataBloqueio;
-    private boolean ativo;
+    private boolean ativo = true;
 
     public Utilizador(){
         this.dataRegisto = LocalDateTime.now();
         this.tentativasFalhadas = 0;
         this.bloqueado = false;
-        this.ativo = true;
     }
 
     //Construtor para novo utilizador sem NIF
@@ -251,11 +250,10 @@ public class Utilizador implements EntidadeIdentificavel {
     }
 
     public void setAtivo(boolean ativo){
+        if (!this.ativo && ativo) {
+            throw new IllegalStateException("A desativação da conta é definitiva.");
+        }
         this.ativo = ativo;
-    }
-
-    public void ativar(){
-        this.ativo = true;
     }
 
     public void desativar(){

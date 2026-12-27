@@ -1,5 +1,17 @@
 package com.gestaofinanceira.controller.ajudaesuporte;
 
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDao;
+import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDaoImpl;
+import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.ajudaesuporte.PerguntaFrequente;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
+
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.LocalDateTime;
@@ -14,18 +26,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
-
-import com.gestaofinanceira.dao.DaoException;
-import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDao;
-import com.gestaofinanceira.dao.ajudaesuporte.CategoriaAjudaDaoImpl;
-import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
-import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
-import com.gestaofinanceira.model.ajudaesuporte.PerguntaFrequente;
-import com.gestaofinanceira.model.utilizador.TipoUtilizador;
-import com.gestaofinanceira.model.utilizador.Utilizador;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.Sessao;
 
 /**
  * Servico partilhado para Ajuda e Suporte (D26 / PK9 · UC68-70).
@@ -400,17 +400,17 @@ public class AjudaESuporteService {
     private void validarECarregarCategorias(List<CategoriaAjuda> novas) {
         Map<Long, CategoriaAjuda> validadas = new LinkedHashMap<>();
         if (novas != null) {
-            for (CategoriaAjuda c : novas) {
-                if (c == null) {
+            for (CategoriaAjuda categoria : novas) {
+                if (categoria == null) {
                     throw new IllegalArgumentException("A categoria de ajuda nao pode ser nula.");
                 }
-                if (c.id() == null || c.id() <= 0) {
+                if (categoria.id() == null || categoria.id() <= 0) {
                     throw new IllegalArgumentException("Cada categoria de ajuda tem de ter um identificador positivo.");
                 }
-                if (validadas.containsKey(c.id())) {
-                    throw new IllegalArgumentException("Existem categorias de ajuda duplicadas com o id " + c.id() + ".");
+                if (validadas.containsKey(categoria.id())) {
+                    throw new IllegalArgumentException("Existem categorias de ajuda duplicadas com o id " + categoria.id() + ".");
                 }
-                validadas.put(c.id(), c);
+                validadas.put(categoria.id(), categoria);
             }
         }
         categorias.clear();
@@ -428,9 +428,9 @@ public class AjudaESuporteService {
 
     private List<CategoriaAjuda> categoriasVisiveis(boolean incluirInativas) {
         List<CategoriaAjuda> resultado = new ArrayList<>();
-        for (CategoriaAjuda c : categorias.values()) {
-            if (incluirInativas || isCategoriaAtiva(c.id())) {
-                resultado.add(c);
+        for (CategoriaAjuda categoria : categorias.values()) {
+            if (incluirInativas || isCategoriaAtiva(categoria.id())) {
+                resultado.add(categoria);
             }
         }
         return List.copyOf(resultado);
@@ -582,7 +582,7 @@ public class AjudaESuporteService {
         String mensagemLimpa = validarTextoObrigatorioBytes(mensagem, "A mensagem de suporte e obrigatoria.", "A mensagem");
 
         boolean antesDoLogin = conta.isEmpty();
-        String remetente = conta.map(c -> c.nome() != null && !c.nome().isBlank() ? c.nome().trim() : "Utilizador")
+        String remetente = conta.map(contaDaSessao -> contaDaSessao.nome() != null && !contaDaSessao.nome().isBlank() ? contaDaSessao.nome().trim() : "Utilizador")
                 .orElse("Visitante (antes do login)");
         String emailBase = (contactoEmail != null && !contactoEmail.isBlank())
                 ? contactoEmail
@@ -628,11 +628,11 @@ public class AjudaESuporteService {
         if (ativa == null || ativa != sessao || !ativa.isAtiva() || ativa.getUtilizador() == null) {
             return Optional.empty();
         }
-        Utilizador u = ativa.getUtilizador();
-        TipoUtilizador tipo = u.getTipoUtilizador();
+        Utilizador utilizador = ativa.getUtilizador();
+        TipoUtilizador tipo = utilizador.getTipoUtilizador();
         boolean administrador = tipo != null && tipo.isAtivo()
                 && TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
-        return Optional.of(new ContaDaSessao(u.getNome(), u.getEmail(), u.isAtivo(), u.isBloqueado(), administrador));
+        return Optional.of(new ContaDaSessao(utilizador.getNome(), utilizador.getEmail(), utilizador.isAtivo(), utilizador.isBloqueado(), administrador));
     }
 
     /** Resolve a sessão para a vista da conta; recusa sessão nula, inválida ou terminada. */
@@ -705,7 +705,7 @@ public class AjudaESuporteService {
     }
 
     private FaqRegistro procurarFaqParaAlterar(Long faqId) {
-        var registo = perguntaDao == null ? procurarRegistroPorId(faqId)
+        Optional<FaqRegistro> registo = perguntaDao == null ? procurarRegistroPorId(faqId)
                 : perguntaDao.procurarParaAlterar(faqId).map(this::paraRegisto);
         return registo.orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
     }

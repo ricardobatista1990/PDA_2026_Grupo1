@@ -2,18 +2,27 @@ package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService;
 import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.AlertaLinha;
+import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.MembroOpcao;
 import com.gestaofinanceira.controller.consultaralertas.ConsultaAlertasService.ParticipacaoConfiavel;
+import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AuthService;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Button;
-import javafx.scene.Node;
-import javafx.scene.layout.VBox;
+import com.gestaofinanceira.service.Sessao;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
+
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+import javafx.scene.shape.SVGPath;
 
 /** Filtra apenas a execução por categoria. O gráfico e a previsão continuam a resumir o período. */
 final class FiltroExecucaoView {
@@ -23,42 +32,42 @@ final class FiltroExecucaoView {
 
     static void ligar(VBox painel, Map<VBox, AlertaLinha> linhas, Membro membro, AuthService auth,
                       ConfiguracaoAlertas limites, int ano, Runnable atualizar) {
-        var cabecalho = (javafx.scene.layout.HBox) painel.getChildren().get(0);
-        var anterior = (ComboBox<?>) cabecalho.lookup("#execution-state");
+        HBox cabecalho = (javafx.scene.layout.HBox) painel.getChildren().get(0);
+        ComboBox<?> anterior = (ComboBox<?>) cabecalho.lookup("#execution-state");
         String estado = anterior == null ? "Todos" : anterior.getValue().toString();
         cabecalho.getChildren().remove(anterior);
         if (linhas.isEmpty()) return;
-        var pessoa = membro.getUtilizador();
-        var grupo = membro.getAgregado();
-        var participacao = new ParticipacaoConfiavel(membro.getId(), grupo.getId(), pessoa.getId(),
+        Utilizador pessoa = membro.getUtilizador();
+        Agregado grupo = membro.getAgregado();
+        ParticipacaoConfiavel participacao = new ParticipacaoConfiavel(membro.getId(), grupo.getId(), pessoa.getId(),
                 pessoa.getEmail(), grupo.getNome(), membro.isAtivo() && grupo.isAtivo(),
                 limites.getLimiarAviso(), limites.getLimiarExcesso());
         // Sem orçamento não há taxa de execução. Estas rubricas só aparecem em Todos.
-        var alertas = new ArrayList<AlertaLinha>();
-        for (var linha : linhas.values()) {
+        ArrayList<AlertaLinha> alertas = new ArrayList<AlertaLinha>();
+        for (AlertaLinha linha : linhas.values()) {
             if (linha != null) alertas.add(linha);
         }
         if (alertas.isEmpty()) return;
-        var consulta = new ConsultaAlertasService(auth, List.of(participacao), alertas);
-        var sessao = auth.obterSessaoAtiva().orElseThrow();
-        var opcao = consulta.listarParticipacoesDoUtilizador(sessao).stream().findFirst()
+        ConsultaAlertasService consulta = new ConsultaAlertasService(auth, List.of(participacao), alertas);
+        Sessao sessao = auth.obterSessaoAtiva().orElseThrow();
+        MembroOpcao opcao = consulta.listarParticipacoesDoUtilizador(sessao).stream().findFirst()
                 .orElseThrow(() -> new SecurityException("A participação já não está ativa."));
-        var filtro = new ComboBox<String>();
+        ComboBox<String> filtro = new ComboBox<String>();
         filtro.setId("execution-state");
         filtro.setAccessibleText("Estado da execução por categoria");
         filtro.getStyleClass().add("soft-field");
         filtro.getItems().setAll("Todos", "Normal", "Aviso", "Excesso");
         filtro.setValue("Todos");
-        var vazio = ControlosView.mensagem("Sem rubricas neste estado.");
+        Label vazio = ControlosView.mensagem("Sem categorias neste estado.");
         vazio.setVisible(false);
         vazio.managedProperty().bind(vazio.visibleProperty());
         cabecalho.getChildren().add(filtro);
         painel.getChildren().add(vazio);
         Runnable aplicar = () -> {
             try {
-                var resultado = consulta.consultarAlertas(sessao, opcao, ano, filtro.getValue());
+                List<AlertaLinha> resultado = consulta.consultarAlertas(sessao, opcao, ano, filtro.getValue());
                 boolean todos = "Todos".equals(filtro.getValue());
-                for (var entrada : linhas.entrySet()) {
+                for (Entry<VBox, AlertaLinha> entrada : linhas.entrySet()) {
                     boolean mostrar = todos || entrada.getValue() != null && resultado.contains(entrada.getValue());
                     if (mostrar) entrada.getKey().getStyleClass().remove("filtered-out");
                     else if (!entrada.getKey().getStyleClass().contains("filtered-out")) {
@@ -78,11 +87,11 @@ final class FiltroExecucaoView {
 
     static Runnable prepararResumo(VBox categorias, VBox painel, Button botao) {
         // O botão permanece no ecrã quando as linhas são recriadas para outro período.
-        var alertas = painel.getChildren().stream().filter(n -> n.getStyleClass().contains("alert-entry")).toList();
+        List<Node> alertas = painel.getChildren().stream().filter(n -> n.getStyleClass().contains("alert-entry")).toList();
         Runnable atualizar = () -> {
             boolean expandido = Boolean.TRUE.equals(botao.getProperties().get(EXPANDIDO));
             int rubricas = 0;
-            for (var linha : categorias.getChildren()) {
+            for (Node linha : categorias.getChildren()) {
                 if (!linha.getStyleClass().contains("budget-row")) continue;
                 boolean incluida = !linha.getStyleClass().contains("filtered-out");
                 if (incluida) rubricas++;
@@ -94,7 +103,7 @@ final class FiltroExecucaoView {
             botao.setText(expandido ? "Recolher detalhes" : "Ver todos os detalhes");
             botao.getGraphic().setRotate(expandido ? 180 : 0);
         };
-        var seta = new javafx.scene.shape.SVGPath();
+        SVGPath seta = new javafx.scene.shape.SVGPath();
         seta.setContent("M0 0 L6 6 L12 0 L12 3 L6 9 L0 3 Z");
         seta.fillProperty().bind(botao.textFillProperty());
         botao.setGraphic(seta);
@@ -114,7 +123,7 @@ final class FiltroExecucaoView {
 
     static void alternarFundos(VBox painel) {
         boolean alternada = false;
-        for (var linha : painel.getChildren()) {
+        for (Node linha : painel.getChildren()) {
             if (!linha.isVisible() || !linha.getStyleClass().contains("budget-row")) continue;
             linha.getStyleClass().remove("budget-row-alt");
             if (alternada) linha.getStyleClass().add("budget-row-alt");

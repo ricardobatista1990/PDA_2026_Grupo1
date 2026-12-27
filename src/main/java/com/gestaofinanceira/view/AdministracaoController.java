@@ -2,17 +2,24 @@ package com.gestaofinanceira.view;
 
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.PasswordField;
+import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.ConsultaUtilizadoresService;
+import com.gestaofinanceira.service.ConsultaUtilizadoresService.DadosUtilizador;
+import com.gestaofinanceira.service.GestaoContasService;
+import com.gestaofinanceira.service.Sessao;
+
+import java.util.Locale;
+
+import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
-
-import java.util.Locale;
 
 final class AdministracaoController {
     private final ContaController conta;
@@ -23,58 +30,69 @@ final class AdministracaoController {
 
     void ligar(BorderPane vista) {
         ((Label) vista.lookup("#page-subtitle")).setText("Gestão de contas");
-        var cartao = (VBox) vista.lookup(".page-body .card");
-        var pesquisa = new TextField();
+        VBox cartao = (VBox) vista.lookup(".page-body .card");
+        TextField pesquisa = new TextField();
         pesquisa.setPromptText("Pesquisar por nome ou e-mail");
         pesquisa.getStyleClass().add("soft-field");
-        var estado = ControlosView.mensagem("");
-        var linhas = new VBox(8);
-        var atualizar = new Button("Atualizar");
+        Label estado = ControlosView.mensagem("");
+        VBox linhas = new VBox(8);
+        Button atualizar = new Button("Atualizar");
         atualizar.getStyleClass().add("outline-button");
-        var formulario = new VBox(8);
-        var criar = ControlosView.botao("Nova conta", () ->
+        VBox formulario = new VBox(8);
+        Button criar = ControlosView.botao("Nova conta", () ->
                 abrirFormulario(vista, formulario, null, atualizar));
         cartao.getChildren().setAll(cartao.getChildren().get(0), pesquisa,
                 new FlowPane(10, 6, atualizar, criar), formulario, estado, linhas);
-        var auth = conta.autenticacao();
-        var sessao = conta.sessao().orElseThrow();
+        AuthService auth = conta.autenticacao();
+        Sessao sessao = conta.sessao().orElseThrow();
         ControlosView.acao(atualizar, () -> {
             formulario.getChildren().clear();
             linhas.getChildren().clear();
             ControlosView.executar(vista, atualizar, estado,
                     () -> new ConsultaUtilizadoresService(auth).listar(null), contas -> {
-                for (var alvo : contas) {
-                    var dados = alvo.getNome() + " · " + alvo.getEmail();
-                    var linha = new FlowPane(10, 6);
+                for (DadosUtilizador alvo : contas) {
+                    String dados = alvo.getNome() + " · " + alvo.getEmail();
+                    VBox linha = new VBox(8);
                     linha.getStyleClass().add("data-row");
-                    linha.getChildren().addAll(new Label(dados), ControlosView.mensagem(alvo.getTipo()
-                            + (alvo.isAtivo() ? " · Ativo" : " · Inativo") + (alvo.isBloqueado() ? " · Bloqueado" : "")));
+                    String situacao = !alvo.isAtivo() ? "Inativo" : alvo.isBloqueado() ? "Bloqueado" : "Ativo";
+                    Label pessoa = new Label(dados);
+                    pessoa.setWrapText(true);
+                    linha.getChildren().addAll(pessoa, ControlosView.mensagem(alvo.getTipo() + " · " + situacao));
                     linha.setUserData(dados.toLowerCase(Locale.ROOT));
-                    if (!alvo.getId().equals(sessao.getUtilizador().getId())) {
-                        String acao = alvo.isAtivo() ? "Desativar" : "Reativar";
-                        linha.getChildren().add(ControlosView.confirmar(vista, estado, acao, acao + " " + dados + "?", () -> {
-                            var servico = conta.servicos().contas();
-                            if (alvo.isAtivo()) servico.desativarContaPersistida(sessao, alvo.getId());
-                            else servico.reativarContaPersistida(sessao, alvo.getId());
-                        }, atualizar::fire));
-                        if (alvo.isAtivo()) {
-                            linha.getChildren().add(ControlosView.botao("Editar", () ->
-                                    abrirFormulario(vista, formulario, alvo, atualizar)));
-                            String destino = destinoDisponivel(alvo.getTipo());
-                            if (destino != null) {
-                                linha.getChildren().add(ControlosView.confirmar(vista, estado, "Mudar para " + destino,
-                                        "Alterar o perfil de " + dados + " para " + destino + "?",
-                                        () -> conta.servicos().contas()
-                                                .alterarTipoPersistido(sessao, alvo.getId(), tipo(destino)), atualizar::fire));
-                            }
-                            String bloqueio = alvo.isBloqueado() ? "Desbloquear" : "Bloquear";
-                            linha.getChildren().add(ControlosView.confirmar(vista, estado, bloqueio,
-                                    bloqueio + " " + dados + "?", () -> {
-                                var servico = conta.servicos().contas();
-                                if (alvo.isBloqueado()) servico.desbloquearContaPersistida(sessao, alvo.getId());
-                                else servico.bloquearContaPersistida(sessao, alvo.getId());
-                            }, atualizar::fire));
+                    if (alvo.isAtivo() && !alvo.getId().equals(sessao.getUtilizador().getId())) {
+                        FlowPane acoes = new FlowPane(10, 8);
+                        FlowPane risco = new FlowPane(16, 8);
+                        linha.getChildren().addAll(acoes, risco);
+                        acoes.getChildren().add(ControlosView.botao("Editar", () ->
+                                abrirFormulario(vista, formulario, alvo, atualizar)));
+                        String destino = destinoDisponivel(alvo.getTipo());
+                        if (destino != null) {
+                            acoes.getChildren().add(ControlosView.confirmar(vista, estado, "Mudar para " + destino,
+                                    "Alterar o perfil de " + dados + " para " + destino + "?",
+                                    () -> conta.servicos().contas()
+                                            .alterarTipoPersistido(sessao, alvo.getId(), tipo(destino)), atualizar::fire));
                         }
+                        if (alvo.isBloqueado()) {
+                            acoes.getChildren().add(ControlosView.confirmar(vista, estado, "Desbloquear",
+                                    "Permitir que " + dados + " volte a iniciar sessão?",
+                                    () -> conta.servicos().contas().desbloquearContaPersistida(sessao, alvo.getId()),
+                                    atualizar::fire));
+                        } else {
+                            risco.getChildren().add(ControlosView.confirmarPerigo(vista, estado, "Bloquear",
+                                    "Impedir " + dados + " de iniciar sessão até ao desbloqueio?",
+                                    () -> conta.servicos().contas().bloquearContaPersistida(sessao, alvo.getId()),
+                                    atualizar::fire));
+                        }
+                        Button desativar = new Button("Desativar");
+                        desativar.getStyleClass().add("danger-button");
+                        ControlosView.acao(desativar, () -> {
+                            var aviso = ContaController.confirmarDesativacao(vista, alvo.getEmail(), true);
+                            if (aviso.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+                            ControlosView.executarConta(vista, desativar, estado,
+                                    () -> conta.servicos().contas().desativarContaPersistida(sessao, alvo.getId()),
+                                    resultado -> atualizar.fire());
+                        });
+                        risco.getChildren().add(desativar);
                     }
                     linhas.getChildren().add(linha);
                 }
@@ -99,11 +117,11 @@ final class AdministracaoController {
     private void abrirFormulario(BorderPane vista, VBox formulario,
                                  ConsultaUtilizadoresService.DadosUtilizador alvo, Button atualizar) {
         boolean criar = alvo == null;
-        var nome = new TextField(criar ? "" : alvo.getNome());
-        var email = new TextField(criar ? "" : alvo.getEmail());
-        var nif = new TextField(criar ? "" : alvo.getNif());
-        var senha = new PasswordField();
-        var perfil = new ComboBox<String>();
+        TextField nome = new TextField(criar ? "" : alvo.getNome());
+        TextField email = new TextField(criar ? "" : alvo.getEmail());
+        TextField nif = new TextField(criar ? "" : alvo.getNif());
+        PasswordField senha = new PasswordField();
+        ComboBox<String> perfil = new ComboBox<String>();
         perfil.getItems().addAll(TipoUtilizador.DESIGNACAO_ADULTO, TipoUtilizador.DESIGNACAO_ADMINISTRADOR);
         perfil.getSelectionModel().selectFirst();
         nome.setId("admin-nome");
@@ -115,13 +133,13 @@ final class AdministracaoController {
         email.setPromptText("E-mail");
         ValidacaoCampos.configurarNifPessoal(nif);
         senha.setPromptText("Palavra-passe");
-        for (var campo : java.util.List.of(nome, email, nif, senha)) campo.getStyleClass().add("soft-field");
-        var campos = new FlowPane(10, 6, nome, email, nif);
+        for (TextField campo : java.util.List.of(nome, email, nif, senha)) campo.getStyleClass().add("soft-field");
+        FlowPane campos = new FlowPane(10, 6, nome, email, nif);
         if (criar) campos.getChildren().addAll(senha, perfil);
-        var aviso = ControlosView.mensagem("");
-        var guardar = new Button(criar ? "Criar conta" : "Guardar alterações");
+        Label aviso = ControlosView.mensagem("");
+        Button guardar = new Button(criar ? "Criar conta" : "Guardar alterações");
         guardar.getStyleClass().add("outline-button");
-        var sessao = conta.sessao().orElseThrow();
+        Sessao sessao = conta.sessao().orElseThrow();
         ControlosView.acao(guardar, () -> {
             String novoNome = nome.getText();
             String novoEmail = email.getText();
@@ -130,7 +148,7 @@ final class AdministracaoController {
             String designacao = perfil.getValue();
             senha.clear();
             ControlosView.executarConta(vista, guardar, aviso, () -> {
-                var servico = conta.servicos().contas();
+                GestaoContasService servico = conta.servicos().contas();
                 if (criar) {
                     return servico.criarContaPersistida(sessao, novoNome, novoEmail, novoNif,
                             palavraPasse, tipo(designacao));
@@ -138,7 +156,7 @@ final class AdministracaoController {
                 return servico.editarContaPersistida(sessao, alvo.getId(), novoNome, novoEmail, novoNif);
             }, resultado -> atualizar.fire());
         });
-        var cancelar = ControlosView.botao("Cancelar", () -> formulario.getChildren().clear());
+        Button cancelar = ControlosView.botao("Cancelar", () -> formulario.getChildren().clear());
         formulario.getChildren().setAll(new Label(criar ? "Nova conta" : "Editar " + alvo.getEmail()),
                 campos, new FlowPane(10, 6, guardar, cancelar), aviso);
         nome.requestFocus();
@@ -146,7 +164,7 @@ final class AdministracaoController {
 
     private void filtrar(VBox linhas, String texto) {
         String filtro = texto.strip().toLowerCase(Locale.ROOT);
-        for (var linha : linhas.getChildren()) {
+        for (Node linha : linhas.getChildren()) {
             boolean mostrar = linha.getUserData().toString().contains(filtro);
             linha.setVisible(mostrar);
             linha.setManaged(mostrar);

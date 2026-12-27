@@ -10,7 +10,7 @@ nif.segredo=
 nif.limitePedidos=1
 
 # Servidor SMTP com STARTTLS ou SSL/TLS. O utilizador é o endereço do remetente.
-# Para recuperação, definir RECUPERACAO_OTP_HMAC_SECRET no ambiente.
+# Para recuperação, definir RECUPERACAO_OTP_HMAC_SECRET ou usar o ficheiro privado recuperacao.key (ver README).
 # Usar uma chave estável de pelo menos 32 bytes aleatórios codificada em Base64.
 smtp.servidor=smtp.exemplo.pt
 smtp.porta=587

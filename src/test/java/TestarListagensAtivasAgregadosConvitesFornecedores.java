@@ -5,8 +5,8 @@ public class TestarListagensAtivasAgregadosConvitesFornecedores {
             TestesRondaUtil.listarAtivos("com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl", "listarAtivos", "isAtivo");
             String fornecedor = "com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl";
             TestesRondaUtil.listarAtivos(fornecedor, "listarAtivos", "isAtivo");
-            TestesRondaUtil.consulta(fornecedor, "listarPorValidacao", new Class[]{boolean.class}, true);
-            TestesRondaUtil.consulta(fornecedor, "listarPorValidacao", new Class[]{boolean.class}, false);
+            TestesRondaUtil.consulta(fornecedor, "listarPorValidacao", new Class<?>[]{boolean.class}, true);
+            TestesRondaUtil.consulta(fornecedor, "listarPorValidacao", new Class<?>[]{boolean.class}, false);
         });
     }
 }

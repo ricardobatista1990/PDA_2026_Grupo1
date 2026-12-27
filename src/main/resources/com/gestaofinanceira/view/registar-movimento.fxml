@@ -22,8 +22,8 @@
             <VBox spacing="10" styleClass="card">
                 <Label text="Dados do movimento" styleClass="section-title" wrapText="true"/>
                 <VBox id="movement-destination-row" spacing="4" visible="false" managed="false">
-                    <Label text="Em que agregado queres registar a despesa? (obrigatório)" styleClass="caption, muted" wrapText="true"/>
-                    <ComboBox id="movement-destination" promptText="Escolher agregado" accessibleText="Agregado da despesa" maxWidth="Infinity" styleClass="soft-field"/>
+                    <Label text="Em que agregado queres registar o gasto? (obrigatório)" styleClass="caption, muted" wrapText="true"/>
+                    <ComboBox id="movement-destination" promptText="Escolher agregado" accessibleText="Agregado do gasto" maxWidth="Infinity" styleClass="soft-field"/>
                 </VBox>
                 <GridPane hgap="12" vgap="10" styleClass="form-grid">
                     <VBox spacing="4"><Label text="Tipo (obrigatório)" styleClass="caption, muted"/><ComboBox id="movement-type" promptText="Selecionar tipo" maxWidth="Infinity" styleClass="soft-field"/></VBox>
@@ -33,7 +33,7 @@
                         </HBox></VBox>
                     <VBox spacing="4" GridPane.rowIndex="1"><Label text="Descrição (obrigatória)" styleClass="caption, muted"/><TextField id="movement-description" promptText="Compras do mês" styleClass="soft-field"/></VBox>
                     <VBox spacing="4" GridPane.rowIndex="1" GridPane.columnIndex="1"><Label text="Valor em euros (obrigatório)" styleClass="caption, muted"/><TextField id="movement-amount" promptText="0,00" styleClass="soft-field"/></VBox>
-                    <VBox spacing="4" GridPane.rowIndex="2"><Label text="Rubrica (obrigatória)" styleClass="caption, muted"/><ComboBox id="movement-rubric" promptText="Selecionar rubrica" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                    <VBox spacing="4" GridPane.rowIndex="2"><Label text="Categoria (obrigatória)" styleClass="caption, muted"/><ComboBox id="movement-rubric" promptText="Selecionar categoria" maxWidth="Infinity" styleClass="soft-field"/></VBox>
                     <VBox spacing="4" GridPane.rowIndex="2" GridPane.columnIndex="1"><Label text="Nome comercial (opcional)" styleClass="caption, muted"/><TextField id="movement-commercial-name" promptText="Ex.: Mercado Central" styleClass="soft-field"/></VBox>
                     <VBox id="supplier-panel" spacing="8" GridPane.rowIndex="3"><Label text="NIF do fornecedor (opcional)" styleClass="caption, muted"/></VBox>
                     <VBox spacing="8" GridPane.rowIndex="3" GridPane.columnIndex="1">
@@ -42,20 +42,20 @@
                             <Button id="movement-pdf" text="Escolher PDF" styleClass="outline-button"/>
                             <Button id="movement-pdf-remove" text="Retirar anexo" visible="false" managed="false" styleClass="text-link"/>
                         </FlowPane>
-                        <Label id="movement-ocr-status" wrapText="true" text="Revê os dados antes de os aplicar." styleClass="caption, muted"/>
+                        <Label id="movement-ocr-status" minWidth="0" wrapText="true" text="O PDF será anexado ao guardar o movimento." styleClass="caption, muted"/>
+                        <Label id="movement-pdf-feedback" minWidth="0" wrapText="true" managed="false" styleClass="caption, muted"/>
                     </VBox>
                 </GridPane>
                 <Label wrapText="true" text="Nota (opcional) · visível a quem pode consultar este movimento" styleClass="caption, muted"/>
                 <TextArea id="movement-note" prefRowCount="2" wrapText="true"/>
-                <CheckBox id="movement-necessary" text="Marcar esta despesa como necessária"/>
+                <CheckBox id="movement-necessary" text="Marcar este gasto como necessário"/>
             </VBox>
             <TitledPane id="movement-options" text="Opções adicionais · recorrência e partilha" expanded="false" styleClass="optional-section">
                 <content><GridPane hgap="16" vgap="16" styleClass="responsive-grid">
                     <VBox spacing="8" styleClass="card"><Label text="Recorrência" styleClass="section-title"/><Label text="Frequência" styleClass="caption, muted"/><ComboBox id="movement-recurrence" maxWidth="Infinity" styleClass="soft-field"/><Label text="Data de fim da série" styleClass="caption, muted"/><DatePicker id="movement-end-date" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                    <VBox spacing="8" styleClass="card" GridPane.columnIndex="1"><Label text="Partilha e divisão" styleClass="section-title"/><CheckBox id="movement-share-toggle" text="Dividir esta despesa com o agregado"/><Label text="Método de divisão" styleClass="caption, muted"/><ComboBox id="movement-split" maxWidth="Infinity" styleClass="soft-field"/><CheckBox id="movement-visible" text="Visível para os outros membros do agregado" selected="true"/><Label text="A visibilidade controla quem pode consultar o movimento; não altera a divisão." wrapText="true" styleClass="caption, muted"/></VBox>
+                    <VBox spacing="8" styleClass="card" GridPane.columnIndex="1"><Label text="Partilha e divisão" styleClass="section-title"/><CheckBox id="movement-share-toggle" text="Dividir este gasto com o agregado"/><Label text="Método de divisão" styleClass="caption, muted"/><ComboBox id="movement-split" maxWidth="Infinity" styleClass="soft-field"/><CheckBox id="movement-visible" text="Visível para os outros membros do agregado" selected="true"/><Label text="A visibilidade controla quem pode consultar o movimento; não altera a divisão." wrapText="true" styleClass="caption, muted"/></VBox>
                 </GridPane></content>
             </TitledPane>
-            <Label id="movement-locked" visible="false" managed="false" wrapText="true" styleClass="soft-summary, negative" text="Movimento não guardado. Confirma a data do documento e consulta o gestor sobre o fecho do período."/>
             <Label id="movement-form-status" wrapText="true" styleClass="small, muted"/><FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-movements" text="Cancelar" styleClass="outline-button"/><Button id="movement-save" text="Rever movimento" styleClass="action-button"/></FlowPane>
         </VBox>
     </VBox></center>

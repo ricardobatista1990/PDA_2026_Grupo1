@@ -1,6 +1,7 @@
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDao;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
+
 import java.util.List;
 
 /** Testa a idempotência de reabrir apenas num fecho já reaberto; não altera dados. */

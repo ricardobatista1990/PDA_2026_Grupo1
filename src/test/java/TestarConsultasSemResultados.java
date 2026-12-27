@@ -1,5 +1,6 @@
 import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
+
 import java.util.Optional;
 
 /** Verifica que consultas sem correspondências devolvem coleções/opcionais vazios, nunca null. */

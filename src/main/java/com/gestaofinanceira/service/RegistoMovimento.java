@@ -17,9 +17,9 @@ public final class RegistoMovimento {
 
     public static Movimento comNota(String nota, String notaOriginal, Supplier<Movimento> operacao) {
         return DatabaseConnection.inTransaction(() -> {
-            var movimento = operacao.get();
+            Movimento movimento = operacao.get();
             if (nota == null) return movimento;
-            var dao = new NotaMovimentoDao();
+            NotaMovimentoDao dao = new NotaMovimentoDao();
             if (notaOriginal != null && !notaOriginal.equals(dao.ler(movimento.getId()))) {
                 throw new IllegalStateException("A nota foi alterada noutra sessão. Volta a abrir o movimento.");
             }
@@ -30,10 +30,10 @@ public final class RegistoMovimento {
 
     public static List<Movimento> serieComNota(String nota, Supplier<List<Movimento>> operacao) {
         return DatabaseConnection.inTransaction(() -> {
-            var serie = operacao.get();
-            var dao = new NotaMovimentoDao();
+            List<Movimento> serie = operacao.get();
+            NotaMovimentoDao dao = new NotaMovimentoDao();
             if (!nota.isBlank()) {
-                for (var movimento : serie) dao.guardar(movimento.getId(), nota);
+                for (Movimento movimento : serie) dao.guardar(movimento.getId(), nota);
             }
             return serie;
         });

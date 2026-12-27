@@ -66,7 +66,7 @@ public final class LinhaOrcamento implements EntidadeIdentificavel {
         this(null, orcamentoAnual, rubrica, valorPrevisto, percentagemRendimento);
         exigirOrcamentoEditavel();
         if (!rubrica.isAtivo()) {
-            throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" está desativada.");
+            throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" está desativada.");
         }
     }
 
@@ -79,19 +79,19 @@ public final class LinhaOrcamento implements EntidadeIdentificavel {
         ValidacaoId.validar(id);
         this.id = id;
         this.orcamentoAnual = Objects.requireNonNull(orcamentoAnual, "O orçamento anual é obrigatório.");
-        this.rubrica = Objects.requireNonNull(rubrica, "A rubrica é obrigatória.");
+        this.rubrica = Objects.requireNonNull(rubrica, "A categoria é obrigatória.");
         this.valorPrevisto = validarValor(valorPrevisto);
         this.percentagemRendimento = validarPercentagem(percentagemRendimento);
     }
 
     private static BigDecimal validarValor(BigDecimal valor) {
-        Objects.requireNonNull(valor, "O valor previsto é obrigatório.");
-        BigDecimal normalizado = paraDuasCasas(valor, "O valor previsto");
+        Objects.requireNonNull(valor, "O valor orçamentado é obrigatório.");
+        BigDecimal normalizado = paraDuasCasas(valor, "O valor orçamentado");
         if (normalizado.signum() < 0) {
-            throw new IllegalArgumentException("O valor previsto não pode ser negativo.");
+            throw new IllegalArgumentException("O valor orçamentado não pode ser negativo.");
         }
         if (normalizado.compareTo(VALOR_MAXIMO) > 0) {
-            throw new IllegalArgumentException("O valor previsto não pode ser superior a " + VALOR_MAXIMO + ".");
+            throw new IllegalArgumentException("O valor orçamentado não pode ser superior a " + VALOR_MAXIMO + ".");
         }
         return normalizado;
     }

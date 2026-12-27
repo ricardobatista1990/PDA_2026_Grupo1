@@ -1,6 +1,9 @@
 package com.gestaofinanceira.service;
 
 import com.gestaofinanceira.model.integracao.ConfiguracaoServicoEmail;
+
+import java.util.Properties;
+
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
@@ -8,13 +11,11 @@ import jakarta.mail.Transport;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
-import java.util.Properties;
-
 final class EnvioSmtp {
     private EnvioSmtp() {}
 
     static void enviar(ConfiguracaoServicoEmail config, NotificacaoService.EmailEnviado email) {
-        var smtp = new Properties();
+        Properties smtp = new Properties();
         smtp.setProperty("mail.smtp.host", config.getServidor());
         smtp.setProperty("mail.smtp.port", String.valueOf(config.getPorta()));
         smtp.setProperty("mail.smtp.auth", "true");
@@ -32,9 +33,9 @@ final class EnvioSmtp {
             case NENHUMA -> throw new IllegalStateException("Configura STARTTLS ou SSL/TLS para enviar e-mail.");
         }
         try {
-            var mensagem = new MimeMessage(Session.getInstance(smtp));
+            MimeMessage mensagem = new MimeMessage(Session.getInstance(smtp));
             mensagem.setFrom(new InternetAddress(config.getUtilizador(), true));
-            var destino = new InternetAddress(email.getDestinatario(), true);
+            InternetAddress destino = new InternetAddress(email.getDestinatario(), true);
             if (destino.isGroup()) throw new IllegalArgumentException("Indica um único endereço de e-mail.");
             mensagem.setRecipient(Message.RecipientType.TO, destino);
             mensagem.setSubject(email.getAssunto(), "UTF-8");

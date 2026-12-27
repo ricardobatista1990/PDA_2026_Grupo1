@@ -20,37 +20,45 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
 
     // DATETIME guarda segundos inteiros. Evita arredondar o fecho para o segundo seguinte.
     @Override
-    public FechoMensal inserir(FechoMensal f) {
+    public FechoMensal inserir(FechoMensal fechoMensal) {
         String sql = "INSERT INTO fecho_mensal (agregado_id, ano, mes, data_fecho, data_reabertura) VALUES (?, ?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setLong(1, f.getAgregado().getId());
-            ps.setInt(2, f.getAno());
-            ps.setInt(3, f.getMes());
-            ps.setTimestamp(4, Timestamp.valueOf(f.getDataFecho().withNano(0)));
-            if (f.getDataReabertura() == null) ps.setNull(5, Types.TIMESTAMP); else ps.setTimestamp(5, Timestamp.valueOf(f.getDataReabertura().withNano(0)));
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (!rs.next()) {
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setLong(1, fechoMensal.getAgregado().getId());
+            instrucao.setInt(2, fechoMensal.getAno());
+            instrucao.setInt(3, fechoMensal.getMes());
+            instrucao.setTimestamp(4, Timestamp.valueOf(fechoMensal.getDataFecho().withNano(0)));
+            if (fechoMensal.getDataReabertura() == null) {
+                instrucao.setNull(5, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(5, Timestamp.valueOf(fechoMensal.getDataReabertura().withNano(0)));
+            }
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (!resultado.next()) {
                     throw new DaoException("O MySQL não devolveu o ID do fecho.");
                 }
-                f.setId(rs.getLong(1));
+                fechoMensal.setId(resultado.getLong(1));
             }
-            return f;
+            return fechoMensal;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir FechoMensal", e);
         }
     }
 
     @Override
-    public boolean atualizar(FechoMensal f) {
+    public boolean atualizar(FechoMensal fechoMensal) {
         String sql = "UPDATE fecho_mensal SET data_fecho = ?, data_reabertura = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.valueOf(f.getDataFecho().withNano(0)));
-            if (f.getDataReabertura() == null) ps.setNull(2, Types.TIMESTAMP); else ps.setTimestamp(2, Timestamp.valueOf(f.getDataReabertura().withNano(0)));
-            ps.setLong(3, f.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setTimestamp(1, Timestamp.valueOf(fechoMensal.getDataFecho().withNano(0)));
+            if (fechoMensal.getDataReabertura() == null) {
+                instrucao.setNull(2, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(2, Timestamp.valueOf(fechoMensal.getDataReabertura().withNano(0)));
+            }
+            instrucao.setLong(3, fechoMensal.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar FechoMensal", e);
         }
@@ -58,11 +66,11 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
 
     @Override
     public Optional<FechoMensal> procurarPorId(Long id) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE f.id = ?")) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT + "WHERE f.id = ?")) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar FechoMensal por ID", e);
@@ -71,13 +79,14 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
 
     @Override
     public Optional<FechoMensal> procurarPorAgregadoAnoMes(Long agregadoId, int ano, int mes) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE f.agregado_id = ? AND f.ano = ? AND f.mes = ?")) {
-            ps.setLong(1, agregadoId);
-            ps.setInt(2, ano);
-            ps.setInt(3, mes);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(
+                     BASE_SELECT + "WHERE f.agregado_id = ? AND f.ano = ? AND f.mes = ?")) {
+            instrucao.setLong(1, agregadoId);
+            instrucao.setInt(2, ano);
+            instrucao.setInt(3, mes);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar FechoMensal por agregado, ano e mês", e);
@@ -87,11 +96,12 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
     @Override
     public List<FechoMensal> listarPorAgregado(Long agregadoId) {
         List<FechoMensal> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE f.agregado_id = ? ORDER BY f.ano DESC, f.mes DESC")) {
-            ps.setLong(1, agregadoId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(
+                     BASE_SELECT + "WHERE f.agregado_id = ? ORDER BY f.ano DESC, f.mes DESC")) {
+            instrucao.setLong(1, agregadoId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) lista.add(mapear(resultado));
             }
             return lista;
         } catch (SQLException e) {
@@ -102,10 +112,10 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
     @Override
     public List<FechoMensal> listarTodos() {
         List<FechoMensal> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "ORDER BY f.ano DESC, f.mes DESC");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT + "ORDER BY f.ano DESC, f.mes DESC");
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar FechoMensal", e);
@@ -122,30 +132,30 @@ public class FechoMensalDaoImpl implements FechoMensalDao {
     public boolean reabrir(Long id) {
         String sql = "UPDATE fecho_mensal SET data_reabertura = CURRENT_TIMESTAMP " +
                 "WHERE id = ? AND data_reabertura IS NULL";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao reabrir FechoMensal", e);
         }
     }
 
-    private FechoMensal mapear(ResultSet rs) throws SQLException {
+    private FechoMensal mapear(ResultSet resultado) throws SQLException {
         Agregado agregado = new Agregado(
-                rs.getLong("a_id"),
-                rs.getString("a_nome"),
-                rs.getTimestamp("a_data_criacao").toLocalDateTime(),
-                rs.getBoolean("a_ativo")
+                resultado.getLong("a_id"),
+                resultado.getString("a_nome"),
+                resultado.getTimestamp("a_data_criacao").toLocalDateTime(),
+                resultado.getBoolean("a_ativo")
         );
-        Timestamp dtReab = rs.getTimestamp("data_reabertura");
+        Timestamp dataReabertura = resultado.getTimestamp("data_reabertura");
         return new FechoMensal(
-                rs.getLong("id"),
+                resultado.getLong("id"),
                 agregado,
-                rs.getInt("ano"),
-                rs.getInt("mes"),
-                rs.getTimestamp("data_fecho").toLocalDateTime(),
-                dtReab != null ? dtReab.toLocalDateTime() : null
+                resultado.getInt("ano"),
+                resultado.getInt("mes"),
+                resultado.getTimestamp("data_fecho").toLocalDateTime(),
+                dataReabertura != null ? dataReabertura.toLocalDateTime() : null
         );
     }
 }

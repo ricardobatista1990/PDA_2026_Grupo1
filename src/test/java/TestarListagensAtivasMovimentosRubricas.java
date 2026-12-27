@@ -4,7 +4,7 @@ public class TestarListagensAtivasMovimentosRubricas {
             TestesRondaUtil.listarAtivos("com.gestaofinanceira.dao.movimentos.DespesaRecorrenteDaoImpl", "listarAtivas", "isAtiva");
             TestesRondaUtil.listarAtivos("com.gestaofinanceira.dao.rubrica.RubricaDaoImpl", "listarAtivas", "isAtivo");
             TestesRondaUtil.listarAtivos("com.gestaofinanceira.dao.integracao.ConfiguracaoApiDaoImpl", "listarAtivas", "isAtivo");
-            TestesRondaUtil.consulta("com.gestaofinanceira.dao.integracao.ConfiguracaoServicoEmailDaoImpl", "procurarAtiva", new Class[]{});
+            TestesRondaUtil.consulta("com.gestaofinanceira.dao.integracao.ConfiguracaoServicoEmailDaoImpl", "procurarAtiva", new Class<?>[]{});
         });
     }
 }

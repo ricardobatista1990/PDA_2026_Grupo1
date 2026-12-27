@@ -1,0 +1,571 @@
+diff --git a/src/main/java/com/gestaofinanceira/controller/orcamento/OrcamentoService.java b/src/main/java/com/gestaofinanceira/controller/orcamento/OrcamentoService.java
+index 2795d01..1ff1bf9 100644
+--- a/src/main/java/com/gestaofinanceira/controller/orcamento/OrcamentoService.java
++++ b/src/main/java/com/gestaofinanceira/controller/orcamento/OrcamentoService.java
+@@ -25,4 +25,5 @@ import java.math.BigDecimal;
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Objects;
+ import java.util.Optional;
+@@ -108,4 +109,66 @@ public final class OrcamentoService {
+     }
+
++    public record OrcamentosComLinhas(List<OrcamentoAnual> ativos, List<LinhaOrcamento> linhas) {}
++
++    /** A Visão geral e a Análise usam a mesma participação e o mesmo catálogo para todos os anos. */
++    public OrcamentosComLinhas consultarComLinhas(Long agregadoId) {
++        return DatabaseConnection.inTransaction(() -> {
++            Membro membro = exigirParticipacao(agregadoId, false);
++            List<OrcamentoAnual> ativos = consultarOrcamentos(membro, orcamentoDao.listarPorAgregado(agregadoId));
++            if (ativos.isEmpty()) return new OrcamentosComLinhas(ativos, List.of());
++            return new OrcamentosComLinhas(ativos, consultarLinhas(membro, ativos, rubricaDao.listarTodos()));
++        });
++    }
++
++    public enum ConsultaAno { RESUMO, DETALHE, GESTAO }
++
++    public record OrcamentoDoAno(List<OrcamentoAnual> ativos, OrcamentoAnual orcamento,
++                                 List<LinhaOrcamento> linhas, List<Rubrica> rubricasAtivas) {}
++
++    /** Só o resumo passa ao ano ativo mais recente quando o ano pedido não está disponível. */
++    public OrcamentoDoAno consultarAno(Long agregadoId, int ano, ConsultaAno consulta) {
++        Objects.requireNonNull(consulta, "Indica o tipo de consulta.");
++        return DatabaseConnection.inTransaction(() -> {
++            boolean gerir = consulta == ConsultaAno.GESTAO;
++            Membro membro = exigirParticipacao(agregadoId, gerir);
++            List<OrcamentoAnual> todos = orcamentoDao.listarPorAgregado(agregadoId);
++            List<OrcamentoAnual> ativos = consultarOrcamentos(membro, todos);
++            // O gestor pode reativar o rascunho do ano pedido, mas as linhas continuam ocultas.
++            OrcamentoAnual escolhido = null;
++            for (OrcamentoAnual plano : gerir ? todos : ativos) {
++                if (plano.getAno() == ano) {
++                    escolhido = plano;
++                    break;
++                }
++            }
++            if (escolhido == null && consulta == ConsultaAno.RESUMO && !ativos.isEmpty()) {
++                escolhido = ativos.get(0); // O DAO devolve os anos por ordem decrescente.
++            }
++            if (escolhido == null || !escolhido.isAtivo()) {
++                return new OrcamentoDoAno(ativos, escolhido, List.of(), List.of());
++            }
++            List<Rubrica> catalogo = rubricaDao.listarTodos();
++            List<LinhaOrcamento> linhas = consultarLinhas(membro, List.of(escolhido), catalogo);
++            List<Rubrica> disponiveis = new ArrayList<>();
++            if (gerir && escolhido.isEditavel() && !escolhido.isConfirmado()) {
++                for (Rubrica rubrica : catalogo) {
++                    if (rubrica.isAtivo()) disponiveis.add(rubrica);
++                }
++            }
++            return new OrcamentoDoAno(ativos, escolhido, linhas, List.copyOf(disponiveis));
++        });
++    }
++
++    private List<LinhaOrcamento> consultarLinhas(Membro membro, List<OrcamentoAnual> orcamentos,
++                                                 List<Rubrica> catalogo) {
++        Map<Long, List<LinhaOrcamento>> porOrcamento = linhaDao.listarPorOrcamentos(orcamentos, catalogo);
++        List<LinhaOrcamento> linhas = new ArrayList<>();
++        // A ordem dos anos é a dos orçamentos autorizados, independentemente da ordem do IN.
++        for (OrcamentoAnual plano : orcamentos) {
++            linhas.addAll(consultarDetalhe(membro, plano, porOrcamento.get(plano.getId())));
++        }
++        return List.copyOf(linhas);
++    }
++
+     /** O gestor pode recuperar o rascunho desativado que ainda ocupa o ano no MySQL. */
+     public Optional<OrcamentoAnual> consultarParaGestao(Long agregadoId, int ano) {
+@@ -120,5 +183,5 @@ public final class OrcamentoService {
+             OrcamentoAnual orcamento = carregarOrcamento(orcamentoId, false);
+             Membro membro = exigirParticipacao(orcamento.getAgregado().getId(), false);
+-            return consultarDetalhe(membro, orcamento, linhaDao.listarPorOrcamento(orcamentoId));
++            return consultarLinhas(membro, List.of(orcamento), rubricaDao.listarTodos());
+         });
+     }
+diff --git a/src/main/java/com/gestaofinanceira/dao/alertas/ConfiguracaoAlertasDaoImpl.java b/src/main/java/com/gestaofinanceira/dao/alertas/ConfiguracaoAlertasDaoImpl.java
+index e2054fa..bcf9fe5 100644
+--- a/src/main/java/com/gestaofinanceira/dao/alertas/ConfiguracaoAlertasDaoImpl.java
++++ b/src/main/java/com/gestaofinanceira/dao/alertas/ConfiguracaoAlertasDaoImpl.java
+@@ -72,4 +72,13 @@ public class ConfiguracaoAlertasDaoImpl implements ConfiguracaoAlertasDao {
+     @Override
+     public Optional<ConfiguracaoAlertas> procurarPorMembro(Long membroId) {
++        return lerConfiguracao(membroId, null);
++    }
++
++    /** Reutiliza o membro do painel. Os limiares são sempre lidos da base de dados. */
++    public Optional<ConfiguracaoAlertas> lerParaPainel(Membro membro) {
++        return lerConfiguracao(membro.getId(), membro);
++    }
++
++    private Optional<ConfiguracaoAlertas> lerConfiguracao(Long membroId, Membro membro) {
+         String sql = "SELECT id, membro_id, limiar_aviso, limiar_excesso, ativo FROM configuracao_alertas WHERE membro_id = ?";
+         try (Connection ligacao = DatabaseConnection.getConnection();
+@@ -77,5 +86,6 @@ public class ConfiguracaoAlertasDaoImpl implements ConfiguracaoAlertasDao {
+             instrucao.setLong(1, membroId);
+             try (ResultSet resultado = instrucao.executeQuery()) {
+-                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
++                if (!resultado.next()) return Optional.empty();
++                return Optional.of(membro == null ? mapear(resultado) : mapear(resultado, membro));
+             }
+         } catch (SQLException e) {
+@@ -113,4 +123,8 @@ public class ConfiguracaoAlertasDaoImpl implements ConfiguracaoAlertasDao {
+         Membro membro = membroDao.procurarPorId(resultado.getLong("membro_id"))
+                 .orElseThrow(() -> new DaoException("Membro não encontrado"));
++        return mapear(resultado, membro);
++    }
++
++    private ConfiguracaoAlertas mapear(ResultSet resultado, Membro membro) throws SQLException {
+         return new ConfiguracaoAlertas(
+                 resultado.getLong("id"),
+diff --git a/src/main/java/com/gestaofinanceira/dao/membro/MembroDao.java b/src/main/java/com/gestaofinanceira/dao/membro/MembroDao.java
+index 11d8cb0..bc95073 100644
+--- a/src/main/java/com/gestaofinanceira/dao/membro/MembroDao.java
++++ b/src/main/java/com/gestaofinanceira/dao/membro/MembroDao.java
+@@ -2,10 +2,13 @@ package com.gestaofinanceira.dao.membro;
+
+ import com.gestaofinanceira.dao.GenericDao;
++import com.gestaofinanceira.model.agregado.Agregado;
+ import com.gestaofinanceira.model.membro.Membro;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Optional;
+
+ public interface MembroDao extends GenericDao<Membro> {
+     List<Membro> listarPorAgregado(Long agregadoId);
++    Map<Long, List<Membro>> listarPorAgregados(List<Agregado> agregados);
+     List<Membro> listarPorUtilizador(Long utilizadorId);
+     /** Muda o estado apenas se a participação ainda estiver pendente e sem saída. */
+diff --git a/src/main/java/com/gestaofinanceira/dao/membro/MembroDaoImpl.java b/src/main/java/com/gestaofinanceira/dao/membro/MembroDaoImpl.java
+index 7f2843c..e7f081d 100644
+--- a/src/main/java/com/gestaofinanceira/dao/membro/MembroDaoImpl.java
++++ b/src/main/java/com/gestaofinanceira/dao/membro/MembroDaoImpl.java
+@@ -22,4 +22,5 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
+ import java.sql.*;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.HashMap;
+ import java.util.List;
+@@ -173,4 +174,32 @@ public class MembroDaoImpl implements MembroDao {
+     }
+
++    @Override
++    public Map<Long, List<Membro>> listarPorAgregados(List<Agregado> agregados) {
++        if (agregados.isEmpty()) return Map.of();
++        // As referências só são partilhadas dentro desta leitura, incluindo a conta presente em vários grupos.
++        Referencias referencias = new Referencias();
++        Map<Long, List<Membro>> membros = new HashMap<>();
++        String parametros = String.join(", ", Collections.nCopies(agregados.size(), "?"));
++        String sql = "SELECT * FROM membro WHERE agregado_id IN (" + parametros + ") ORDER BY agregado_id, data_entrada";
++        try (Connection ligacao = DatabaseConnection.getConnection();
++             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
++            int indice = 1;
++            for (Agregado agregado : agregados) {
++                instrucao.setLong(indice++, agregado.getId());
++                referencias.agregadoPorId.put(agregado.getId(), agregado);
++                membros.put(agregado.getId(), new ArrayList<>());
++            }
++            try (ResultSet resultado = instrucao.executeQuery()) {
++                while (resultado.next()) {
++                    Membro membro = mapear(resultado, referencias);
++                    membros.get(membro.getAgregado().getId()).add(membro);
++                }
++            }
++            return membros;
++        } catch (SQLException e) {
++            throw new DaoException("Erro ao listar os membros dos agregados da conta", e);
++        }
++    }
++
+     @Override
+     public List<Membro> listarPorUtilizador(Long utilizadorId) {
+diff --git a/src/main/java/com/gestaofinanceira/dao/orcamento/LinhaOrcamentoDao.java b/src/main/java/com/gestaofinanceira/dao/orcamento/LinhaOrcamentoDao.java
+index e3103d0..e7e8b8c 100644
+--- a/src/main/java/com/gestaofinanceira/dao/orcamento/LinhaOrcamentoDao.java
++++ b/src/main/java/com/gestaofinanceira/dao/orcamento/LinhaOrcamentoDao.java
+@@ -3,9 +3,14 @@ package com.gestaofinanceira.dao.orcamento;
+ import com.gestaofinanceira.dao.GenericDao;
+ import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
++import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
++import com.gestaofinanceira.model.rubrica.Rubrica;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Optional;
+
+ public interface LinhaOrcamentoDao extends GenericDao<LinhaOrcamento> {
+     List<LinhaOrcamento> listarPorOrcamento(Long orcamentoAnualId);
++    /** Agrupa as linhas por ID usando os orçamentos e o catálogo já lidos na transação. */
++    Map<Long, List<LinhaOrcamento>> listarPorOrcamentos(List<OrcamentoAnual> orcamentos, List<Rubrica> rubricas);
+     Optional<LinhaOrcamento> procurarPorOrcamentoERubrica(Long orcamentoAnualId, Long rubricaId);
+ }
+diff --git a/src/main/java/com/gestaofinanceira/dao/orcamento/LinhaOrcamentoDaoImpl.java b/src/main/java/com/gestaofinanceira/dao/orcamento/LinhaOrcamentoDaoImpl.java
+index b4e0f8f..e48b99e 100644
+--- a/src/main/java/com/gestaofinanceira/dao/orcamento/LinhaOrcamentoDaoImpl.java
++++ b/src/main/java/com/gestaofinanceira/dao/orcamento/LinhaOrcamentoDaoImpl.java
+@@ -12,4 +12,5 @@ import com.gestaofinanceira.model.rubrica.Rubrica;
+ import java.sql.*;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.HashMap;
+ import java.util.List;
+@@ -19,4 +20,8 @@ import java.util.Optional;
+ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
+
++    private static final String BASE_SELECT =
++            "SELECT id, orcamento_anual_id, rubrica_id, valor_previsto, percentagem_rendimento FROM linha_orcamento";
++    private static final String POR_ORCAMENTO = BASE_SELECT + " WHERE orcamento_anual_id = ?";
++
+     private final OrcamentoAnualDao orcamentoDao = new OrcamentoAnualDaoImpl();
+     private final RubricaDao rubricaDao = new RubricaDaoImpl();
+@@ -63,5 +68,5 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
+     @Override
+     public Optional<LinhaOrcamento> procurarPorId(Long id) {
+-        String sql = "SELECT id, orcamento_anual_id, rubrica_id, valor_previsto, percentagem_rendimento FROM linha_orcamento WHERE id = ?";
++        String sql = BASE_SELECT + " WHERE id = ?";
+         try (Connection ligacao = DatabaseConnection.getConnection();
+              PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+@@ -77,6 +82,5 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
+     @Override
+     public Optional<LinhaOrcamento> procurarPorOrcamentoERubrica(Long orcamentoAnualId, Long rubricaId) {
+-        String sql = "SELECT id, orcamento_anual_id, rubrica_id, valor_previsto, percentagem_rendimento FROM linha_orcamento " +
+-                     "WHERE orcamento_anual_id = ? AND rubrica_id = ?";
++        String sql = POR_ORCAMENTO + " AND rubrica_id = ?";
+         try (Connection ligacao = DatabaseConnection.getConnection();
+              PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+@@ -93,7 +97,6 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
+     @Override
+     public List<LinhaOrcamento> listarPorOrcamento(Long orcamentoAnualId) {
+-        String sql = "SELECT id, orcamento_anual_id, rubrica_id, valor_previsto, percentagem_rendimento FROM linha_orcamento WHERE orcamento_anual_id = ?";
+         try (Connection ligacao = DatabaseConnection.getConnection();
+-             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
++             PreparedStatement instrucao = ligacao.prepareStatement(POR_ORCAMENTO)) {
+             instrucao.setLong(1, orcamentoAnualId);
+             try (ResultSet resultado = instrucao.executeQuery()) {
+@@ -105,9 +108,41 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
+     }
+
++    @Override
++    public Map<Long, List<LinhaOrcamento>> listarPorOrcamentos(List<OrcamentoAnual> orcamentos, List<Rubrica> rubricas) {
++        if (orcamentos.isEmpty()) return Map.of();
++        Map<Long, List<LinhaOrcamento>> porOrcamento = new HashMap<>();
++        Referencias referencias = new Referencias();
++        referencias.incluirRubricas(rubricas);
++        String sql = POR_ORCAMENTO;
++        if (orcamentos.size() > 1) {
++            String parametros = String.join(", ", Collections.nCopies(orcamentos.size(), "?"));
++            // Mantém a ordem da chave única das linhas dentro de cada orçamento.
++            sql = BASE_SELECT + " WHERE orcamento_anual_id IN (" + parametros + ")"
++                    + " ORDER BY orcamento_anual_id, rubrica_id";
++        }
++        try (Connection ligacao = DatabaseConnection.getConnection();
++             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
++            int indice = 1;
++            for (OrcamentoAnual orcamento : orcamentos) {
++                instrucao.setLong(indice++, orcamento.getId());
++                referencias.orcamentoPorId.put(orcamento.getId(), orcamento);
++                porOrcamento.put(orcamento.getId(), new ArrayList<>());
++            }
++            try (ResultSet resultado = instrucao.executeQuery()) {
++                while (resultado.next()) {
++                    LinhaOrcamento linha = mapear(resultado, referencias);
++                    porOrcamento.get(linha.getOrcamentoAnual().getId()).add(linha);
++                }
++            }
++            return porOrcamento;
++        } catch (SQLException e) {
++            throw new DaoException("Erro ao listar linhas dos orçamentos", e);
++        }
++    }
++
+     @Override
+     public List<LinhaOrcamento> listarTodos() {
+-        String sql = "SELECT id, orcamento_anual_id, rubrica_id, valor_previsto, percentagem_rendimento FROM linha_orcamento";
+         try (Connection ligacao = DatabaseConnection.getConnection();
+-             PreparedStatement instrucao = ligacao.prepareStatement(sql);
++             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT);
+              ResultSet resultado = instrucao.executeQuery()) {
+             return lerLista(resultado);
+@@ -121,7 +156,5 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
+         Referencias referencias = new Referencias();
+         // Inclui rubricas desativadas que ainda fazem parte do histórico.
+-        for (Rubrica rubrica : rubricaDao.listarTodos()) {
+-            referencias.rubricaPorId.put(rubrica.getId(), rubrica);
+-        }
++        referencias.incluirRubricas(rubricaDao.listarTodos());
+         while (resultado.next()) lista.add(mapear(resultado, referencias));
+         return lista;
+@@ -145,4 +178,10 @@ public class LinhaOrcamentoDaoImpl implements LinhaOrcamentoDao {
+         final Map<Long, OrcamentoAnual> orcamentoPorId = new HashMap<>();
+         final Map<Long, Rubrica> rubricaPorId = new HashMap<>();
++
++        void incluirRubricas(List<Rubrica> rubricas) {
++            for (Rubrica rubrica : rubricas) {
++                rubricaPorId.put(rubrica.getId(), rubrica);
++            }
++        }
+     }
+
+diff --git a/src/main/java/com/gestaofinanceira/service/AgregadoService.java b/src/main/java/com/gestaofinanceira/service/AgregadoService.java
+index 6df7050..79dd326 100644
+--- a/src/main/java/com/gestaofinanceira/service/AgregadoService.java
++++ b/src/main/java/com/gestaofinanceira/service/AgregadoService.java
+@@ -33,4 +33,5 @@ import java.util.Collections;
+ import java.util.IdentityHashMap;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Objects;
+ import java.util.Optional;
+@@ -232,8 +233,8 @@ public final class AgregadoService {
+         return DatabaseConnection.inTransaction(() -> {
+             Utilizador conta = exigirContaPersistida();
+-            MembroDaoImpl membrosDao = new MembroDaoImpl();
+             List<Agregado> agregadosDaConta = new AgregadoDaoImpl().listarPorUtilizador(conta.getId());
++            Map<Long, List<Membro>> membrosPorGrupo = new MembroDaoImpl().listarPorAgregados(agregadosDaConta);
+             for (Agregado agregado : agregadosDaConta) {
+-                validarEObterGestorAtivo(agregado, membrosDao.listarPorAgregado(agregado.getId()));
++                validarEObterGestorAtivo(agregado, membrosPorGrupo.get(agregado.getId()));
+             }
+             return List.copyOf(agregadosDaConta);
+@@ -241,4 +242,24 @@ public final class AgregadoService {
+     }
+
++    /** Reutiliza a leitura dos membros para validar o gestor e preparar cada detalhe partilhado. */
++    public List<DetalheAgregado> listarAgregadosPartilhadosPersistidos(Long pessoalId) {
++        return DatabaseConnection.inTransaction(() -> {
++            Long utilizadorId = exigirContaPersistida().getId();
++            List<Agregado> daConta = new AgregadoDaoImpl().listarPorUtilizador(utilizadorId);
++            Map<Long, List<Membro>> membrosPorGrupo = new MembroDaoImpl().listarPorAgregados(daConta);
++            List<DetalheAgregado> partilhados = new ArrayList<>();
++            for (Agregado agregado : daConta) {
++                List<Membro> participacoes = membrosPorGrupo.get(agregado.getId());
++                if (agregado.getId().equals(pessoalId)) {
++                    validarEObterGestorAtivo(agregado, participacoes);
++                    continue;
++                }
++                DetalheAgregado detalhe = detalhePersistido(agregado, participacoes, utilizadorId);
++                if (!detalhe.isIndividual()) partilhados.add(detalhe);
++            }
++            return List.copyOf(partilhados);
++        });
++    }
++
+     public DetalheAgregado consultarAgregadoPersistido(Long agregadoId) {
+         return DatabaseConnection.inTransaction(() -> {
+@@ -248,27 +269,31 @@ public final class AgregadoService {
+                     .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+             List<Membro> participacoes = new MembroDaoImpl().listarPorAgregado(agregadoId);
+-            List<Membro> membrosAtivos = new ArrayList<>();
+-            boolean contaParticipa = false;
+-            for (Membro membro : participacoes) {
+-                if (membro.isAtivo()) {
+-                    membrosAtivos.add(membro);
+-                    if (conta.getId().equals(membro.getUtilizador().getId())) {
+-                        contaParticipa = true;
+-                    }
++            return detalhePersistido(agregado, participacoes, conta.getId());
++        });
++    }
++
++    private DetalheAgregado detalhePersistido(Agregado agregado, List<Membro> participacoes, Long utilizadorId) {
++        List<Membro> membrosAtivos = new ArrayList<>();
++        boolean contaParticipa = false;
++        for (Membro membro : participacoes) {
++            if (membro.isAtivo()) {
++                membrosAtivos.add(membro);
++                if (utilizadorId.equals(membro.getUtilizador().getId())) {
++                    contaParticipa = true;
+                 }
+             }
+-            if (!contaParticipa) {
+-                throw new SecurityException("Apenas membros ativos podem consultar este agregado.");
+-            }
+-            Membro gestor = validarEObterGestorAtivo(agregado, participacoes);
+-            boolean eGestor = conta.getId().equals(gestor.getUtilizador().getId());
+-            List<Membro> copias = new ArrayList<>();
+-            for (Membro membro : membrosAtivos) {
+-                boolean proprio = conta.getId().equals(membro.getUtilizador().getId());
+-                copias.add(CopiasAgregado.copiarMembro(membro, eGestor || proprio));
+-            }
+-            return new DetalheAgregado(agregado, CopiasAgregado.copiarMembro(gestor, eGestor), copias,
+-                    agregadosDao.isPessoal(agregadoId));
+-        });
++        }
++        if (!contaParticipa) {
++            throw new SecurityException("Apenas membros ativos podem consultar este agregado.");
++        }
++        Membro gestor = validarEObterGestorAtivo(agregado, participacoes);
++        boolean eGestor = utilizadorId.equals(gestor.getUtilizador().getId());
++        List<Membro> copias = new ArrayList<>();
++        for (Membro membro : membrosAtivos) {
++            boolean proprio = utilizadorId.equals(membro.getUtilizador().getId());
++            copias.add(CopiasAgregado.copiarMembro(membro, eGestor || proprio));
++        }
++        return new DetalheAgregado(agregado, CopiasAgregado.copiarMembro(gestor, eGestor), copias,
++                new AgregadoDaoImpl().isPessoal(agregado.getId()));
+     }
+
+diff --git a/src/main/java/com/gestaofinanceira/view/AgregadosController.java b/src/main/java/com/gestaofinanceira/view/AgregadosController.java
+index b572bb2..d3ada3c 100644
+--- a/src/main/java/com/gestaofinanceira/view/AgregadosController.java
++++ b/src/main/java/com/gestaofinanceira/view/AgregadosController.java
+@@ -73,13 +73,8 @@ final class AgregadosController {
+         if (conta.temPessoal()) pessoal = conta.membroPersistido().getAgregado().getId();
+
+-        List<Agregado> partilhados = new ArrayList<>();
+-        for (Agregado grupo : servico.listarAgregadosPersistidos()) {
+-            if (!grupo.getId().equals(pessoal)) partilhados.add(grupo);
+-        }
+-
++        List<DetalheAgregado> partilhados = servico.listarAgregadosPartilhadosPersistidos(pessoal);
+         Long utilizadorId = conta.sessao().orElseThrow().getUtilizador().getId();
+         List<Grupo> resultado = new ArrayList<>();
+-        for (Agregado grupo : partilhados) {
+-            DetalheAgregado detalhe = servico.consultarAgregadoPersistido(grupo.getId());
++        for (DetalheAgregado detalhe : partilhados) {
+             Membro proprio = procurarParticipacao(detalhe, utilizadorId);
+             boolean escolhido = partilhados.size() == 1;
+@@ -87,5 +82,5 @@ final class AgregadosController {
+                 escolhido = anterior.getId().equals(proprio.getId());
+             }
+-            if (escolhido) conta.atualizarRecorrencias(grupo.getId());
++            if (escolhido) conta.atualizarRecorrencias(detalhe.getAgregado().getId());
+             resultado.add(new Grupo(detalhe, proprio, escolhido));
+         }
+diff --git a/src/main/java/com/gestaofinanceira/view/FormularioMovimento.java b/src/main/java/com/gestaofinanceira/view/FormularioMovimento.java
+index c9ff55d..c2bab24 100644
+--- a/src/main/java/com/gestaofinanceira/view/FormularioMovimento.java
++++ b/src/main/java/com/gestaofinanceira/view/FormularioMovimento.java
+@@ -116,5 +116,5 @@ final class FormularioMovimento {
+         estado.managedProperty().bind(estado.textProperty().isNotEmpty());
+         guardar.setDisable(true);
+-        ControlosView.carregarPagina(vista, this::carregarCatalogos, this::mostrarCatalogos);
++        ControlosView.carregarPagina(vista, conta.usaPersistencia(), this::carregarCatalogos, this::mostrarCatalogos);
+     }
+
+diff --git a/src/main/java/com/gestaofinanceira/view/MovimentosController.java b/src/main/java/com/gestaofinanceira/view/MovimentosController.java
+index 78a952b..7a880ef 100644
+--- a/src/main/java/com/gestaofinanceira/view/MovimentosController.java
++++ b/src/main/java/com/gestaofinanceira/view/MovimentosController.java
+@@ -1654,5 +1654,5 @@ final class MovimentosController {
+         List<ConfiguracaoAlertas> configuracoes = conta.usaPersistencia()
+                 ? servicos().configuracaoDao
+-                    .procurarPorMembro(membro.getId()).stream().toList()
++                    .lerParaPainel(membro).stream().toList()
+                 : List.<ConfiguracaoAlertas>of();
+         return alertas.configuracaoDoMembro(membro, configuracoes);
+diff --git a/src/main/java/com/gestaofinanceira/view/OrcamentosController.java b/src/main/java/com/gestaofinanceira/view/OrcamentosController.java
+index b9c6661..11770c5 100644
+--- a/src/main/java/com/gestaofinanceira/view/OrcamentosController.java
++++ b/src/main/java/com/gestaofinanceira/view/OrcamentosController.java
+@@ -2,4 +2,7 @@ package com.gestaofinanceira.view;
+
+ import com.gestaofinanceira.controller.orcamento.OrcamentoService;
++import com.gestaofinanceira.controller.orcamento.OrcamentoService.ConsultaAno;
++import com.gestaofinanceira.controller.orcamento.OrcamentoService.OrcamentoDoAno;
++import com.gestaofinanceira.controller.orcamento.OrcamentoService.OrcamentosComLinhas;
+ import com.gestaofinanceira.controller.orcamento.PropostaOrcamentoService;
+ import com.gestaofinanceira.controller.orcamento.ResumoOrcamento;
+@@ -110,25 +113,19 @@ final class OrcamentosController {
+     }
+
+-    private List<OrcamentoAnual> planosAtivos() {
+-        List<OrcamentoAnual> ativos = new ArrayList<>();
+-        for (OrcamentoAnual plano : planosPessoais()) {
+-            if (plano.isAtivo()) {
+-                ativos.add(plano);
+-            }
++    private OrcamentosComLinhas linhasDosPlanos() {
++        if (movimentos.usaPersistencia()) {
++            return orcamentosPersistidos().consultarComLinhas(movimentos.membro().getAgregado().getId());
+         }
+-        return List.copyOf(ativos);
+-    }
+-
+-    private List<LinhaOrcamento> linhasDosPlanos(List<OrcamentoAnual> planos) {
++        List<OrcamentoAnual> ativos = planosPessoais();
+         List<LinhaOrcamento> resultado = new ArrayList<>();
+-        for (OrcamentoAnual plano : planos) {
++        for (OrcamentoAnual plano : ativos) {
+             resultado.addAll(consultarLinhas(plano));
+         }
+-        return List.copyOf(resultado);
++        return new OrcamentosComLinhas(ativos, List.copyOf(resultado));
+     }
+
+     List<LinhaOrcamento> linhasPessoais() {
+         if (movimentos.usaPersistencia()) {
+-            return linhasDosPlanos(planosAtivos());
++            return linhasDosPlanos().linhas();
+         }
+         Agregado agregado = movimentos.membro().getAgregado();
+@@ -151,6 +148,6 @@ final class OrcamentosController {
+
+     private DadosAnalise lerAnalise() {
+-        List<OrcamentoAnual> ativos = planosAtivos();
+-        return new DadosAnalise(ativos, movimentos.lerAnalise(linhasDosPlanos(ativos)));
++        OrcamentosComLinhas planos = linhasDosPlanos();
++        return new DadosAnalise(planos.ativos(), movimentos.lerAnalise(planos.linhas()));
+     }
+
+@@ -221,8 +218,14 @@ final class OrcamentosController {
+
+     private DadosPlano lerPlano(boolean gerir) {
++        if (movimentos.usaPersistencia()) {
++            OrcamentoDoAno dados = orcamentosPersistidos().consultarAno(movimentos.membro().getAgregado().getId(),
++                    periodo.getYear(), gerir ? ConsultaAno.GESTAO : ConsultaAno.DETALHE);
++            OrcamentoAnual plano = dados.orcamento();
++            boolean podeImportar = gerir && plano != null && plano.isEditavel() && !plano.isConfirmado()
++                    && planoDoAno(dados.ativos(), plano.getAno() - 1) != null;
++            return new DadosPlano(plano, dados.linhas(), podeImportar, dados.rubricasAtivas());
++        }
+         OrcamentoAnual plano = gerir ? planoParaGestao() : planoDoAno(planosPessoais(), periodo.getYear());
+         boolean editar = gerir && plano != null && plano.isEditavel() && !plano.isConfirmado();
+-        boolean podeImportar = editar && movimentos.usaPersistencia()
+-                && planoDoAno(planosPessoais(), plano.getAno() - 1) != null;
+         List<LinhaOrcamento> linhasDoAno = List.of();
+         if (plano != null && plano.isAtivo()) {
+@@ -230,5 +233,5 @@ final class OrcamentosController {
+         }
+         List<Rubrica> rubricasAtivas = editar ? movimentos.catalogo().listar(false) : List.of();
+-        return new DadosPlano(plano, linhasDoAno, podeImportar, rubricasAtivas);
++        return new DadosPlano(plano, linhasDoAno, false, rubricasAtivas);
+     }
+
+@@ -248,12 +251,24 @@ final class OrcamentosController {
+
+     private DadosResumo lerResumo(YearMonth pedido) {
+-        List<OrcamentoAnual> planos = new ArrayList<>(planosPessoais());
+-        planos.sort(Comparator.comparingInt(OrcamentoAnual::getAno).reversed());
+-        OrcamentoAnual plano = planoDoAno(planos, pedido.getYear());
+-        if (plano == null && !planos.isEmpty()) {
+-            plano = planos.get(0);
++        List<OrcamentoAnual> planos;
++        OrcamentoAnual plano;
++        List<LinhaOrcamento> linhasDoAno;
++        if (movimentos.usaPersistencia()) {
++            OrcamentoDoAno ano = orcamentosPersistidos().consultarAno(movimentos.membro().getAgregado().getId(),
++                    pedido.getYear(), ConsultaAno.RESUMO);
++            planos = ano.ativos();
++            plano = ano.orcamento();
++            linhasDoAno = ano.linhas();
++        } else {
++            planos = new ArrayList<>(planosPessoais());
++            planos.sort(Comparator.comparingInt(OrcamentoAnual::getAno).reversed());
++            plano = planoDoAno(planos, pedido.getYear());
++            if (plano == null && !planos.isEmpty()) {
++                plano = planos.get(0);
++            }
++            linhasDoAno = consultarLinhas(plano);
+         }
+         YearMonth referencia = plano == null ? pedido : pedido.withYear(plano.getAno());
+-        DadosPlano dados = new DadosPlano(plano, consultarLinhas(plano), false, List.of());
++        DadosPlano dados = new DadosPlano(plano, linhasDoAno, false, List.of());
+         return new DadosResumo(dados, List.copyOf(planos), referencia);
+     }
+@@ -509,7 +524,4 @@ final class OrcamentosController {
+     private OrcamentoAnual planoParaGestao() {
+         Agregado agregado = movimentos.membro().getAgregado();
+-        if (movimentos.usaPersistencia()) {
+-            return orcamentosPersistidos().consultarParaGestao(agregado.getId(), periodo.getYear()).orElse(null);
+-        }
+         for (OrcamentoAnual plano : planos) {
+             if (plano.getAgregado() == agregado && plano.getAno() == periodo.getYear()) {

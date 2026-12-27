@@ -7,6 +7,7 @@
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.FlowPane?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.RowConstraints?>
@@ -14,7 +15,7 @@
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 
-<!-- Dashboard pessoal · Fidelidade Codex · dados da demonstração do Figma -->
+<!-- Visão geral pessoal e do agregado. Os valores de exemplo são apenas para a pré-visualização. -->
 <BorderPane xmlns:fx="http://javafx.com/fxml/1" prefWidth="1440" prefHeight="900"
             minWidth="0" stylesheets="@margem.css" styleClass="margem">
     <left><fx:include source="sidebar.fxml"/></left>
@@ -30,7 +31,9 @@
                         <Label id="header-profile" text="R" accessibleRole="BUTTON" accessibleText="Menu de perfil e definições" styleClass="avatar"/>
                     </HBox>
                 </HBox>
-                <ComboBox id="dashboard-period" accessibleText="Período da visão geral" promptText="Ano atual" prefWidth="184" visibleRowCount="8" styleClass="soft-field, dashboard-period"/>
+                <FlowPane id="dashboard-filters" alignment="CENTER_LEFT" hgap="12" vgap="8">
+                    <ComboBox id="dashboard-period" accessibleText="Período da visão geral" promptText="Ano atual" prefWidth="184" visibleRowCount="8" styleClass="soft-field, dashboard-period"/>
+                </FlowPane>
             </VBox>
             <!-- A ordem destes sete blocos também é a ordem de leitura em janela estreita. -->
             <GridPane id="dashboard-grid" hgap="16" vgap="20" VBox.vgrow="ALWAYS">
@@ -47,7 +50,7 @@
                 <VBox styleClass="card, metric">
                     <Label id="dashboard-difference-title" text="Desvio orçamental" styleClass="small, muted"/>
                     <Label id="dashboard-difference" text="−4 830,00 €" styleClass="metric-value"/>
-                    <Label id="dashboard-difference-help" text="Saldo acima do previsto" wrapText="true" styleClass="caption"/>
+                    <Label id="dashboard-difference-help" text="Saldo acima do orçamentado" wrapText="true" styleClass="caption"/>
                 </VBox>
                 <VBox GridPane.columnIndex="1" styleClass="card, metric">
                     <Label id="dashboard-balance-title" text="Saldo do ano" styleClass="small, muted"/>
@@ -79,7 +82,7 @@
                             <Label text="17 nov · Alimentação" styleClass="caption"/>
                         </VBox>
                         <Region HBox.hgrow="ALWAYS"/>
-                        <Label text="−42,50 €" minWidth="0" maxWidth="Infinity" wrapText="true"/>
+                        <Label text="−42,50 €" minWidth="0" maxWidth="Infinity" wrapText="true" styleClass="transaction-value"/>
                     </HBox>
                     <HBox id="dashboard-transaction-salary" accessibleRole="BUTTON" accessibleText="Abrir detalhe do movimento Salário" focusTraversable="true" alignment="CENTER_LEFT" spacing="13" styleClass="transaction">
                         <StackPane styleClass="transaction-icon"><ImageView fitWidth="24" fitHeight="24" preserveRatio="true"><Image url="@icons/salario.png"/></ImageView></StackPane>
@@ -88,7 +91,7 @@
                             <Label text="15 nov · Trabalho" styleClass="caption"/>
                         </VBox>
                         <Region HBox.hgrow="ALWAYS"/>
-                        <Label text="+1.200,00 €" minWidth="0" maxWidth="Infinity" wrapText="true" styleClass="positive"/>
+                        <Label text="+1.200,00 €" minWidth="0" maxWidth="Infinity" wrapText="true" styleClass="transaction-value, positive"/>
                     </HBox>
                     <Region VBox.vgrow="ALWAYS"/>
                     <Button id="go-movements" text="Ver todos os movimentos" wrapText="true" maxWidth="Infinity" styleClass="outline-button"/>
@@ -99,21 +102,21 @@
                         <VBox alignment="CENTER_LEFT" spacing="8" prefWidth="180" minWidth="0" HBox.hgrow="ALWAYS">
                             <HBox alignment="CENTER_LEFT" spacing="4">
                                 <ImageView fitWidth="16" fitHeight="16" preserveRatio="true"><Image url="@icons/receitas.png"/></ImageView>
-                                <Label text="Rendimentos" styleClass="caption"/>
+                                <Label text="Rendimentos" minWidth="0" wrapText="true" styleClass="caption"/>
                             </HBox>
                             <Label id="dashboard-income" text="26 400,00 €" minWidth="0" maxWidth="Infinity" wrapText="true"/>
                         </VBox>
                         <VBox alignment="CENTER_LEFT" spacing="8" prefWidth="180" minWidth="0" HBox.hgrow="ALWAYS" styleClass="summary-column">
                             <HBox alignment="CENTER_LEFT" spacing="4">
                                 <ImageView fitWidth="16" fitHeight="16" preserveRatio="true"><Image url="@icons/despesas.png"/></ImageView>
-                                <Label text="Gastos" styleClass="caption"/>
+                                <Label text="Gastos" minWidth="0" wrapText="true" styleClass="caption"/>
                             </HBox>
                             <Label id="dashboard-expenses" text="12 220,00 €" minWidth="0" maxWidth="Infinity" wrapText="true"/>
                         </VBox>
                         <VBox alignment="CENTER_LEFT" spacing="8" prefWidth="180" minWidth="0" HBox.hgrow="ALWAYS" styleClass="summary-column">
                             <HBox alignment="CENTER_LEFT" spacing="4">
                                 <ImageView fitWidth="16" fitHeight="16" preserveRatio="true"><Image url="@icons/previsao.png"/></ImageView>
-                                <Label id="dashboard-forecast-title" text="Previsão" wrapText="true" styleClass="caption"/>
+                                <Label id="dashboard-forecast-title" text="Gasto previsto" minWidth="0" wrapText="true" styleClass="caption"/>
                             </HBox>
                             <Label id="dashboard-forecast" text="13 435,00 €" minWidth="0" maxWidth="Infinity" wrapText="true"/>
                         </VBox>

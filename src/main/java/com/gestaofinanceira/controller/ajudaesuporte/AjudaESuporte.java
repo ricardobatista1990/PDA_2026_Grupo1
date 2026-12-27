@@ -1,11 +1,11 @@
 package com.gestaofinanceira.controller.ajudaesuporte;
 
-import java.util.Objects;
-
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.CategoriaAjuda;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.FaqItem;
 import com.gestaofinanceira.controller.ajudaesuporte.AjudaESuporteService.PedidoSuporte;
 import com.gestaofinanceira.service.Sessao;
+
+import java.util.Objects;
 
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -394,9 +394,9 @@ public class AjudaESuporte {
             cbCategoria.getSelectionModel().clearSelection();
             return;
         }
-        for (CategoriaAjuda op : cbCategoria.getItems()) {
-            if (categoriaId.equals(op.id())) {
-                cbCategoria.setValue(op);
+        for (CategoriaAjuda categoria : cbCategoria.getItems()) {
+            if (categoriaId.equals(categoria.id())) {
+                cbCategoria.setValue(categoria);
                 return;
             }
         }

@@ -1,7 +1,6 @@
 package com.gestaofinanceira.service.gerirconvites;
 
-import com.gestaofinanceira.service.AgregadoService;
-
+import com.gestaofinanceira.dao.AvisoDao;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
@@ -12,19 +11,21 @@ import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
+import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.convite.EstadoConvite;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
-import com.gestaofinanceira.model.utilizador.TipoUtilizador;
-import com.gestaofinanceira.service.ConviteService;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.CatalogoNotificacoes;
-import com.gestaofinanceira.service.NotificacaoService;
-import com.gestaofinanceira.model.agregado.Agregado;
-import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AgregadoService;
+import com.gestaofinanceira.service.AgregadoService.DetalheAgregado;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.CatalogoNotificacoes;
+import com.gestaofinanceira.service.ConviteService;
+import com.gestaofinanceira.service.NotificacaoService;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -33,34 +34,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Gerir convites do agregado (PK6 · UC43 Convidar membro · UC44 Responder ao convite).
+ * Gere o envio e a resposta a convites (UC43 e UC44). Cada convite pode dar origem a um único membro.
+ * A criança recebe uma conta e uma participação pendente logo no envio. Ao aceitar, essa
+ * participação fica ativa. Para um adulto, a aceitação cria a participação pendente.
  * <p>
- * Esta classe só tem os passos dos casos de uso. O resto está dividido assim:
- * <ul>
- *   <li>{@link PermissoesConvite}: quem pode convidar, a quem, e quem pode responder;</li>
- *   <li>{@link ConviteService}: estados do convite e expiração (já existia);</li>
- *   <li>{@link EmailConvite}: envio do e-mail (usa o contrato {@link EmailConvite.EnvioEmail});</li>
- *   <li>{@link CatalogoConvites}: valores das tabelas de catálogo.</li>
- * </ul>
- * Regras (relatório RF-AGR-02, RF-AGR-03, RF-CRI-01 e SQL M05):
- * <ul>
- *   <li>Criança: o Gestor cria logo a conta e o membro <b>Pendente</b> (ligado ao convite).
- *       Se aceitar fica <b>Ativa</b>; se recusar, a conta é eliminada (lógico: {@code ativo = false}).</li>
- *   <li>Adulto: ao aceitar, é criado o membro <b>Pendente</b> (ligado ao convite), que depois
- *       responde à proposta de orçamento (UC09 a UC11).</li>
- *   <li>Cada convite dá origem, no máximo, a um membro ({@code UNIQUE(convite_id)}).</li>
- * </ul>
- * <b>Contrato dos métodos em memória</b>:
- * <ul>
- *   <li>as listas recebidas ({@code convites}, {@code membros}, {@code utilizadores}) são o
- *       armazenamento: o serviço acrescenta-lhes o que cria. Quando existir o DAO, cada operação
- *       corresponde a uma transação;</li>
- *   <li>cada operação é <b>tudo ou nada</b>: primeiro valida e cria os objetos, depois guarda
- *       (acrescenta às listas) e só no fim envia o e-mail ou muda o estado do convite. Se algum
- *       passo falhar (uma lista que não aceita alterações, o e-mail, o estado do convite), o que
- *       já entrou é retirado ({@link AlteracoesPendentes}) e nada fica a meio;</li>
- *   <li>o e-mail só é enviado depois de o convite estar guardado.</li>
- * </ul>
+ * No MySQL, o convite é confirmado antes do envio do e-mail. Se o envio falhar, o gestor
+ * pode reenviar o mesmo convite. Em memória, {@link AlteracoesPendentes} permite desfazer
+ * as inserções nas listas quando o envio falha.
  */
 public class GerirConvitesService {
 
@@ -121,11 +101,11 @@ public class GerirConvitesService {
     }
 
     private static GerirConvitesService carregarCatalogos(AuthService autenticacao, EmailConvite canal) {
-        var tipos = new TipoUtilizadorDaoImpl();
-        var papeis = new PapelAgregadoDaoImpl();
-        var participacoes = new EstadoParticipacaoDaoImpl();
-        var estados = new EstadoConviteDaoImpl();
-        var catalogo = new CatalogoConvites(
+        TipoUtilizadorDaoImpl tipos = new TipoUtilizadorDaoImpl();
+        PapelAgregadoDaoImpl papeis = new PapelAgregadoDaoImpl();
+        EstadoParticipacaoDaoImpl participacoes = new EstadoParticipacaoDaoImpl();
+        EstadoConviteDaoImpl estados = new EstadoConviteDaoImpl();
+        CatalogoConvites catalogo = new CatalogoConvites(
                 tipos.procurarPorDesignacao(TipoUtilizador.DESIGNACAO_ADULTO).orElseThrow(),
                 tipos.procurarPorDesignacao(TipoUtilizador.DESIGNACAO_CRIANCA).orElseThrow(),
                 papeis.procurarPorDesignacao(PapelAgregado.MEMBRO).orElseThrow(),
@@ -137,7 +117,7 @@ public class GerirConvitesService {
                 estados.procurarPorDesignacao(EstadoConvite.ACEITE).orElseThrow(),
                 estados.procurarPorDesignacao(EstadoConvite.RECUSADO).orElseThrow(),
                 estados.procurarPorDesignacao(EstadoConvite.CANCELADO).orElseThrow());
-        var expirado = estados.procurarPorDesignacao(EstadoConvite.EXPIRADO).orElseThrow();
+        EstadoConvite expirado = estados.procurarPorDesignacao(EstadoConvite.EXPIRADO).orElseThrow();
         return new GerirConvitesService(new ConviteService(expirado), autenticacao,
                 AgregadoService.paraMySql(autenticacao),
                 canal, catalogo, Clock.systemDefaultZone());
@@ -157,9 +137,9 @@ public class GerirConvitesService {
     private Membro bloquearGestor(Long grupoId) {
         new AgregadoDaoImpl().procurarParaAlterar(grupoId).filter(Agregado::isAtivo)
                 .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
-        var conta = exigirContaPersistida(true);
-        var detalhe = agregados.consultarAgregadoPersistido(grupoId);
-        var gestor = detalhe.getGestorAtivo();
+        Utilizador conta = exigirContaPersistida(true);
+        DetalheAgregado detalhe = agregados.consultarAgregadoPersistido(grupoId);
+        Membro gestor = detalhe.getGestorAtivo();
         if (detalhe.isIndividual() || !conta.getId().equals(gestor.getUtilizador().getId())) {
             throw new SecurityException("Só o gestor de um agregado partilhado pode enviar convites.");
         }
@@ -168,29 +148,36 @@ public class GerirConvitesService {
 
     private ResultadoEnvio criarConvite(Long grupoId, String endereco, boolean crianca, String nome, String senha) {
         exigirTransacaoPropria();
-        var envio = DatabaseConnection.inTransaction(() -> {
-            var gestor = bloquearGestor(grupoId);
-            var grupo = gestor.getAgregado();
+        Envio envio = DatabaseConnection.inTransaction(() -> {
+            Membro gestor = bloquearGestor(grupoId);
+            Agregado grupo = gestor.getAgregado();
             String destino = PermissoesConvite.normalizar(endereco);
-            var convites = new ConviteDaoImpl();
-            var membros = new MembroDaoImpl();
+            ConviteDaoImpl convites = new ConviteDaoImpl();
+            MembroDaoImpl membros = new MembroDaoImpl();
             permissoes.validarSemDuplicados(grupo, destino,
                     pendentesNoPrazo(convites, convites.listarPorAgregado(grupoId)), membros.listarPorAgregado(grupoId));
             // O DATETIME do MySQL arredondaria o envio para o futuro a partir de meio segundo.
             // A conta e a participação da criança usam o mesmo instante do convite.
-            var agora = LocalDateTime.now(relogio).withNano(0);
-            var tipo = crianca ? catalogo.getTipoCrianca() : catalogo.getTipoAdulto();
-            var convite = convites.inserir(new Convite(grupoId, tipo, catalogo.getConvitePendente(), destino, agora));
-            if (convite.getId() == null) throw new DaoException("Não foi possível guardar o convite.");
+            LocalDateTime agora = LocalDateTime.now(relogio).withNano(0);
+            TipoUtilizador tipo = crianca ? catalogo.getTipoCrianca() : catalogo.getTipoAdulto();
+            Convite convite = convites.inserir(new Convite(grupoId, tipo, catalogo.getConvitePendente(), destino, agora));
+            if (convite.getId() == null) {
+                throw new DaoException("Não foi possível guardar o convite.");
+            }
             if (crianca) {
-                var contas = new UtilizadorDaoImpl();
-                permissoes.validarEmailSemConta(destino, contas.procurarPorEmail(destino).stream().toList());
-                var conta = contas.inserir(novaCrianca(nome, destino, senha, agora));
+                UtilizadorDaoImpl contas = new UtilizadorDaoImpl();
+                Utilizador existente = contas.procurarPorEmail(destino).orElse(null);
+                if (existente != null) {
+                    permissoes.validarEmailSemConta(destino, List.of(existente));
+                }
+                Utilizador conta = contas.inserir(novaCrianca(nome, destino, senha, agora));
                 membros.inserir(membroCrianca(conta, grupo, convite, agora));
             }
-            new UtilizadorDaoImpl().procurarPorEmail(destino).ifPresent(conta ->
-                    new com.gestaofinanceira.dao.AvisoDao().guardar(conta.getId(),
-                            "Recebeste um convite para o agregado " + grupo.getNome() + "."));
+            Utilizador destinatario = new UtilizadorDaoImpl().procurarPorEmail(destino).orElse(null);
+            if (destinatario != null) {
+                new AvisoDao().guardar(destinatario.getId(),
+                        "Recebeste um convite para o agregado " + grupo.getNome() + ".");
+            }
             return new Envio(convite, gestor);
         });
         return enviarAposConfirmacao(envio);
@@ -198,15 +185,21 @@ public class GerirConvitesService {
 
     public ResultadoEnvio reenviarConvitePersistido(Long grupoId, Long conviteId) {
         exigirTransacaoPropria();
-        var envio = DatabaseConnection.inTransaction(() -> {
-            var gestor = bloquearGestor(grupoId);
-            var dao = new ConviteDaoImpl();
-            var convite = dao.procurarPorId(conviteId).filter(c -> c.getAgregadoId() == grupoId.longValue())
-                    .orElseThrow(() -> new IllegalArgumentException("O convite está indisponível."));
-            if (pendentesNoPrazo(dao, List.of(convite)).isEmpty()) return null;
+        Envio envio = DatabaseConnection.inTransaction(() -> {
+            Membro gestor = bloquearGestor(grupoId);
+            ConviteDaoImpl dao = new ConviteDaoImpl();
+            Convite convite = dao.procurarPorId(conviteId).orElse(null);
+            if (convite == null || convite.getAgregadoId() != grupoId.longValue()) {
+                throw new IllegalArgumentException("O convite está indisponível.");
+            }
+            if (pendentesNoPrazo(dao, List.of(convite)).isEmpty()) {
+                return null;
+            }
             return new Envio(convite, gestor);
         });
-        if (envio == null) throw new IllegalStateException("O convite já não está pendente.");
+        if (envio == null) {
+            throw new IllegalStateException("O convite já não está pendente.");
+        }
         return enviarAposConfirmacao(envio);
     }
 
@@ -219,9 +212,9 @@ public class GerirConvitesService {
     private ResultadoEnvio enviarAposConfirmacao(Envio envio) {
         Long id = envio.convite().getId();
         try {
-            var canal = email;
+            EmailConvite canal = email;
             if (canal == null) {
-                var modelo = DatabaseConnection.inTransaction(() ->
+                TemplateNotificacao modelo = DatabaseConnection.inTransaction(() ->
                         new CatalogoNotificacoes().exigirTemplateUnico(CatalogoNotificacoes.TIPO_CONVITE));
                 canal = new EmailConvite(NotificacaoService.paraSmtp()::enviarEmail, modelo);
             }
@@ -234,7 +227,7 @@ public class GerirConvitesService {
     }
 
     private Utilizador novaCrianca(String nome, String destino, String senha, LocalDateTime agora) {
-        var conta = new Utilizador(catalogo.getTipoCrianca(), nome, destino, AuthService.criarHashPalavraPasse(senha));
+        Utilizador conta = new Utilizador(catalogo.getTipoCrianca(), nome, destino, AuthService.criarHashPalavraPasse(senha));
         conta.setDataRegisto(agora);
         return conta;
     }
@@ -246,56 +239,86 @@ public class GerirConvitesService {
 
     public List<Convite> listarConvitesPendentesPersistidos() {
         return DatabaseConnection.inTransaction(() -> {
-            var conta = exigirContaPersistida(false);
-            var dao = new ConviteDaoImpl();
-            var recebidos = dao.listarPendentesPorEmail(conta.getEmail()).stream()
-                    .filter(convite -> conta.getTipoUtilizador().getId().equals(convite.getTipoUtilizadorId()))
-                    .toList();
+            Utilizador conta = exigirContaPersistida(false);
+            ConviteDaoImpl dao = new ConviteDaoImpl();
+            List<Convite> recebidos = new ArrayList<>();
+            for (Convite convite : dao.listarPendentesPorEmail(conta.getEmail())) {
+                if (conta.getTipoUtilizador().getId().equals(convite.getTipoUtilizadorId())) {
+                    recebidos.add(convite);
+                }
+            }
             return pendentesNoPrazo(dao, recebidos);
         });
     }
 
     public record ConviteRecebido(Long id, String agregado, LocalDate dataEnvio) {}
 
-    /** Só resolve o nome do agregado após filtrar os convites da conta atual. */
+    public record EntradaPendente(String agregado, String nome, boolean propria, boolean temProposta) {}
+    public record CaixaConvites(List<ConviteRecebido> recebidos, List<Convite> enviados,
+                                 List<EntradaPendente> entradas) {}
+
     public List<ConviteRecebido> consultarConvitesRecebidos() {
+        return consultarCaixa(null).recebidos();
+    }
+
+    /** O convidado só vê o nome do grupo. Os dados de terceiros são exclusivos do gestor ativo. */
+    public CaixaConvites consultarCaixa(Long agregadoGerido) {
         return DatabaseConnection.inTransaction(() -> {
-            var dao = new AgregadoDaoImpl();
-            var resultado = new ArrayList<ConviteRecebido>();
-            for (var convite : listarConvitesPendentesPersistidos()) {
-                dao.procurarPorId(convite.getAgregadoId()).filter(Agregado::isAtivo).ifPresent(grupo ->
-                        resultado.add(new ConviteRecebido(convite.getId(), grupo.getNome(),
-                                convite.getDataEnvio().toLocalDate())));
+            Utilizador conta = exigirContaPersistida(false);
+            if (agregadoGerido != null) exigirGestorAtivo(conta, agregadoGerido);
+            ConviteDaoImpl dao = new ConviteDaoImpl();
+            List<ConviteRecebido> recebidos = new ArrayList<>();
+            List<Convite> enviados = new ArrayList<>();
+            List<EntradaPendente> entradas = new ArrayList<>();
+            for (ConviteDaoImpl.Entrada linha : dao.listarEntradas(conta, agregadoGerido)) {
+                Convite convite = linha.convite();
+                if (EstadoConvite.ACEITE.equals(convite.getEstado().getDesignacao())) {
+                    boolean propria = conta.getId().equals(linha.utilizadorId());
+                    entradas.add(new EntradaPendente(linha.agregado(), propria ? null : linha.nome(),
+                            propria, linha.temProposta()));
+                } else if (pendenteNoPrazo(dao, convite)) {
+                    if (convite.getAgregadoId().equals(agregadoGerido)) {
+                        enviados.add(convite);
+                    } else {
+                        recebidos.add(new ConviteRecebido(convite.getId(), linha.agregado(),
+                                convite.getDataEnvio().toLocalDate()));
+                    }
+                }
             }
-            return List.copyOf(resultado);
+            return new CaixaConvites(List.copyOf(recebidos), List.copyOf(enviados), List.copyOf(entradas));
         });
+    }
+
+    private void exigirGestorAtivo(Utilizador conta, Long agregadoId) {
+        Membro gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
+        if (!conta.getId().equals(gestor.getUtilizador().getId())) {
+            throw new SecurityException("Apenas o gestor ativo pode consultar os convites enviados.");
+        }
     }
 
     public List<Convite> listarConvitesEnviadosPendentesPersistidos(Long agregadoId) {
         return DatabaseConnection.inTransaction(() -> {
-            var conta = exigirContaPersistida(false);
-            var gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
-            if (!conta.getId().equals(gestor.getUtilizador().getId())) {
-                throw new SecurityException("Apenas o gestor ativo pode consultar os convites enviados.");
-            }
-            var dao = new ConviteDaoImpl();
+            exigirGestorAtivo(exigirContaPersistida(false), agregadoId);
+            ConviteDaoImpl dao = new ConviteDaoImpl();
             return pendentesNoPrazo(dao, dao.listarPorAgregado(agregadoId));
         });
     }
 
     private List<Convite> pendentesNoPrazo(ConviteDaoImpl dao, List<Convite> convites) {
-        var pendentes = new ArrayList<Convite>();
-        for (var convite : convites) {
-            if (!PermissoesConvite.isPendente(convite)) continue;
-            conviteService.consultarEstado(convite);
-            if (PermissoesConvite.isPendente(convite)) {
-                pendentes.add(convite);
-            } else {
-                // Se entretanto houve resposta, o UPDATE condicional mantém essa decisão.
-                dao.atualizarPendente(convite);
-            }
+        List<Convite> pendentes = new ArrayList<>();
+        for (Convite convite : convites) {
+            if (pendenteNoPrazo(dao, convite)) pendentes.add(convite);
         }
         return List.copyOf(pendentes);
+    }
+
+    private boolean pendenteNoPrazo(ConviteDaoImpl dao, Convite convite) {
+        if (!PermissoesConvite.isPendente(convite)) return false;
+        conviteService.consultarEstado(convite);
+        if (PermissoesConvite.isPendente(convite)) return true;
+        // Se entretanto houve resposta, o UPDATE condicional mantém essa decisão.
+        dao.atualizarPendente(convite);
+        return false;
     }
 
     public void responderConvitePersistido(Long conviteId, boolean aceita) {
@@ -307,81 +330,102 @@ public class GerirConvitesService {
     }
 
     private void alterarConvitePersistido(Long conviteId, EstadoConvite destino) {
-        var convites = new ConviteDaoImpl();
-        var membrosDao = new MembroDaoImpl();
+        ConviteDaoImpl convites = new ConviteDaoImpl();
+        MembroDaoImpl membrosDao = new MembroDaoImpl();
         Long agregadoId = convites.procurarPorId(conviteId)
                 .orElseThrow(() -> new IllegalArgumentException("O convite está indisponível.")).getAgregadoId();
-        var resultado = DatabaseConnection.inTransaction(() -> {
-            var agregado = new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
-                    .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
-            var conta = exigirContaPersistida(true);
-            var convite = convites.procurarPorId(conviteId)
-                    .orElseThrow(() -> new IllegalArgumentException("O convite está indisponível."));
-            var membros = membrosDao.listarPorAgregado(agregadoId);
-            boolean cancelar = EstadoConvite.CANCELADO.equals(destino.getDesignacao());
-            if (cancelar) {
-                var gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
-                if (!conta.getId().equals(gestor.getUtilizador().getId())) {
-                    throw new SecurityException("Apenas o gestor ativo pode cancelar o convite.");
-                }
-            } else {
-                PermissoesConvite.validarDestinatario(convite, conta, agregado, membros);
-            }
+        ResultadoConvite resultado = DatabaseConnection.inTransaction(
+                () -> aplicarAlteracao(convites, membrosDao, agregadoId, conviteId, destino));
 
-            var anterior = convite.getEstado().getDesignacao();
-            var atual = conviteService.consultarEstado(convite).getDesignacao();
-            if (!EstadoConvite.PENDENTE.equals(atual)) {
-                if (!anterior.equals(atual)) {
-                    guardarEstadoConvite(convites, convite);
-                }
-                return new ResultadoConvite(atual, false);
-            }
-
-            boolean encerrarSessao = false;
-            if (EstadoConvite.ACEITE.equals(destino.getDesignacao())) {
-                var membro = prepararAceitacao(convite, conta, agregado, membros);
-                conviteService.responder(convite, destino);
-                if (membro.getId() == null) {
-                    membrosDao.inserir(membro);
-                    if (membro.getId() == null) {
-                        throw new DaoException("O MySQL não devolveu o ID da participação.");
-                    }
-                } else {
-                    membro.setEstadoParticipacao(catalogo.getParticipacaoAtiva());
-                    guardarMembro(membrosDao, membro);
-                }
-            } else {
-                var agora = LocalDateTime.now(relogio);
-                if (isConviteCrianca(convite)) {
-                    exigirPodeEncerrar(convite, membros, agora);
-                }
-                if (cancelar) {
-                    conviteService.cancelar(convite, destino);
-                } else {
-                    conviteService.responder(convite, destino);
-                }
-                if (isConviteCrianca(convite)) {
-                    var membro = membroDoConvite(convite, membros);
-                    if (membro != null) {
-                        boolean contaAtiva = membro.getUtilizador().isAtivo();
-                        encerrarCrianca(convite, membros, agora);
-                        encerrarSessao = !cancelar && conta.getId().equals(membro.getUtilizador().getId());
-                        guardarMembro(membrosDao, membro);
-                        if (contaAtiva && !new UtilizadorDaoImpl().eliminar(membro.getUtilizador().getId())) {
-                            throw new DaoException("Não foi possível desativar a conta da criança.");
-                        }
-                    }
-                }
-            }
-            guardarEstadoConvite(convites, convite);
-            return new ResultadoConvite(null, encerrarSessao);
-        });
+        // Se o prazo terminou, a transação já guardou a expiração antes de comunicarmos o erro.
         if (resultado.estadoEncerrado() != null) {
             throw new IllegalStateException("O convite já está encerrado (" + resultado.estadoEncerrado() + ").");
         }
         if (resultado.encerrarSessao() && autenticacao.temSessaoAtiva()) {
             autenticacao.terminarSessao();
         }
+    }
+
+    private ResultadoConvite aplicarAlteracao(ConviteDaoImpl convites, MembroDaoImpl membrosDao,
+                                              Long agregadoId, Long conviteId, EstadoConvite destino) {
+        Agregado agregado = new AgregadoDaoImpl().procurarParaAlterar(agregadoId).filter(Agregado::isAtivo)
+                .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
+        Utilizador conta = exigirContaPersistida(true);
+        Convite convite = convites.procurarPorId(conviteId)
+                .orElseThrow(() -> new IllegalArgumentException("O convite está indisponível."));
+        List<Membro> membros = membrosDao.listarPorAgregado(agregadoId);
+        boolean cancelar = EstadoConvite.CANCELADO.equals(destino.getDesignacao());
+        if (cancelar) {
+            Membro gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
+            if (!conta.getId().equals(gestor.getUtilizador().getId())) {
+                throw new SecurityException("Apenas o gestor ativo pode cancelar o convite.");
+            }
+        } else {
+            PermissoesConvite.validarDestinatario(convite, conta, agregado, membros);
+        }
+
+        String anterior = convite.getEstado().getDesignacao();
+        String atual = conviteService.consultarEstado(convite).getDesignacao();
+        if (!EstadoConvite.PENDENTE.equals(atual)) {
+            if (!anterior.equals(atual)) {
+                guardarEstadoConvite(convites, convite);
+            }
+            return new ResultadoConvite(atual, false);
+        }
+
+        boolean encerrarSessao = false;
+        if (EstadoConvite.ACEITE.equals(destino.getDesignacao())) {
+            Membro membro = prepararAceitacao(convite, conta, agregado, membros);
+            conviteService.responder(convite, destino);
+            guardarParticipacaoAceite(membrosDao, membro);
+        } else {
+            encerrarSessao = recusarOuCancelar(convite, destino, cancelar, conta, membros, membrosDao);
+        }
+        guardarEstadoConvite(convites, convite);
+        return new ResultadoConvite(null, encerrarSessao);
+    }
+
+    private void guardarParticipacaoAceite(MembroDaoImpl membrosDao, Membro membro) {
+        if (membro.getId() == null) {
+            membrosDao.inserir(membro);
+            if (membro.getId() == null) {
+                throw new DaoException("O MySQL não devolveu o ID da participação.");
+            }
+        } else {
+            membro.setEstadoParticipacao(catalogo.getParticipacaoAtiva());
+            guardarMembro(membrosDao, membro);
+        }
+    }
+
+    private boolean recusarOuCancelar(Convite convite, EstadoConvite destino, boolean cancelar,
+                                      Utilizador conta, List<Membro> membros, MembroDaoImpl membrosDao) {
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        if (isConviteCrianca(convite)) {
+            exigirPodeEncerrar(convite, membros, agora);
+        }
+        if (cancelar) {
+            conviteService.cancelar(convite, destino);
+        } else {
+            conviteService.responder(convite, destino);
+        }
+
+        if (!isConviteCrianca(convite)) {
+            return false;
+        }
+        Membro membro = membroDoConvite(convite, membros);
+        if (membro == null) {
+            return false;
+        }
+
+        // Só terminamos a sessão se a própria criança recusou o convite.
+        boolean contaAtiva = membro.getUtilizador().isAtivo();
+        encerrarCrianca(convite, membros, agora);
+        boolean encerrarSessao = !cancelar && conta.getId().equals(membro.getUtilizador().getId());
+        guardarMembro(membrosDao, membro);
+        if (contaAtiva && !new UtilizadorDaoImpl().eliminar(membro.getUtilizador().getId())) {
+            throw new DaoException("Não foi possível desativar a conta da criança.");
+        }
+        return encerrarSessao;
     }
 
     private record ResultadoConvite(String estadoEncerrado, boolean encerrarSessao) {
@@ -400,12 +444,12 @@ public class GerirConvitesService {
     }
 
     private Utilizador exigirContaPersistida(boolean bloquear) {
-        var conta = autenticacao.obterSessaoAtiva().orElseThrow(
+        Utilizador conta = autenticacao.obterSessaoAtiva().orElseThrow(
                 () -> new SecurityException("Inicia sessão para consultar ou responder a convites.")).getUtilizador();
         if (conta.getId() == null) {
             throw new SecurityException("É necessária uma conta guardada.");
         }
-        var dao = new UtilizadorDaoImpl();
+        UtilizadorDaoImpl dao = new UtilizadorDaoImpl();
         if (bloquear && !dao.bloquearParaAlterar(conta.getId())) {
             throw new SecurityException("A conta está indisponível.");
         }

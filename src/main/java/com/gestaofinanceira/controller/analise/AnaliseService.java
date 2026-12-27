@@ -103,11 +103,11 @@ public class AnaliseService {
             boolean rendimento = isRendimento(rubrica);
             BigDecimal orcamentado = orcamentado(agregado, rubrica, inicio, fim, listaLinhas);
             BigDecimal real = zero();
-            for (Movimento m : listaMov) {
-                if (conta(m, agregado, inicio, fim) && mesmo(m.getRubrica(), rubrica)) {
-                    real = real.add(m.getValor());
-                    if (!rendimento && Boolean.FALSE.equals(m.isNecessario())) {
-                        superfluos = superfluos.add(m.getValor());
+            for (Movimento movimento : listaMov) {
+                if (conta(movimento, agregado, inicio, fim) && mesmo(movimento.getRubrica(), rubrica)) {
+                    real = real.add(movimento.getValor());
+                    if (!rendimento && Boolean.FALSE.equals(movimento.isNecessario())) {
+                        superfluos = superfluos.add(movimento.getValor());
                     }
                 }
             }
@@ -147,12 +147,12 @@ public class AnaliseService {
         YearMonth mes = YearMonth.from(hoje);
         BigDecimal ateHoje = zero();
         if (movimentos != null) {
-            for (Movimento m : movimentos) {
-                if (conta(m, agregado, anual ? mes.withMonth(1) : mes, mes)
-                        && !isRendimento(m.getRubrica())
-                        && (rubrica == null || mesmo(m.getRubrica(), rubrica))
-                        && !m.getDataDocumento().isAfter(hoje)) {
-                    ateHoje = ateHoje.add(m.getValor());
+            for (Movimento movimento : movimentos) {
+                if (conta(movimento, agregado, anual ? mes.withMonth(1) : mes, mes)
+                        && !isRendimento(movimento.getRubrica())
+                        && (rubrica == null || mesmo(movimento.getRubrica(), rubrica))
+                        && !movimento.getDataDocumento().isAfter(hoje)) {
+                    ateHoje = ateHoje.add(movimento.getValor());
                 }
             }
         }
@@ -201,17 +201,17 @@ public class AnaliseService {
                 juntar(rubricas, linha.getRubrica());
             }
         }
-        for (Movimento m : movimentos) {
-            if (conta(m, agregado, inicio, fim)) {
-                juntar(rubricas, m.getRubrica());
+        for (Movimento movimento : movimentos) {
+            if (conta(movimento, agregado, inicio, fim)) {
+                juntar(rubricas, movimento.getRubrica());
             }
         }
         return rubricas;
     }
 
     private static void juntar(List<Rubrica> rubricas, Rubrica rubrica) {
-        for (Rubrica r : rubricas) {
-            if (mesmo(r, rubrica)) {
+        for (Rubrica rubricaDaLista : rubricas) {
+            if (mesmo(rubricaDaLista, rubrica)) {
                 return;
             }
         }
@@ -219,12 +219,12 @@ public class AnaliseService {
     }
 
     /** Ativo, visível (RN-13), do agregado e com data do documento dentro do período (RN-03). */
-    private static boolean conta(Movimento m, Agregado agregado, YearMonth inicio, YearMonth fim) {
-        if (m == null || !Boolean.TRUE.equals(m.isAtivo()) || !Boolean.TRUE.equals(m.isVisivel())
-                || !mesmo(m.getAgregado(), agregado)) {
+    private static boolean conta(Movimento movimento, Agregado agregado, YearMonth inicio, YearMonth fim) {
+        if (movimento == null || !Boolean.TRUE.equals(movimento.isAtivo()) || !Boolean.TRUE.equals(movimento.isVisivel())
+                || !mesmo(movimento.getAgregado(), agregado)) {
             return false;
         }
-        YearMonth mes = YearMonth.from(m.getDataDocumento());
+        YearMonth mes = YearMonth.from(movimento.getDataDocumento());
         return !mes.isBefore(inicio) && !mes.isAfter(fim);
     }
 

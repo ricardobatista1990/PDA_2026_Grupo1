@@ -49,9 +49,9 @@ public class AlertaService {
             throw new IllegalArgumentException("O membro é obrigatório.");
         }
         if (configuracoes != null) {
-            for (ConfiguracaoAlertas c : configuracoes) {
-                if (c != null && c.isAtivo() && mesmo(c.getMembro(), membro)) {
-                    return c;
+            for (ConfiguracaoAlertas configuracao : configuracoes) {
+                if (configuracao != null && configuracao.isAtivo() && mesmo(configuracao.getMembro(), membro)) {
+                    return configuracao;
                 }
             }
         }
@@ -92,9 +92,9 @@ public class AlertaService {
         if (movimentos == null) {
             return total;
         }
-        for (Movimento m : movimentos) {
-            if (conta(m, agregado, rubrica, mes)) {
-                total = total.add(m.getValor());
+        for (Movimento movimento : movimentos) {
+            if (conta(movimento, agregado, rubrica, mes)) {
+                total = total.add(movimento.getValor());
             }
         }
         return total;
@@ -231,21 +231,21 @@ public class AlertaService {
                                               YearMonth fim, List<Movimento> movimentos) {
         exigir(agregado, rubrica, inicio);
         exigir(agregado, rubrica, fim);
-        return movimentos.stream().filter(m -> conta(m, agregado, rubrica, inicio, fim)).toList();
+        return movimentos.stream().filter(movimento -> conta(movimento, agregado, rubrica, inicio, fim)).toList();
     }
 
-    boolean conta(Movimento m, Agregado agregado, Rubrica rubrica, YearMonth mes) {
-        return conta(m, agregado, rubrica, mes, mes);
+    boolean conta(Movimento movimento, Agregado agregado, Rubrica rubrica, YearMonth mes) {
+        return conta(movimento, agregado, rubrica, mes, mes);
     }
 
-    private boolean conta(Movimento m, Agregado agregado, Rubrica rubrica, YearMonth inicio, YearMonth fim) {
-        return m != null
-                && Boolean.TRUE.equals(m.isAtivo())
-                && Boolean.TRUE.equals(m.isVisivel())
-                && mesmo(m.getAgregado(), agregado)
-                && mesmo(m.getRubrica(), rubrica)
-                && !m.getDataDocumento().isBefore(inicio.atDay(1))
-                && !m.getDataDocumento().isAfter(fim.atEndOfMonth());
+    private boolean conta(Movimento movimento, Agregado agregado, Rubrica rubrica, YearMonth inicio, YearMonth fim) {
+        return movimento != null
+                && Boolean.TRUE.equals(movimento.isAtivo())
+                && Boolean.TRUE.equals(movimento.isVisivel())
+                && mesmo(movimento.getAgregado(), agregado)
+                && mesmo(movimento.getRubrica(), rubrica)
+                && !movimento.getDataDocumento().isBefore(inicio.atDay(1))
+                && !movimento.getDataDocumento().isAfter(fim.atEndOfMonth());
     }
 
     /**
@@ -274,12 +274,12 @@ public class AlertaService {
         if (movimentos == null) {
             return List.of();
         }
-        return movimentos.stream().filter(m -> !mesmo(m, novo)).toList();
+        return movimentos.stream().filter(movimento -> !mesmo(movimento, novo)).toList();
     }
 
     private void exigir(Agregado agregado, Rubrica rubrica, YearMonth mes) {
         if (agregado == null || rubrica == null || mes == null) {
-            throw new IllegalArgumentException("O agregado, a rubrica e o mês são obrigatórios.");
+            throw new IllegalArgumentException("O agregado, a categoria e o mês são obrigatórios.");
         }
     }
 }

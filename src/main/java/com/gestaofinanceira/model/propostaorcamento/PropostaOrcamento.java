@@ -146,20 +146,20 @@ public final class PropostaOrcamento {
         BigDecimal rendimentoAnual = exigirRendimento(linhasExistentes);
         BigDecimal aDistribuir = validarPercentagem(percentagemADistribuir, "A percentagem a distribuir");
         if (percentagensPorRubrica == null || percentagensPorRubrica.isEmpty()) {
-            throw new IllegalArgumentException("Escolhe pelo menos uma rubrica de gasto.");
+            throw new IllegalArgumentException("Escolhe pelo menos uma categoria de gasto.");
         }
 
         // 1.º for: só verifica (nada é criado se houver um erro)
         List<Rubrica> rubricasVerificadas = new ArrayList<>();
         BigDecimal somaPercentagens = BigDecimal.ZERO;
         for (Map.Entry<Rubrica, BigDecimal> entrada : percentagensPorRubrica.entrySet()) {
-            Rubrica rubrica = Objects.requireNonNull(entrada.getKey(), "A rubrica é obrigatória.");
+            Rubrica rubrica = Objects.requireNonNull(entrada.getKey(), "A categoria é obrigatória.");
             exigirRubricaDeGastoAtiva(rubrica);
             if (procurarLinha(linhasExistentes, rubrica) != null) {
-                throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
+                throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
             }
             if (contem(rubricasVerificadas, rubrica)) {
-                throw new IllegalArgumentException("A mesma rubrica foi indicada duas vezes.");
+                throw new IllegalArgumentException("A mesma categoria foi indicada duas vezes.");
             }
             rubricasVerificadas.add(rubrica);
             somaPercentagens = somaPercentagens.add(
@@ -201,7 +201,7 @@ public final class PropostaOrcamento {
     private static BigDecimal exigirRendimento(List<LinhaOrcamento> linhas) {
         BigDecimal rendimentoAnual = calcularRendimentoAnual(linhas);
         if (rendimentoAnual.signum() <= 0) {
-            throw new IllegalArgumentException("Indica primeiro os rendimentos previstos (rubricas de Rendimento).");
+            throw new IllegalArgumentException("Indica primeiro os rendimentos orçamentados.");
         }
         return rendimentoAnual;
     }
@@ -224,18 +224,18 @@ public final class PropostaOrcamento {
         List<Rubrica> categorias = new ArrayList<>();
         if (rubricasEscolhidas != null && !rubricasEscolhidas.isEmpty()) {
             for (Rubrica rubrica : rubricasEscolhidas) {
-                Objects.requireNonNull(rubrica, "A rubrica é obrigatória.");
+                Objects.requireNonNull(rubrica, "A categoria é obrigatória.");
                 exigirRubricaDeGastoAtiva(rubrica);
                 if (procurarLinha(linhasExistentes, rubrica) != null) {
-                    throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
+                    throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
                 }
                 if (contem(categorias, rubrica)) {
-                    throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" foi escolhida duas vezes.");
+                    throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" foi escolhida duas vezes.");
                 }
                 categorias.add(rubrica);
             }
         } else {
-            Objects.requireNonNull(todasAsRubricas, "Indica o catálogo de rubricas.");
+            Objects.requireNonNull(todasAsRubricas, "Indica o catálogo de categorias.");
             for (Rubrica rubrica : todasAsRubricas) {
                 if (isGasto(rubrica) && rubrica.isAtivo()
                         && procurarLinha(linhasExistentes, rubrica) == null && !contem(categorias, rubrica)) {
@@ -251,9 +251,9 @@ public final class PropostaOrcamento {
 
     /** Divide em partes iguais; os cêntimos que sobram vão para as primeiras partes. */
     private static List<BigDecimal> repartirEmPartesIguais(BigDecimal total, int partes) {
-        BigDecimal n = BigDecimal.valueOf(partes);
-        BigDecimal base = total.divide(n, CASAS_DECIMAIS, RoundingMode.DOWN);
-        int centimosQueSobram = total.subtract(base.multiply(n)).movePointRight(CASAS_DECIMAIS).intValueExact();
+        BigDecimal numeroDePartes = BigDecimal.valueOf(partes);
+        BigDecimal base = total.divide(numeroDePartes, CASAS_DECIMAIS, RoundingMode.DOWN);
+        int centimosQueSobram = total.subtract(base.multiply(numeroDePartes)).movePointRight(CASAS_DECIMAIS).intValueExact();
         List<BigDecimal> valores = new ArrayList<>();
         for (int i = 0; i < partes; i++) {
             valores.add(i < centimosQueSobram ? base.add(new BigDecimal("0.01")) : base);

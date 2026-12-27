@@ -1,10 +1,11 @@
 package com.gestaofinanceira.service;
 
-import com.gestaofinanceira.dao.utilizador.UtilizadorDao;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDao;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDao.Conta;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
@@ -12,15 +13,11 @@ import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
-import java.security.spec.InvalidKeySpecException;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,18 +25,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
- * Serviço de autenticação, registo de contas, edição de perfil e gestão de sessão em memória
- * (PK1 · UC01, UC02, UC03, UC04 e UC06).
- * Nesta fase opera em memória, sem persistência JDBC/MySQL.
- * <p>
- * As contas registadas geridas por este serviço protegem os dados de perfil (nome, e-mail e NIF),
- * o estado de autenticação, as credenciais, a desativação e a reativação direta, o bloqueio e o
- * tipo de utilizador (exposto através de uma representação imutável em {@code getTipoUtilizador()})
- * contra alterações diretas não autorizadas.
+ * Regista contas, autentica utilizadores e gere o perfil e a sessão (UC01 a UC04 e UC06).
+ * Por exemplo, registarConta opera em memória e registarContaPersistida guarda os dados no MySQL.
+ * As contas registadas só permitem alterar dados protegidos através deste serviço.
  */
 public final class AuthService {
 
@@ -48,13 +40,6 @@ public final class AuthService {
     public static final int MAX_TENTATIVAS_FALHADAS_PADRAO = 5;
     public static final Duration DURACAO_BLOQUEIO_PADRAO = Duration.ofMinutes(15);
 
-    private static final String ALGORITMO_HASH = "PBKDF2WithHmacSHA256";
-    private static final String PREFIXO_HASH = "pbkdf2_sha256";
-    private static final int ITERACOES_HASH = 100_000;
-    private static final int MAX_ITERACOES_HASH = 1_000_000;
-    private static final int TAMANHO_SALT_BYTES = 16;
-    private static final int TAMANHO_CHAVE_BITS = 256;
-    private static final int MAX_TAMANHO_HASH_BYTES = 64;
     private static final int MAX_NOME_AGREGADO = 100;
     private static final String PREFIXO_AGREGADO_PADRAO = "Agregado de ";
     private static final String MENSAGEM_CREDENCIAIS_INVALIDAS = "Credenciais inválidas.";
@@ -66,14 +51,10 @@ public final class AuthService {
             "As tentativas falhadas de uma conta registada são geridas exclusivamente pelo serviço de autenticação.";
     private static final String MENSAGEM_ULTIMO_LOGIN_GERIDO_SERVICO =
             "O último login de uma conta registada é gerido exclusivamente pelo serviço de autenticação.";
-    private static final String MENSAGEM_REATIVACAO_NAO_AUTORIZADA =
-            "A reativação de uma conta registada só é permitida em fluxos autorizados.";
-    private static final String MENSAGEM_DESATIVACAO_NAO_AUTORIZADA =
-            "A desativação de uma conta registada só é permitida em fluxos autorizados.";
+    private static final String MENSAGEM_ESTADO_CONTA_PROTEGIDO =
+            "Não é permitido alterar diretamente o estado de uma conta registada.";
     private static final String MENSAGEM_TIPO_UTILIZADOR_IMUTAVEL =
             "O tipo de utilizador de uma conta registada não pode ser alterado diretamente.";
-
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final TipoUtilizador tipoAdulto;
     private final PapelAgregado papelGestor;
@@ -237,8 +218,7 @@ public final class AuthService {
      * O {@link Utilizador} devolvido preserva a unicidade de e-mail e mantém o índice do serviço
      * sincronizado quando a alteração é confirmada em {@code editarPerfil}.
      * Os dados de perfil ({@code setNome}, {@code setEmail} e {@code setNif}), o estado de
-     * autenticação, as credenciais, a desativação e a reativação direta ({@code desativar},
-     * {@code ativar} e {@code setAtivo}), o bloqueio e o tipo de utilizador (exposto em
+     * autenticação, as credenciais, a desativação, o bloqueio e o tipo de utilizador (exposto em
      * {@code getTipoUtilizador()} como representação imutável) da conta registada ficam protegidos
      * contra alterações diretas não autorizadas.
      *
@@ -266,6 +246,26 @@ public final class AuthService {
         validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
         validarPalavraPasseTexto(palavraPasse);
 
+        String emailNormalizado = validarEmailNovo(email);
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        UtilizadorRegistado utilizador = prepararConta(tipoAdulto, nome, emailNormalizado, nif, agora);
+
+        if (nomeAgregado == null || nomeAgregado.isBlank()) {
+            nomeAgregado = gerarNomeAgregadoPadrao(utilizador.getNome());
+        }
+        Agregado agregado = new Agregado(null, nomeAgregado, agora, true);
+        utilizador.setPalavraPasse(HashPalavraPasse.gerar(palavraPasse));
+        MembroGerido gestor = criarGestor(utilizador, agregado, agora);
+
+        if (persistir) {
+            new ContasMySql().guardar(utilizador, agregado, gestor);
+        } else {
+            guardarRegistoEmMemoria(utilizador, agregado, gestor);
+        }
+        return new ResultadoRegisto(utilizador, agregado, gestor);
+    }
+
+    private String validarEmailNovo(String email) {
         String emailNormalizado = normalizarEmail(email);
         if (emailNormalizado == null) {
             throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
@@ -273,48 +273,34 @@ public final class AuthService {
         if (utilizadoresPorEmail.containsKey(emailNormalizado)) {
             throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
         }
+        return emailNormalizado;
+    }
 
-        LocalDateTime agora = LocalDateTime.now(relogio);
-
-        // Valida primeiro todos os campos de Utilizador e Agregado antes de calcular o hash PBKDF2
+    private UtilizadorRegistado prepararConta(TipoUtilizador tipo, String nome, String email,
+                                              String nif, LocalDateTime agora) {
         UtilizadorRegistado utilizador = new UtilizadorRegistado();
-        utilizador.setTipoUtilizador(tipoAdulto);
+        utilizador.setTipoUtilizador(tipo);
         utilizador.setNome(nome);
-        utilizador.setEmail(emailNormalizado);
+        utilizador.setEmail(email);
         utilizador.setNif(nif);
         utilizador.setDataRegisto(agora);
+        return utilizador;
+    }
 
-        String nomeAgregadoFinal = (nomeAgregado == null || nomeAgregado.isBlank())
-                ? gerarNomeAgregadoPadrao(utilizador.getNome())
-                : nomeAgregado;
+    private MembroGerido criarGestor(UtilizadorRegistado utilizador, Agregado agregado, LocalDateTime agora) {
+        return new MembroGerido(utilizador, agregado, copiarPapel(papelGestor), copiarEstado(estadoAtivo), agora);
+    }
 
-        Agregado agregado = new Agregado(null, nomeAgregadoFinal, agora, true);
-
-        String hashPalavraPasse = gerarHashPalavraPasse(palavraPasse);
-        utilizador.setPalavraPasse(hashPalavraPasse);
-
-        MembroGerido membro = new MembroGerido(
-                utilizador,
-                agregado,
-                copiarPapel(papelGestor),
-                copiarEstado(estadoAtivo),
-                agora
-        );
-
-        if (persistir) {
-            new ContasMySql().guardar(utilizador, agregado, membro);
-            return new ResultadoRegisto(utilizador, agregado, membro);
-        }
-
-        // Só guarda em memória e ativa o controlo de unicidade depois de tudo estar válido (registo atómico)
+    // Uma conta criada pela administração pode ficar sem agregado individual.
+    private void guardarRegistoEmMemoria(UtilizadorRegistado utilizador, Agregado agregado, MembroGerido gestor) {
         utilizadores.add(utilizador);
         utilizadoresPorEmail.put(normalizarEmail(utilizador.getEmail()), utilizador);
         utilizador.marcarComoRegistado();
-        agregados.add(agregado);
-        membro.marcarComoGerido();
-        membros.add(membro);
-
-        return new ResultadoRegisto(utilizador, agregado, membro);
+        if (agregado != null) {
+            agregados.add(agregado);
+            gestor.marcarComoGerido();
+            membros.add(gestor);
+        }
     }
 
     /**
@@ -356,7 +342,7 @@ public final class AuthService {
         String novoHash = null;
         if (novaPalavraPasse != null) {
             validarPalavraPasseTexto(novaPalavraPasse);
-            novoHash = gerarHashPalavraPasse(novaPalavraPasse);
+            novoHash = HashPalavraPasse.gerar(novaPalavraPasse);
         }
 
         atualizarEmailRegistado(registado, emailNormalizado);
@@ -375,44 +361,8 @@ public final class AuthService {
      * @param hashGuardado      hash gerado por {@link #registarConta}
      * @return {@code true} se corresponder; {@code false} caso contrário
      */
-    /**
-     * Cria um hash seguro de uma palavra-passe para fluxos que criam contas fora do registo
-     * padrão (por exemplo, criação de uma conta Criança pelo gestor).
-     *
-     * @param palavraPasse palavra-passe em texto simples
-     * @return hash PBKDF2 com salt aleatório e parâmetros atuais do serviço
-     * @throws IllegalArgumentException se a palavra-passe não cumprir os requisitos
-     */
-    
-
     public static boolean verificarPalavraPasse(String palavraPasseTexto, String hashGuardado) {
-        if (palavraPasseTexto == null || hashGuardado == null || hashGuardado.isEmpty()) {
-            return false;
-        }
-        String[] partes = hashGuardado.split("\\$", -1);
-        if (partes.length != 4 || !PREFIXO_HASH.equals(partes[0])) {
-            return false;
-        }
-        try {
-            int iteracoes = Integer.parseInt(partes[1]);
-            if (iteracoes <= 0 || iteracoes > MAX_ITERACOES_HASH) {
-                return false;
-            }
-            byte[] salt = Base64.getDecoder().decode(partes[2]);
-            byte[] hashEsperado = Base64.getDecoder().decode(partes[3]);
-            if (salt.length == 0 || hashEsperado.length == 0 || hashEsperado.length > MAX_TAMANHO_HASH_BYTES) {
-                return false;
-            }
-            byte[] hashCalculado = calcularPbkdf2(
-                    palavraPasseTexto.toCharArray(),
-                    salt,
-                    iteracoes,
-                    hashEsperado.length * 8
-            );
-            return MessageDigest.isEqual(hashEsperado, hashCalculado);
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
+        return HashPalavraPasse.verificar(palavraPasseTexto, hashGuardado);
     }
 
     /**
@@ -425,7 +375,7 @@ public final class AuthService {
      */
     public static String criarHashPalavraPasse(String palavraPasseTexto) {
         validarPalavraPasseTexto(palavraPasseTexto);
-        return gerarHashPalavraPasse(palavraPasseTexto);
+        return HashPalavraPasse.gerar(palavraPasseTexto);
     }
 
     /**
@@ -493,32 +443,10 @@ public final class AuthService {
         if (temSessaoAtiva()) {
             throw new IllegalStateException("Termina a sessão atual antes de iniciar outra.");
         }
-        var dados = new ContasMySql();
+        ContasMySql dados = new ContasMySql();
         try {
-            IllegalStateException recusada = DatabaseConnection.inTransaction(() -> {
-                var conta = dados.procurarParaAutenticar(endereco);
-                if (conta == null) {
-                    return new IllegalStateException(MENSAGEM_CREDENCIAIS_INVALIDAS);
-                }
-                if (contaBloqueadaAdministrativamente(conta)) {
-                    return new IllegalStateException("A conta encontra-se bloqueada.");
-                }
-                var utilizador = carregarContaPersistida(conta);
-
-                utilizadoresPorEmail.put(endereco, utilizador);
-                IllegalStateException falha = null;
-                try {
-                    iniciarSessao(endereco, palavraPasse);
-                } catch (IllegalStateException erro) {
-                    falha = erro;
-                } finally {
-                    utilizadoresPorEmail.remove(endereco, utilizador);
-                }
-                LocalDateTime novoLimite = utilizador.isBloqueioTemporarioPorTentativas()
-                        ? utilizador.getDataBloqueio().plus(duracaoBloqueio) : null;
-                dados.guardarAutenticacao(utilizador, novoLimite);
-                return falha;
-            });
+            IllegalStateException recusada = DatabaseConnection.inTransaction(
+                    () -> autenticarEGuardarTentativa(dados, endereco, palavraPasse));
             if (recusada != null) {
                 throw recusada;
             }
@@ -530,8 +458,40 @@ public final class AuthService {
         }
     }
 
+    // Devolvemos a falha para que a transação confirme as tentativas e o eventual bloqueio
+    // antes de iniciarSessaoPersistida comunicar o erro a quem tentou entrar.
+    private IllegalStateException autenticarEGuardarTentativa(ContasMySql dados, String endereco,
+                                                              String palavraPasse) {
+        UtilizadorDao.Conta conta = dados.procurarParaAutenticar(endereco);
+        if (conta == null) {
+            return new IllegalStateException(MENSAGEM_CREDENCIAIS_INVALIDAS);
+        }
+        if (contaBloqueadaAdministrativamente(conta)) {
+            return new IllegalStateException("A conta encontra-se bloqueada.");
+        }
+        UtilizadorRegistado utilizador = carregarContaPersistida(conta);
+
+        // A conta fica disponível para as mesmas regras de login usadas no modo em memória.
+        utilizadoresPorEmail.put(endereco, utilizador);
+        IllegalStateException falha = null;
+        try {
+            iniciarSessao(endereco, palavraPasse);
+        } catch (IllegalStateException erro) {
+            falha = erro;
+        } finally {
+            utilizadoresPorEmail.remove(endereco, utilizador);
+        }
+
+        LocalDateTime novoLimite = null;
+        if (utilizador.isBloqueioTemporarioPorTentativas()) {
+            novoLimite = utilizador.getDataBloqueio().plus(duracaoBloqueio);
+        }
+        dados.guardarAutenticacao(utilizador, novoLimite);
+        return falha;
+    }
+
     public Membro consultarParticipacaoPessoalPersistida() {
-        var utilizador = obterSessaoAtiva().orElseThrow().getUtilizador();
+        Utilizador utilizador = obterSessaoAtiva().orElseThrow().getUtilizador();
         if (utilizador.getId() == null) {
             throw new IllegalStateException("A conta não está guardada na base de dados.");
         }
@@ -541,19 +501,19 @@ public final class AuthService {
     /** Confirma a palavra-passe e grava o perfil com a conta bloqueada durante a transação. */
     public Utilizador editarPerfilPersistido(Utilizador utilizador, String palavraPasseAtual,
                                              String nome, String email, String nif, String novaPalavraPasse) {
-        var sessao = obterSessaoAtiva().orElseThrow(() -> new SecurityException("Inicia sessão para editar o perfil."));
+        Sessao sessao = obterSessaoAtiva().orElseThrow(() -> new SecurityException("Inicia sessão para editar o perfil."));
         if (sessao.getUtilizador() != utilizador || utilizador.getId() == null) {
             throw new SecurityException("Conta indisponível para edição.");
         }
-        var dados = new ContasMySql();
-        var atual = (UtilizadorRegistado) sessao.getUtilizador();
-        var agora = LocalDateTime.now(relogio);
+        ContasMySql dados = new ContasMySql();
+        UtilizadorRegistado atual = (UtilizadorRegistado) sessao.getUtilizador();
+        LocalDateTime agora = LocalDateTime.now(relogio);
         ResultadoPerfil resultado = DatabaseConnection.inTransaction(() -> {
-            var conta = dados.procurarParaEditar(atual.getId());
+            Conta conta = dados.procurarParaEditar(atual.getId());
             if (conta == null || contaBloqueadaAdministrativamente(conta)) {
                 return new ResultadoPerfil(null, "Conta indisponível para edição.", true);
             }
-            var guardado = carregarContaPersistida(conta);
+            UtilizadorRegistado guardado = carregarContaPersistida(conta);
             if (!guardado.isAtivo() || !guardado.getTipoUtilizador().isAtivo()
                     || avaliarBloqueio(guardado, agora) != EstadoBloqueio.NAO_BLOQUEADO) {
                 return new ResultadoPerfil(null, "Conta indisponível para edição.", true);
@@ -564,22 +524,7 @@ public final class AuthService {
                 return new ResultadoPerfil(null, "Palavra-passe atual incorreta.", bloqueada);
             }
 
-            var perfil = validarDadosPerfil(nome, email, nif);
-            var dao = new UtilizadorDaoImpl();
-            if (dao.procurarPorEmail(perfil.getEmail())
-                    .filter(outra -> !outra.getId().equals(guardado.getId())).isPresent()) {
-                throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
-            }
-            if (novaPalavraPasse != null) {
-                guardado.definirPalavraPasseInterna(criarHashPalavraPasse(novaPalavraPasse));
-            }
-            guardado.definirNomeInterno(perfil.getNome());
-            guardado.definirEmailInterno(perfil.getEmail());
-            guardado.definirNifInterno(perfil.getNif());
-            limparTentativasFalhadas(guardado);
-            if (!dao.atualizar(guardado)) {
-                throw new IllegalStateException("A conta deixou de existir na base de dados.");
-            }
+            guardarAlteracoesDoPerfil(guardado, nome, email, nif, novaPalavraPasse);
             dados.guardarAutenticacao(guardado, null);
             return new ResultadoPerfil(guardado, null, false);
         });
@@ -589,7 +534,7 @@ public final class AuthService {
             }
             throw new SecurityException(resultado.erro());
         }
-        var guardado = resultado.perfil();
+        UtilizadorRegistado guardado = resultado.perfil();
         atual.definirNomeInterno(guardado.getNome());
         atual.definirEmailInterno(guardado.getEmail());
         atual.definirNifInterno(guardado.getNif());
@@ -599,11 +544,31 @@ public final class AuthService {
         return atual;
     }
 
+    private void guardarAlteracoesDoPerfil(UtilizadorRegistado guardado, String nome, String email,
+                                           String nif, String novaPalavraPasse) {
+        Utilizador perfil = validarDadosPerfil(nome, email, nif);
+        UtilizadorDaoImpl utilizadoresDao = new UtilizadorDaoImpl();
+        Utilizador outraConta = utilizadoresDao.procurarPorEmail(perfil.getEmail()).orElse(null);
+        if (outraConta != null && !outraConta.getId().equals(guardado.getId())) {
+            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
+        }
+        if (novaPalavraPasse != null) {
+            guardado.definirPalavraPasseInterna(criarHashPalavraPasse(novaPalavraPasse));
+        }
+        guardado.definirNomeInterno(perfil.getNome());
+        guardado.definirEmailInterno(perfil.getEmail());
+        guardado.definirNifInterno(perfil.getNif());
+        limparTentativasFalhadas(guardado);
+        if (!utilizadoresDao.atualizar(guardado)) {
+            throw new IllegalStateException("A conta deixou de existir na base de dados.");
+        }
+    }
+
     private record ResultadoPerfil(UtilizadorRegistado perfil, String erro, boolean terminarSessao) {
     }
 
     static Utilizador validarDadosPerfil(String nome, String email, String nif) {
-        var perfil = new Utilizador();
+        Utilizador perfil = new Utilizador();
         perfil.setNome(nome);
         perfil.setEmail(normalizarEmail(email));
         perfil.setNif(nif);
@@ -616,8 +581,8 @@ public final class AuthService {
     }
 
     private UtilizadorRegistado carregarContaPersistida(UtilizadorDao.Conta conta) {
-        var origem = conta.utilizador();
-        var utilizador = new UtilizadorRegistado();
+        Utilizador origem = conta.utilizador();
+        UtilizadorRegistado utilizador = new UtilizadorRegistado();
         utilizador.setId(origem.getId());
         utilizador.setNome(origem.getNome());
         utilizador.setEmail(origem.getEmail());
@@ -651,8 +616,8 @@ public final class AuthService {
      * temporariamente a conta ao atingir {@code maxTentativasFalhadas}.
      * Apenas bloqueios temporários originados por excesso de tentativas falhadas expiram
      * automaticamente após {@code duracaoBloqueio}; qualquer outro bloqueio permanece ativo
-     * até ser levantado por fluxo autorizado. O estado de autenticação, o bloqueio, a desativação
-     * e a reativação direta das contas registadas estão protegidos contra alterações diretas não
+     * até ser levantado por fluxo autorizado. O estado de autenticação, o bloqueio e a desativação
+     * das contas registadas estão protegidos contra alterações diretas não
      * autorizadas, e {@code getTipoUtilizador()} devolve uma representação imutável mantendo
      * internamente a referência de catálogo controlada pelo serviço.
      *
@@ -735,8 +700,8 @@ public final class AuthService {
     /**
      * Desativa logicamente a conta autenticada e encerra todas as suas participações ainda pendentes
      * ou ativas como {@code Removido}. Os agregados e os respetivos dados financeiros são preservados.
-     * Uma reativação administrativa posterior da conta não reabre estas participações; será necessária
-     * uma nova associação. Esta operação só altera o estado em memória nesta fase, sem acesso à BD.
+     * A desativação é definitiva e o e-mail permanece reservado.
+     * Para guardar esta alteração no MySQL, usa {@link #eliminarContaPersistida(boolean)}.
      *
      * @param confirmada confirmação explícita da operação apresentada ao utilizador
      * @return o utilizador cuja conta foi desativada
@@ -768,6 +733,10 @@ public final class AuthService {
         if (utilizador == null || !utilizador.isAtivo()) {
             throw new IllegalStateException("A sessão não está associada a uma conta registada ativa.");
         }
+        if (TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(
+                utilizador.getTipoUtilizador().getDesignacao())) {
+            throw new IllegalStateException("O administrador não pode desativar a própria conta.");
+        }
 
         // O AgregadoService mantém a fonte de verdade de todas as participações, incluindo as partilhadas.
         // Valida todas antes de fechar qualquer uma, para evitar alterações parciais.
@@ -786,25 +755,29 @@ public final class AuthService {
         }
         Sessao sessao = obterSessaoAtiva().orElseThrow(
                 () -> new SecurityException("É necessário ter uma sessão ativa para eliminar a própria conta."));
-        var atual = (UtilizadorRegistado) sessao.getUtilizador();
-        Long id = atual.getId();
-        if (id == null) {
+        UtilizadorRegistado atual = (UtilizadorRegistado) sessao.getUtilizador();
+        Long utilizadorId = atual.getId();
+        if (utilizadorId == null) {
             throw new SecurityException("É necessária uma conta guardada.");
         }
-        var agora = LocalDateTime.now(relogio);
+        LocalDateTime agora = LocalDateTime.now(relogio);
         if (agora.isBefore(sessao.getDataHoraInicio())) {
             throw new IllegalStateException("A hora atual não pode ser anterior ao início da sessão.");
         }
-        var agregados = AgregadoService.paraMySql(this);
-        var agregadosDao = new AgregadoDaoImpl();
-        var ids = new MembroDaoImpl().listarPorUtilizador(id).stream()
-                .map(m -> m.getAgregado().getId()).distinct().sorted().toList();
+        AgregadoService servicoAgregados = AgregadoService.paraMySql(this);
+        AgregadoDaoImpl agregadosDao = new AgregadoDaoImpl();
+        // O TreeSet elimina repetições e garante sempre a mesma ordem ao bloquear os agregados.
+        Set<Long> identificadores = new TreeSet<>();
+        for (Membro membro : new MembroDaoImpl().listarPorUtilizador(utilizadorId)) {
+            identificadores.add(membro.getAgregado().getId());
+        }
+        List<Long> agregadosPorOrdem = List.copyOf(identificadores);
         DatabaseConnection.inTransaction(() -> {
-            for (Long agregadoId : ids) {
+            for (Long agregadoId : agregadosPorOrdem) {
                 agregadosDao.procurarParaAlterar(agregadoId)
                         .orElseThrow(() -> new DaoException("Um agregado da conta deixou de existir."));
             }
-            var conta = new ContasMySql().procurarParaEditar(id);
+            UtilizadorDao.Conta conta = new ContasMySql().procurarParaEditar(utilizadorId);
             if (conta == null || contaBloqueadaAdministrativamente(conta) || !conta.utilizador().podeManterSessao()) {
                 throw new SecurityException("A conta está indisponível.");
             }
@@ -813,8 +786,8 @@ public final class AuthService {
                     conta.utilizador().getTipoUtilizador().getDesignacao())) {
                 throw new IllegalStateException("O administrador não pode desativar a própria conta.");
             }
-            agregados.encerrarParticipacoesPersistidas(id, agora, ids);
-            if (!new UtilizadorDaoImpl().eliminar(id)) {
+            servicoAgregados.encerrarParticipacoesPersistidas(utilizadorId, agora, agregadosPorOrdem);
+            if (!new UtilizadorDaoImpl().eliminar(utilizadorId)) {
                 throw new DaoException("Não foi possível desativar a conta.");
             }
             return null;
@@ -899,9 +872,9 @@ public final class AuthService {
         if (tipo == null) {
             throw new IllegalArgumentException("O tipo de utilizador é obrigatório.");
         }
-        boolean isAdulto = TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao());
-        boolean isAdmin = TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
-        if (!isAdulto && !isAdmin) {
+        boolean adulto = TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao());
+        boolean administrador = TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
+        if (!adulto && !administrador) {
             throw new IllegalArgumentException(
                     "Apenas é permitido registar contas do tipo 'Administrador' ou 'Adulto'.");
         }
@@ -909,34 +882,20 @@ public final class AuthService {
             throw new IllegalStateException("O tipo de utilizador encontra-se inativo.");
         }
         if (comAgregadoIndividual) {
-            if (!isAdulto) {
+            if (!adulto) {
                 throw new IllegalArgumentException(
                         "Apenas contas do tipo 'Adulto' podem criar agregado individual.");
             }
             validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
-        } else if (isAdulto && !this.tipoAdulto.isAtivo()) {
+        } else if (adulto && !this.tipoAdulto.isAtivo()) {
             throw new IllegalStateException("Indica o tipo de utilizador 'Adulto' ativo do catálogo.");
         }
 
         validarPalavraPasseTexto(palavraPasse);
-
-        String emailNormalizado = normalizarEmail(email);
-        if (emailNormalizado == null) {
-            throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
-        }
-        if (utilizadoresPorEmail.containsKey(emailNormalizado)) {
-            throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
-        }
-
+        String emailNormalizado = validarEmailNovo(email);
         LocalDateTime agora = LocalDateTime.now(relogio);
-        TipoUtilizador tipoAssociado = isAdulto ? this.tipoAdulto : copiarTipoUtilizador(tipo);
-
-        UtilizadorRegistado utilizador = new UtilizadorRegistado();
-        utilizador.setTipoUtilizador(tipoAssociado);
-        utilizador.setNome(nome);
-        utilizador.setEmail(emailNormalizado);
-        utilizador.setNif(nif);
-        utilizador.setDataRegisto(agora);
+        TipoUtilizador tipoAssociado = adulto ? tipoAdulto : copiarTipoUtilizador(tipo);
+        UtilizadorRegistado utilizador = prepararConta(tipoAssociado, nome, emailNormalizado, nif, agora);
 
         Agregado agregado = null;
         if (comAgregadoIndividual) {
@@ -944,29 +903,12 @@ public final class AuthService {
             agregado = new Agregado(null, nomeAgregadoFinal, agora, true);
         }
 
-        String hashPalavraPasse = gerarHashPalavraPasse(palavraPasse);
-        utilizador.setPalavraPasse(hashPalavraPasse);
-
-        MembroGerido membro = null;
+        utilizador.setPalavraPasse(HashPalavraPasse.gerar(palavraPasse));
+        MembroGerido gestor = null;
         if (comAgregadoIndividual) {
-            membro = new MembroGerido(
-                    utilizador,
-                    agregado,
-                    copiarPapel(papelGestor),
-                    copiarEstado(estadoAtivo),
-                    agora
-            );
+            gestor = criarGestor(utilizador, agregado, agora);
         }
-
-        utilizadores.add(utilizador);
-        utilizadoresPorEmail.put(normalizarEmail(utilizador.getEmail()), utilizador);
-        utilizador.marcarComoRegistado();
-        if (comAgregadoIndividual) {
-            agregados.add(agregado);
-            membro.marcarComoGerido();
-            membros.add(membro);
-        }
-
+        guardarRegistoEmMemoria(utilizador, agregado, gestor);
         return utilizador;
     }
 
@@ -978,7 +920,7 @@ public final class AuthService {
         if (!tipo.isAtivo() || !TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao())) {
             throw new IllegalArgumentException("Indica um tipo de conta ativo: Adulto ou Administrador.");
         }
-        var conta = validarDadosPerfil(nome, email, nif);
+        Utilizador conta = validarDadosPerfil(nome, email, nif);
         conta.setTipoUtilizador(tipo);
         conta.setPalavraPasse(criarHashPalavraPasse(palavraPasse));
         conta.setDataRegisto(LocalDateTime.now(relogio));
@@ -991,9 +933,9 @@ public final class AuthService {
 
     /** Garante a associação pessoal de uma conta que passa a Adulto, dentro da transação do chamador. */
     void garantirAgregadoPessoalPersistido(Utilizador adulto) {
-        var dados = new ContasMySql();
+        ContasMySql dados = new ContasMySql();
         if (dados.procurarIdAgregadoPessoal(adulto.getId()) != null) {
-            var membro = dados.consultarParticipacaoPessoal(adulto.getId());
+            Membro membro = dados.consultarParticipacaoPessoal(adulto.getId());
             if (!membro.getAgregado().isAtivo() || !PapelAgregado.GESTOR.equalsIgnoreCase(
                     membro.getPapelAgregado().getDesignacao())) {
                 throw new IllegalStateException("O agregado pessoal da conta não está disponível para a transição.");
@@ -1001,12 +943,12 @@ public final class AuthService {
             return;
         }
         validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
-        var agora = LocalDateTime.now(relogio);
-        var agregado = new AgregadoDaoImpl().inserir(new Agregado(null, gerarNomeAgregadoPadrao(adulto.getNome()), agora, true));
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        Agregado agregado = new AgregadoDaoImpl().inserir(new Agregado(null, gerarNomeAgregadoPadrao(adulto.getNome()), agora, true));
         if (agregado.getId() == null) {
             throw new DaoException("O MySQL não devolveu o ID do agregado pessoal.");
         }
-        var membro = new MembroDaoImpl().inserir(new Membro(null, adulto, agregado, papelGestor,
+        Membro membro = new MembroDaoImpl().inserir(new Membro(null, adulto, agregado, papelGestor,
                 estadoAtivo, null, null, null, agora, null));
         if (membro.getId() == null) {
             throw new DaoException("O MySQL não devolveu o ID da participação pessoal.");
@@ -1059,87 +1001,87 @@ public final class AuthService {
         if (novoTipo == null) {
             throw new IllegalArgumentException("O tipo de utilizador é obrigatório.");
         }
-        boolean isAdulto = TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(novoTipo.getDesignacao());
-        boolean isAdmin = TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(novoTipo.getDesignacao());
-        if (!isAdulto && !isAdmin) {
+        boolean adulto = TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(novoTipo.getDesignacao());
+        boolean administrador = TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(novoTipo.getDesignacao());
+        if (!adulto && !administrador) {
             throw new IllegalArgumentException(
                     "Apenas é permitido associar o tipo 'Administrador' ou 'Adulto'.");
         }
         if (!novoTipo.isAtivo()) {
             throw new IllegalStateException("O tipo de utilizador encontra-se inativo.");
         }
-        if (isAdulto && !this.tipoAdulto.isAtivo()) {
+        if (adulto && !this.tipoAdulto.isAtivo()) {
             throw new IllegalStateException("Indica o tipo de utilizador 'Adulto' ativo do catálogo.");
         }
 
-        TipoUtilizador tipoAssociado = isAdulto ? this.tipoAdulto : copiarTipoUtilizador(novoTipo);
+        TipoUtilizador tipoAssociado = adulto ? this.tipoAdulto : copiarTipoUtilizador(novoTipo);
 
         TipoUtilizador tipoAnterior = registado.obterTipoUtilizadorInterno();
         boolean eraAdministrador = tipoAnterior != null
                 && TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipoAnterior.getDesignacao());
 
-        if (isAdulto && eraAdministrador) {
-            // RN-18: um Adulto tem de possuir agregado individual; garante-o na transição (sem duplicar).
-            Membro existente = procurarParticipacaoIndividual(registado);
-            if (existente != null) {
-                if (!existente.isAtivo() || existente.getAgregado() == null
-                        || !existente.getAgregado().isAtivo()) {
-                    throw new IllegalStateException(
-                            "O agregado individual da conta encontra-se inativo; não é possível "
-                                    + "alterar o tipo para 'Adulto' sem violar a RN-18.");
-                }
-                registado.definirTipoUtilizadorInterno(tipoAssociado);
-            } else {
-                validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
-                LocalDateTime agora = LocalDateTime.now(relogio);
-                Agregado agregado = new Agregado(null, gerarNomeAgregadoPadrao(registado.getNome()), agora, true);
-                MembroGerido membro = new MembroGerido(
-                        registado,
-                        agregado,
-                        copiarPapel(papelGestor),
-                        copiarEstado(estadoAtivo),
-                        agora
-                );
-                // Tudo construído e válido: só agora se altera o estado (atomicidade)
-                membro.marcarComoGerido();
-                registado.definirTipoUtilizadorInterno(tipoAssociado);
-                try {
-                    agregados.add(agregado);
-                    membros.add(membro);
-                } catch (RuntimeException ex) {
-                    agregados.remove(agregado);
-                    membros.remove(membro);
-                    registado.definirTipoUtilizadorInterno(tipoAnterior);
-                    throw ex;
-                }
-            }
+        if (adulto && eraAdministrador) {
+            passarAdministradorParaAdulto(registado, tipoAssociado, tipoAnterior);
         } else {
             registado.definirTipoUtilizadorInterno(tipoAssociado);
         }
         limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
     }
 
+    // Um adulto precisa sempre de um agregado individual ativo (RN-18).
+    private void passarAdministradorParaAdulto(UtilizadorRegistado registado, TipoUtilizador tipoAssociado,
+                                                TipoUtilizador tipoAnterior) {
+        Membro existente = procurarParticipacaoIndividual(registado);
+        if (existente != null) {
+            if (!existente.isAtivo() || existente.getAgregado() == null
+                    || !existente.getAgregado().isAtivo()) {
+                throw new IllegalStateException(
+                        "O agregado individual da conta encontra-se inativo; não é possível "
+                                + "alterar o tipo para 'Adulto' sem violar a RN-18.");
+            }
+            registado.definirTipoUtilizadorInterno(tipoAssociado);
+            return;
+        }
+
+        validarCatalogo(tipoAdulto, papelGestor, estadoAtivo, true);
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        Agregado agregado = new Agregado(null, gerarNomeAgregadoPadrao(registado.getNome()), agora, true);
+        MembroGerido membro = criarGestor(registado, agregado, agora);
+        membro.marcarComoGerido();
+        registado.definirTipoUtilizadorInterno(tipoAssociado);
+        try {
+            agregados.add(agregado);
+            membros.add(membro);
+        } catch (RuntimeException erro) {
+            // Se o registo falhar, a conta continua como administradora.
+            agregados.remove(agregado);
+            membros.remove(membro);
+            registado.definirTipoUtilizadorInterno(tipoAnterior);
+            throw erro;
+        }
+    }
+
     /**
      * Procura a participação individual do utilizador (sem convite e com papel Gestor), por referência canónica.
      */
     private Membro procurarParticipacaoIndividual(UtilizadorRegistado registado) {
-        for (Membro m : membros) {
-            if (m.getUtilizador() == registado
-                    && m.getConvite() == null
-                    && m.getPapelAgregado() != null
-                    && PapelAgregado.GESTOR.equalsIgnoreCase(m.getPapelAgregado().getDesignacao())) {
-                return m;
+        for (Membro membro : membros) {
+            if (membro.getUtilizador() == registado
+                    && membro.getConvite() == null
+                    && membro.getPapelAgregado() != null
+                    && PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
+                return membro;
             }
         }
         return null;
     }
 
     /**
-     * Ativa ou desativa logicamente uma conta registada por fluxo administrativo sem tocar em agregados ou membros.
+     * Desativa a conta registada por decisão administrativa, preservando o histórico.
      */
-    void aplicarAtivoAdministrativo(Utilizador alvo, boolean ativo) {
+    void desativarContaAdministrativamente(Utilizador alvo) {
         UtilizadorRegistado registado = exigirInstanciaRegistada(alvo);
-        registado.definirAtivoInterno(ativo);
+        registado.desativarInterno();
         limparSessaoInvalidaSeNecessario(LocalDateTime.now(relogio));
     }
 
@@ -1367,33 +1309,6 @@ public final class AuthService {
         return sugerido.substring(0, indiceCorte).stripTrailing();
     }
 
-    private static String gerarHashPalavraPasse(String palavraPasse) {
-        byte[] salt = new byte[TAMANHO_SALT_BYTES];
-        RANDOM.nextBytes(salt);
-        byte[] hash = calcularPbkdf2(
-                palavraPasse.toCharArray(),
-                salt,
-                ITERACOES_HASH,
-                TAMANHO_CHAVE_BITS
-        );
-        return PREFIXO_HASH
-                + "$" + ITERACOES_HASH
-                + "$" + Base64.getEncoder().encodeToString(salt)
-                + "$" + Base64.getEncoder().encodeToString(hash);
-    }
-
-    private static byte[] calcularPbkdf2(char[] palavraPasse, byte[] salt, int iteracoes, int tamanhoBits) {
-        PBEKeySpec spec = new PBEKeySpec(palavraPasse, salt, iteracoes, tamanhoBits);
-        try {
-            SecretKeyFactory factory = SecretKeyFactory.getInstance(ALGORITMO_HASH);
-            return factory.generateSecret(spec).getEncoded();
-        } catch (NoSuchAlgorithmException | InvalidKeySpecException e) {
-            throw new IllegalStateException("Erro ao calcular o hash da palavra-passe.", e);
-        } finally {
-            spec.clearPassword();
-        }
-    }
-
     private enum EstadoBloqueio {
         NAO_BLOQUEADO,
         BLOQUEIO_TEMPORARIO_ATIVO,
@@ -1485,7 +1400,7 @@ public final class AuthService {
      * de bloqueios externos, expondo {@code getTipoUtilizador()} como representação imutável
      * (mantendo internamente a referência de catálogo controlada) e protegendo os dados de perfil
      * ({@code setNome}, {@code setEmail} e {@code setNif}), o estado de autenticação, as
-     * credenciais, a desativação e a reativação direta e o desbloqueio contra alterações diretas
+     * credenciais, a desativação e o desbloqueio contra alterações diretas
      * não autorizadas.
      */
     private final class UtilizadorRegistado extends Utilizador {
@@ -1609,15 +1524,6 @@ public final class AuthService {
             this.alteracaoInternaEstado = true;
             try {
                 super.setTipoUtilizador(tipoUtilizador);
-            } finally {
-                this.alteracaoInternaEstado = false;
-            }
-        }
-
-        private void definirAtivoInterno(boolean ativo) {
-            this.alteracaoInternaEstado = true;
-            try {
-                super.setAtivo(ativo);
             } finally {
                 this.alteracaoInternaEstado = false;
             }
@@ -1816,17 +1722,7 @@ public final class AuthService {
                 super.setAtivo(ativo);
                 return;
             }
-            throw new IllegalStateException(
-                    ativo ? MENSAGEM_REATIVACAO_NAO_AUTORIZADA : MENSAGEM_DESATIVACAO_NAO_AUTORIZADA);
-        }
-
-        @Override
-        public void ativar() {
-            if (!registado || alteracaoInternaEstado) {
-                super.ativar();
-                return;
-            }
-            throw new IllegalStateException(MENSAGEM_REATIVACAO_NAO_AUTORIZADA);
+            throw new IllegalStateException(MENSAGEM_ESTADO_CONTA_PROTEGIDO);
         }
 
         @Override
@@ -1835,7 +1731,7 @@ public final class AuthService {
                 super.desativar();
                 return;
             }
-            throw new IllegalStateException(MENSAGEM_DESATIVACAO_NAO_AUTORIZADA);
+            throw new IllegalStateException(MENSAGEM_ESTADO_CONTA_PROTEGIDO);
         }
     }
 

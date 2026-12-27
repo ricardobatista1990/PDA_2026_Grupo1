@@ -3,8 +3,6 @@
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Label?>
-<?import javafx.scene.control.ProgressBar?>
-<?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.ColumnConstraints?>
 <?import javafx.scene.layout.GridPane?>
@@ -43,25 +41,24 @@
                     </columnConstraints>
                     <rowConstraints><RowConstraints/><RowConstraints vgrow="ALWAYS"/><RowConstraints/></rowConstraints>
                     <VBox id="budget-income" spacing="8" styleClass="card, annual-metric">
-                        <Label text="Rendimentos anuais" styleClass="section-title"/><Label id="budget-income-value" text="28 800,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
+                        <Label text="Rendimentos" styleClass="section-title"/><Label id="budget-income-value" text="28 800,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
                     </VBox>
                     <VBox id="budget-expected" GridPane.columnIndex="1" spacing="8" styleClass="card, annual-metric">
-                        <Label text="Gastos anuais" styleClass="section-title"/><Label id="budget-expected-value" text="18 600,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
+                        <Label text="Gastos" styleClass="section-title"/><Label id="budget-expected-value" text="18 600,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
                     </VBox>
                     <VBox id="budget-balance" GridPane.columnIndex="2" spacing="8" styleClass="card, annual-metric">
-                        <Label text="Saldo anual previsto" styleClass="section-title"/><Label id="budget-annual-balance" text="10 200,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
+                        <Label text="Saldo orçamentado" styleClass="section-title"/><Label id="budget-annual-balance" text="10 200,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
                     </VBox>
                     <VBox id="budget-execution" GridPane.rowIndex="1" spacing="22" styleClass="card, dashboard-panel">
-                        <Label text="Previsto" styleClass="section-title"/>
+                        <Label text="Orçamentado" styleClass="section-title"/>
                     </VBox>
                     <VBox id="annual-plan" GridPane.valignment="TOP" maxHeight="-Infinity" GridPane.rowIndex="1" GridPane.columnIndex="2" alignment="TOP_LEFT" spacing="14" styleClass="card, annual-plan">
-                        <Label id="budget-annual-title" text="Previsão anual · 2026" styleClass="section-title"/>
-                        <Label text="Em Gerir orçamento podes rever cada rubrica e a distribuição pelos 12 meses." wrapText="true" styleClass="small, muted"/>
-                        <Label id="budget-annual-status" text="Valores de demonstração. A previsão mensal é calculada pelo serviço." wrapText="true" styleClass="caption, muted"/>
+                        <Label id="budget-annual-title" text="Orçamento anual · 2026" styleClass="section-title"/>
+                        <Label text="Em «Gerir orçamento», consulta o valor anual e a média mensal de cada categoria." wrapText="true" styleClass="small, muted"/>
+                        <Label id="budget-annual-status" text="Orçamento confirmado · edição bloqueada" wrapText="true" styleClass="caption, muted"/>
                         <VBox spacing="8">
                             <Button maxWidth="Infinity" id="go-orcamento-detalhe" text="Gerir orçamento" styleClass="outline-button"/>
                             <Button maxWidth="Infinity" id="go-propostas" text="Ver propostas" styleClass="outline-button"/>
-                            <Button maxWidth="Infinity" id="go-fecho" text="Fechar mês" styleClass="outline-button"/>
                         </VBox>
                     </VBox>
                 </GridPane>
