@@ -7,42 +7,42 @@ import com.gestaofinanceira.model.ajudaesuporte.CategoriaAjuda;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.Set;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public class CategoriaAjudaDaoImpl implements CategoriaAjudaDao {
 
     @Override
-    public CategoriaAjuda inserir(CategoriaAjuda c) {
+    public CategoriaAjuda inserir(CategoriaAjuda categoria) {
         String sql = "INSERT INTO categoria_ajuda (nome, categoria_pai_id, ativo) VALUES (?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, c.getNome());
-            if (c.getCategoriaPai() == null) ps.setNull(2, Types.BIGINT);
-            else ps.setLong(2, c.getCategoriaPai().getId());
-            ps.setBoolean(3, c.isAtivo());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) c.setId(rs.getLong(1));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setString(1, categoria.getNome());
+            if (categoria.getCategoriaPai() == null) instrucao.setNull(2, Types.BIGINT);
+            else instrucao.setLong(2, categoria.getCategoriaPai().getId());
+            instrucao.setBoolean(3, categoria.isAtivo());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (resultado.next()) categoria.setId(resultado.getLong(1));
             }
-            return c;
+            return categoria;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir CategoriaAjuda", e);
         }
     }
 
     @Override
-    public boolean atualizar(CategoriaAjuda c) {
+    public boolean atualizar(CategoriaAjuda categoria) {
         String sql = "UPDATE categoria_ajuda SET nome = ?, categoria_pai_id = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, c.getNome());
-            if (c.getCategoriaPai() == null) ps.setNull(2, Types.BIGINT);
-            else ps.setLong(2, c.getCategoriaPai().getId());
-            ps.setBoolean(3, c.isAtivo());
-            ps.setLong(4, c.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, categoria.getNome());
+            if (categoria.getCategoriaPai() == null) instrucao.setNull(2, Types.BIGINT);
+            else instrucao.setLong(2, categoria.getCategoriaPai().getId());
+            instrucao.setBoolean(3, categoria.isAtivo());
+            instrucao.setLong(4, categoria.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar CategoriaAjuda", e);
         }
@@ -55,11 +55,11 @@ public class CategoriaAjudaDaoImpl implements CategoriaAjudaDao {
 
     private Optional<CategoriaAjuda> procurarPorId(Long id, Set<Long> visitadas) {
         String sql = "SELECT id, nome, categoria_pai_id, ativo FROM categoria_ajuda WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs, visitadas)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado, visitadas)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar CategoriaAjuda por ID", e);
@@ -70,10 +70,10 @@ public class CategoriaAjudaDaoImpl implements CategoriaAjudaDao {
     public List<CategoriaAjuda> listarTopoAtivas() {
         String sql = "SELECT id, nome, categoria_pai_id, ativo FROM categoria_ajuda WHERE categoria_pai_id IS NULL AND ativo = TRUE ORDER BY nome";
         List<CategoriaAjuda> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar categorias de topo", e);
@@ -84,11 +84,11 @@ public class CategoriaAjudaDaoImpl implements CategoriaAjudaDao {
     public List<CategoriaAjuda> listarSubcategorias(Long categoriaPaiId) {
         String sql = "SELECT id, nome, categoria_pai_id, ativo FROM categoria_ajuda WHERE categoria_pai_id = ? AND ativo = TRUE ORDER BY nome";
         List<CategoriaAjuda> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, categoriaPaiId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, categoriaPaiId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) lista.add(mapear(resultado));
             }
             return lista;
         } catch (SQLException e) {
@@ -100,10 +100,10 @@ public class CategoriaAjudaDaoImpl implements CategoriaAjudaDao {
     public List<CategoriaAjuda> listarTodos() {
         String sql = "SELECT id, nome, categoria_pai_id, ativo FROM categoria_ajuda ORDER BY nome";
         List<CategoriaAjuda> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar todas as CategoriaAjuda", e);
@@ -113,35 +113,35 @@ public class CategoriaAjudaDaoImpl implements CategoriaAjudaDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE categoria_ajuda SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar CategoriaAjuda", e);
         }
     }
 
-    private CategoriaAjuda mapear(ResultSet rs) throws SQLException {
-        return mapear(rs, new HashSet<>());
+    private CategoriaAjuda mapear(ResultSet resultado) throws SQLException {
+        return mapear(resultado, new HashSet<>());
     }
 
-    private CategoriaAjuda mapear(ResultSet rs, Set<Long> visitadas) throws SQLException {
-        long id = rs.getLong("id");
+    private CategoriaAjuda mapear(ResultSet resultado, Set<Long> visitadas) throws SQLException {
+        long id = resultado.getLong("id");
         if (!visitadas.add(id)) {
             throw new DaoException("As categorias de ajuda contêm um ciclo a partir da categoria " + id + ".");
         }
-        long paiId = rs.getLong("categoria_pai_id");
+        long paiId = resultado.getLong("categoria_pai_id");
         CategoriaAjuda pai = null;
-        if (!rs.wasNull()) {
+        if (!resultado.wasNull()) {
             pai = procurarPorId(paiId, visitadas)
                     .orElseThrow(() -> new DaoException("Não foi encontrada a categoria de ajuda superior."));
         }
         return new CategoriaAjuda(
                 id,
-                rs.getString("nome"),
+                resultado.getString("nome"),
                 pai,
-                rs.getBoolean("ativo")
+                resultado.getBoolean("ativo")
         );
     }
 }

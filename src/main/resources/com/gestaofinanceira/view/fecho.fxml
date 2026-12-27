@@ -16,14 +16,14 @@
         <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
 
             <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
-                <VBox id="close-month-card" spacing="10" styleClass="card"><Label text="Fecho mensal · novembro de 2026" wrapText="true" styleClass="section-title"/><Label text="Estado: aberto" styleClass="info"/>
+                <VBox id="close-month-card" spacing="10" styleClass="card"><Label text="Fecho mensal · novembro de 2026" wrapText="true" styleClass="section-title"/><Label text="Mês aberto" styleClass="info"/>
                     <HBox styleClass="data-row"><Label text="Rendimentos"/><Region HBox.hgrow="ALWAYS"/><Label text="2.400 €"/></HBox>
                     <HBox styleClass="data-row"><Label text="Gastos"/><Region HBox.hgrow="ALWAYS"/><Label text="1.215 €"/></HBox>
                     <HBox styleClass="data-row"><Label text="Saldo"/><Region HBox.hgrow="ALWAYS"/><Label text="1.185 €" styleClass="positive"/></HBox>
                     <Button text="Fechar novembro" styleClass="action-button"/>
                 </VBox>
-                <VBox id="reopen-month-card" spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Fecho anterior · outubro de 2026" wrapText="true" styleClass="section-title"/><Label text="Estado: fechado" styleClass="positive"/><Label text="Este período está fechado. A reabertura é uma ação separada." wrapText="true" styleClass="small, muted"/><Button text="Reabrir outubro" styleClass="outline-button"/></VBox>
-                <VBox id="close-year-card" spacing="10" styleClass="card" GridPane.columnIndex="2"><Label text="Fecho anual · 2026" wrapText="true" styleClass="section-title"/><Label text="O fecho anual consolida os valores previstos e realizados do ano." wrapText="true" styleClass="small, muted"/><HBox styleClass="data-row"><Label text="Estado"/><Region HBox.hgrow="ALWAYS"/><Label text="Aberto" styleClass="info"/></HBox><Button id="go-orcamento-detalhe" text="Rever orçamento anual" styleClass="outline-button"/><Button text="Fechar ano" styleClass="action-button"/></VBox>
+                <VBox id="reopen-month-card" spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Fecho anterior · outubro de 2026" wrapText="true" styleClass="section-title"/><Label text="Mês fechado" styleClass="positive"/><Label text="Reabrir o mês selecionado permite voltar a editar os seus movimentos." wrapText="true" styleClass="small, muted"/><Button text="Reabrir outubro" styleClass="outline-button"/></VBox>
+                <VBox id="close-year-card" spacing="10" styleClass="card" GridPane.columnIndex="2"><Label text="Fecho anual · 2026" wrapText="true" styleClass="section-title"/><Label text="O fecho é definitivo. Depois de fechar o ano, não podes reabrir os meses." wrapText="true" styleClass="small, muted"/><HBox styleClass="data-row"><Label text="Estado"/><Region HBox.hgrow="ALWAYS"/><Label text="Aberto" styleClass="info"/></HBox><Button id="go-orcamento-detalhe" text="Rever orçamento anual" styleClass="outline-button"/><Button text="Fechar ano" styleClass="danger-button"/></VBox>
             </GridPane>
             <VBox spacing="8" styleClass="card"><Label text="Antes de confirmar" styleClass="section-title"/><Label id="close-status" text="Confere movimentos e alertas pendentes. Esta demonstração não altera dados." wrapText="true" styleClass="caption, muted"/></VBox>
         </VBox>

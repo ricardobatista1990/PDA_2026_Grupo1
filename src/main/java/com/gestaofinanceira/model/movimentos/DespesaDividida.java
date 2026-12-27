@@ -75,7 +75,7 @@ public class DespesaDividida implements EntidadeIdentificavel {
     // Guarda o movimento relacionado.
     public void setMovimento(Movimento movimento) {
         if (movimento == null) {
-            throw new IllegalArgumentException("O movimento de origem da despesa dividida é obrigatório.");
+            throw new IllegalArgumentException("O movimento de origem do gasto dividido é obrigatório.");
         }
         this.movimento = movimento;
     }

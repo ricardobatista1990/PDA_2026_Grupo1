@@ -1,18 +1,19 @@
 package com.gestaofinanceira.controller.orcamento;
 
-import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.AvisoDao;
-import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
-import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
-import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDao;
 import com.gestaofinanceira.dao.membro.EstadoParticipacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDao;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
 import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDao;
 import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
+import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
+import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
@@ -20,18 +21,18 @@ import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
-
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.Sessao;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.LinkedHashMap;
-import java.util.function.BiFunction;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiFunction;
 
 /**
  * Propostas de orçamento (cartão D09: UC09 aceitar, UC11 recusar, UC12 gerar).
@@ -40,10 +41,10 @@ import java.util.Objects;
  * <ul>
  *   <li>a <b>proposta</b> é o próprio {@link OrcamentoAnual} com as suas {@link LinhaOrcamento}
  *       (valores <b>anuais</b>);</li>
- *   <li>a <b>decisão</b> de cada membro fica no <b>estado de participação</b> do {@link Membro}
+ *   <li>a <b>decisão</b> do adulto após aceitar o convite fica no <b>estado de participação</b> do {@link Membro}
  *       (tabela {@code estado_participacao}): Pendente → Ativa (aceitar) ou Pendente → Rejeitada
  *       (recusar). Recusar <b>não</b> é sair do agregado: não usa "Saiu" nem data de saída;</li>
- *   <li>o membro pode sugerir valores ao gestor antes de responder, sem alterar o plano.</li>
+ *   <li>o convidado consulta os valores confirmados e a sua resposta avisa o gestor sem alterar o plano.</li>
  * </ul>
  *
  * <p>As operações JDBC gravam as linhas no orçamento em preparação e a resposta no estado
@@ -78,13 +79,13 @@ public class PropostaOrcamentoService {
 
     /** Cria o rascunho e as linhas numa só transação, após revisão pelo gestor. */
     public OrcamentoAnual criarRascunhoPeloAnoAnterior(Long agregadoId, int ano, List<LinhaOrcamento> revistas) {
-        exigirSessao();
+        exigirSessaoAdulta();
         return DatabaseConnection.inTransaction(() -> {
-            var destino = new OrcamentoService(autenticacao).criarOrcamento(agregadoId, ano);
-            var gravadas = guardarPropostaPeloAnoAnterior(destino.getId());
+            OrcamentoAnual destino = new OrcamentoService(autenticacao).criarOrcamento(agregadoId, ano);
+            List<LinhaOrcamento> gravadas = guardarPropostaPeloAnoAnterior(destino.getId());
             // Se o catálogo mudou durante a revisão, reverter também a criação do orçamento.
-            for (var linha : gravadas) {
-                var revista = procurarLinha(revistas, linha.getRubrica());
+            for (LinhaOrcamento linha : gravadas) {
+                LinhaOrcamento revista = procurarLinha(revistas, linha.getRubrica());
                 if (revistas.size() != gravadas.size() || revista == null
                         || revista.getValorPrevisto().compareTo(linha.getValorPrevisto()) != 0) {
                     throw new IllegalStateException("A proposta mudou. Revê os valores antes de guardar.");
@@ -96,9 +97,9 @@ public class PropostaOrcamentoService {
 
     /** Copia as linhas elegíveis do ano anterior para o orçamento em preparação. */
     public List<LinhaOrcamento> guardarPropostaPeloAnoAnterior(Long orcamentoId) {
-        var linhasDao = new LinhaOrcamentoDaoImpl();
+        LinhaOrcamentoDaoImpl linhasDao = new LinhaOrcamentoDaoImpl();
         return guardarProposta(orcamentoId, (destino, existentes) -> {
-            var anterior = orcamentoDao.procurarPorAgregadoEAno(destino.getAgregado().getId(), destino.getAno() - 1)
+            OrcamentoAnual anterior = orcamentoDao.procurarPorAgregadoEAno(destino.getAgregado().getId(), destino.getAno() - 1)
                     .filter(OrcamentoAnual::isAtivo)
                     .orElseThrow(() -> new IllegalArgumentException("Não existe orçamento ativo do ano anterior."));
             return gerarPeloAnoAnterior(destino, existentes, linhasDao.listarPorOrcamento(anterior.getId()));
@@ -109,9 +110,12 @@ public class PropostaOrcamentoService {
     public List<LinhaOrcamento> guardarPropostaEmPartesIguais(Long orcamentoId, BigDecimal percentagem,
                                                              List<Long> rubricas) {
         return guardarProposta(orcamentoId, (destino, existentes) -> {
-            var ids = Objects.requireNonNull(rubricas, "Indica as rubricas.");
-            var dao = new RubricaDaoImpl();
-            var guardadas = ids.stream().map(id -> exigirRubricaGuardada(dao, id)).toList();
+            List<Long> ids = Objects.requireNonNull(rubricas, "Indica as categorias.");
+            RubricaDaoImpl dao = new RubricaDaoImpl();
+            List<Rubrica> guardadas = new ArrayList<>();
+            for (Long id : ids) {
+                guardadas.add(exigirRubricaGuardada(dao, id));
+            }
             return gerarEmPartesIguais(destino, existentes, percentagem, guardadas);
         });
     }
@@ -120,20 +124,23 @@ public class PropostaOrcamentoService {
     public List<LinhaOrcamento> guardarPropostaPorRubrica(Long orcamentoId, BigDecimal aDistribuir,
                                                          Map<Long, BigDecimal> percentagens) {
         return guardarProposta(orcamentoId, (destino, existentes) -> {
-            var dao = new RubricaDaoImpl();
+            RubricaDaoImpl dao = new RubricaDaoImpl();
             Map<Rubrica, BigDecimal> guardadas = new LinkedHashMap<>();
-            Objects.requireNonNull(percentagens, "Indica as percentagens por rubrica.")
-                    .forEach((id, percentagem) -> guardadas.put(exigirRubricaGuardada(dao, id), percentagem));
+            Objects.requireNonNull(percentagens, "Indica as percentagens por categoria.");
+            for (Map.Entry<Long, BigDecimal> entrada : percentagens.entrySet()) {
+                Rubrica rubrica = exigirRubricaGuardada(dao, entrada.getKey());
+                guardadas.put(rubrica, entrada.getValue());
+            }
             return gerarPorRubrica(destino, existentes, aDistribuir, guardadas);
         });
     }
 
     private List<LinhaOrcamento> guardarProposta(Long orcamentoId,
             BiFunction<OrcamentoAnual, List<LinhaOrcamento>, List<LinhaOrcamento>> gerar) {
-        exigirSessao();
-        var linhasDao = new LinhaOrcamentoDaoImpl();
+        exigirSessaoAdulta();
+        LinhaOrcamentoDaoImpl linhasDao = new LinhaOrcamentoDaoImpl();
         return new OrcamentoService(autenticacao).alterarOrcamento(orcamentoId, destino -> {
-            var novas = gerar.apply(destino, linhasDao.listarPorOrcamento(orcamentoId));
+            List<LinhaOrcamento> novas = gerar.apply(destino, linhasDao.listarPorOrcamento(orcamentoId));
             for (LinhaOrcamento linha : novas) {
                 linhasDao.inserir(linha);
             }
@@ -145,11 +152,12 @@ public class PropostaOrcamentoService {
 
     public List<PropostaPendente> listarPropostasPendentes() {
         return DatabaseConnection.inTransaction(() -> {
-            var sessao = exigirSessao();
-            var resultado = new ArrayList<PropostaPendente>();
-            for (var membro : membroDao.listarPorUtilizador(sessao.getUtilizador().getId())) {
-                if (!membro.getUtilizador().podeManterSessao() || !pendente(membro)) continue;
-                for (var plano : orcamentoDao.listarPorAgregado(membro.getAgregado().getId())) {
+            Sessao sessao = exigirSessao();
+            if (!sessaoAdulta(sessao)) return List.of();
+            ArrayList<PropostaPendente> resultado = new ArrayList<PropostaPendente>();
+            for (Membro membro : membroDao.listarPorUtilizador(sessao.getUtilizador().getId())) {
+                if (!membro.getUtilizador().podeManterSessao() || !membro.aguardaPropostaOrcamento()) continue;
+                for (OrcamentoAnual plano : orcamentoDao.listarPorAgregado(membro.getAgregado().getId())) {
                     if (abertoParaResposta(plano)) {
                         resultado.add(new PropostaPendente(membro.getId(), plano.getId(),
                                 plano.getAgregado().getNome(), plano.getAno()));
@@ -160,30 +168,11 @@ public class PropostaOrcamentoService {
         });
     }
 
-    public void sugerirValor(PropostaPendente proposta, Long linhaId, int mes, BigDecimal valor) {
-        if (mes < 1 || mes > 12 || valor == null || valor.signum() < 0 || valor.scale() > 2) {
-            throw new IllegalArgumentException("Escolhe um mês e indica um valor em euros com até duas casas decimais.");
-        }
-        var sessao = exigirSessao();
-        DatabaseConnection.inTransaction(() -> {
-            var plano = procurarOrcamento(proposta.orcamentoId());
-            bloquearAgregado(plano.getAgregado().getId());
-            var membro = exigirMembroDaSessao(proposta.membroId(), sessao);
-            var linhas = consultarPropostaPendente(membro.getId(), plano.getId());
-            var linha = linhas.stream().filter(l -> l.getId().equals(linhaId)).findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("A rubrica não pertence à proposta."));
-            String montante = valor.setScale(2).toPlainString().replace('.', ',');
-            avisarGestores(plano, membro, "sugere " + montante + " € para "
-                    + linha.getRubrica().getNome() + " no mês " + mes + ".");
-            return null;
-        });
-    }
-
     private void avisarGestores(OrcamentoAnual plano, Membro autor, String texto) {
-        var grupo = plano.getAgregado();
+        Agregado grupo = plano.getAgregado();
         String aviso = grupo.getNome() + " · " + plano.getAno() + " · " + autor.getUtilizador().getNome() + " " + texto;
         boolean enviado = false;
-        for (var membro : membroDao.listarPorAgregado(grupo.getId())) {
+        for (Membro membro : membroDao.listarPorAgregado(grupo.getId())) {
             if (membro.isAtivo() && PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
                 new AvisoDao().guardar(membro.getUtilizador().getId(), aviso);
                 enviado = true;
@@ -193,16 +182,23 @@ public class PropostaOrcamentoService {
     }
 
     public void responderProposta(PropostaPendente proposta, boolean aceitar) {
-        var membro = exigirMembroDaSessao(proposta.membroId(), exigirSessao());
-        var plano = procurarOrcamento(proposta.orcamentoId());
+        Membro membro = exigirMembroDaSessao(proposta.membroId(), exigirSessaoAdulta());
+        OrcamentoAnual plano = procurarOrcamento(proposta.orcamentoId());
         responder(membro, plano, null, aceitar ? EstadoParticipacao.DESIGNACAO_ATIVA
                 : EstadoProposta.REJEITADA.getEstadoParticipacao());
     }
 
-    private boolean pendente(Membro membro) {
-        var estado = membro.getEstadoParticipacao();
-        return estado != null && membro.getDataSaida() == null
-                && EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estado.getDesignacao());
+    private static boolean sessaoAdulta(Sessao sessao) {
+        TipoUtilizador tipo = sessao.getUtilizador().getTipoUtilizador();
+        return tipo != null && TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao());
+    }
+
+    private Sessao exigirSessaoAdulta() {
+        Sessao sessao = exigirSessao();
+        if (!sessaoAdulta(sessao)) {
+            throw new SecurityException("As propostas de orçamento estão disponíveis apenas para adultos.");
+        }
+        return sessao;
     }
 
     private boolean abertoParaResposta(OrcamentoAnual plano) {
@@ -211,10 +207,10 @@ public class PropostaOrcamentoService {
 
     /** Permite ao próprio convidado ler as linhas antes de aceitar ou recusar a proposta confirmada. */
     public List<LinhaOrcamento> consultarPropostaPendente(Long membroId, Long orcamentoId) {
-        var sessao = exigirSessao();
+        Sessao sessao = exigirSessaoAdulta();
         return DatabaseConnection.inTransaction(() -> {
-            var orcamento = procurarOrcamento(orcamentoId);
-            var membro = exigirMembroDaSessao(membroId, sessao);
+            OrcamentoAnual orcamento = procurarOrcamento(orcamentoId);
+            Membro membro = exigirMembroDaSessao(membroId, sessao);
             exigirRespostaPossivel(membro, orcamento);
             return new LinhaOrcamentoDaoImpl().listarPorOrcamento(orcamentoId);
         });
@@ -224,7 +220,7 @@ public class PropostaOrcamentoService {
         if (autenticacao == null) {
             throw new IllegalStateException("Usa o serviço de propostas ligado ao MySQL.");
         }
-        var sessao = autenticacao.obterSessaoAtiva()
+        Sessao sessao = autenticacao.obterSessaoAtiva()
                 .orElseThrow(() -> new SecurityException("Inicia sessão para aceder à proposta."));
         if (sessao.getUtilizador().getId() == null) {
             throw new SecurityException("É necessária uma conta guardada.");
@@ -243,7 +239,7 @@ public class PropostaOrcamentoService {
     }
 
     private Membro exigirMembroDaSessao(Long id, Sessao sessao) {
-        var membro = membroDao.procurarPorId(Objects.requireNonNull(id, "Indica a participação."))
+        Membro membro = membroDao.procurarPorId(Objects.requireNonNull(id, "Indica a participação."))
                 .orElseThrow(() -> new IllegalArgumentException("A participação não existe."));
         if (!sessao.getUtilizador().getId().equals(membro.getUtilizador().getId())
                 || !membro.getUtilizador().podeManterSessao()) {
@@ -253,8 +249,8 @@ public class PropostaOrcamentoService {
     }
 
     private static Rubrica exigirRubricaGuardada(RubricaDaoImpl dao, Long id) {
-        return dao.procurarPorId(Objects.requireNonNull(id, "Indica a rubrica."))
-                .orElseThrow(() -> new IllegalArgumentException("A rubrica não existe."));
+        return dao.procurarPorId(Objects.requireNonNull(id, "Indica a categoria."))
+                .orElseThrow(() -> new IllegalArgumentException("A categoria não existe."));
     }
 
     // ================================================================== UC12 · gerar a proposta
@@ -303,7 +299,7 @@ public class PropostaOrcamentoService {
         BigDecimal rendimento = exigirRendimento(linhasExistentes);
         BigDecimal percentagem = validarPercentagem(percentagemADistribuir, "A percentagem a distribuir");
         if (rubricas == null || rubricas.isEmpty()) {
-            throw new IllegalArgumentException("Escolha pelo menos uma rubrica de gasto.");
+            throw new IllegalArgumentException("Escolhe pelo menos uma categoria de gasto.");
         }
         List<Rubrica> verificadas = new ArrayList<>();
         for (Rubrica rubrica : rubricas) {
@@ -311,24 +307,24 @@ public class PropostaOrcamentoService {
             verificadas.add(rubrica);
         }
 
-        int n = verificadas.size();
+        int quantidadeRubricas = verificadas.size();
 
         // A percentagem é a base da distribuição. Os valores são calculados a partir
         // das percentagens acumuladas, evitando divergências entre os dois campos.
-        List<BigDecimal> percentagens = repartirEmPartesIguais(percentagem, n);
+        List<BigDecimal> percentagens = repartirEmPartesIguais(percentagem, quantidadeRubricas);
         BigDecimal percentagemAcumulada = BigDecimal.ZERO;
         BigDecimal valorAtribuido = BigDecimal.ZERO;
 
         List<LinhaOrcamento> proposta = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            BigDecimal p = percentagens.get(i);
-            percentagemAcumulada = percentagemAcumulada.add(p);
+        for (int i = 0; i < quantidadeRubricas; i++) {
+            BigDecimal percentagemDaRubrica = percentagens.get(i);
+            percentagemAcumulada = percentagemAcumulada.add(percentagemDaRubrica);
 
             BigDecimal novoTotal = rendimento.multiply(percentagemAcumulada)
                     .divide(CEM, CASAS, RoundingMode.HALF_UP);
             BigDecimal valorLinha = novoTotal.subtract(valorAtribuido);
 
-            proposta.add(new LinhaOrcamento(orcamento, verificadas.get(i), valorLinha, p));
+            proposta.add(new LinhaOrcamento(orcamento, verificadas.get(i), valorLinha, percentagemDaRubrica));
             valorAtribuido = novoTotal;
         }
         return proposta;
@@ -338,8 +334,8 @@ public class PropostaOrcamentoService {
      * Opção 3 (relatório, UC12): o Gestor indica a percentagem de cada rubrica. A soma não pode
      * passar a percentagem a distribuir. Usar um {@code LinkedHashMap} para manter a ordem.
      *
-     * <p>Exemplo: rendimento 18 000 €, distribuir 80%: Habitação 30% → 5 400 €, Supermercado 20% →
-     * 3 600 €, Lazer 30% → 5 400 €. Os outros 20% ficam para poupança.</p>
+     * <percentagemDaRubrica>Exemplo: rendimento 18 000 €, distribuir 80%: Habitação 30% → 5 400 €, Supermercado 20% →
+     * 3 600 €, Lazer 30% → 5 400 €. Os outros 20% ficam para poupança.</percentagemDaRubrica>
      */
     public List<LinhaOrcamento> gerarPorRubrica(OrcamentoAnual orcamento, List<LinhaOrcamento> linhasExistentes,
             BigDecimal percentagemADistribuir, Map<Rubrica, BigDecimal> percentagens) {
@@ -347,7 +343,7 @@ public class PropostaOrcamentoService {
         BigDecimal rendimento = exigirRendimento(linhasExistentes);
         BigDecimal aDistribuir = validarPercentagem(percentagemADistribuir, "A percentagem a distribuir");
         if (percentagens == null || percentagens.isEmpty()) {
-            throw new IllegalArgumentException("Escolha pelo menos uma rubrica de gasto.");
+            throw new IllegalArgumentException("Escolhe pelo menos uma categoria de gasto.");
         }
 
         // 1.º ciclo: só verifica. Se houver um erro, nada é criado.
@@ -369,10 +365,10 @@ public class PropostaOrcamentoService {
         BigDecimal atribuido = BigDecimal.ZERO;
         List<LinhaOrcamento> proposta = new ArrayList<>();
         for (Map.Entry<Rubrica, BigDecimal> entrada : percentagens.entrySet()) {
-            BigDecimal p = paraDuasCasas(entrada.getValue(), "A percentagem");
-            exatoAcumulado = exatoAcumulado.add(rendimento.multiply(p).divide(CEM));
+            BigDecimal percentagemDaRubrica = paraDuasCasas(entrada.getValue(), "A percentagem");
+            exatoAcumulado = exatoAcumulado.add(rendimento.multiply(percentagemDaRubrica).divide(CEM));
             BigDecimal novoTotal = exatoAcumulado.setScale(CASAS, RoundingMode.HALF_UP);
-            proposta.add(new LinhaOrcamento(orcamento, entrada.getKey(), novoTotal.subtract(atribuido), p));
+            proposta.add(new LinhaOrcamento(orcamento, entrada.getKey(), novoTotal.subtract(atribuido), percentagemDaRubrica));
             atribuido = novoTotal;
         }
         return proposta;
@@ -417,7 +413,7 @@ public class PropostaOrcamentoService {
         if (membro == null || membro.getId() == null || orcamento == null || orcamento.getId() == null) {
             throw new IllegalArgumentException("Indica o membro e o orçamento guardados.");
         }
-        Sessao sessao = exigirSessao();
+        Sessao sessao = exigirSessaoAdulta();
         Long agregadoId = procurarOrcamento(orcamento.getId()).getAgregado().getId();
         DatabaseConnection.inTransaction(() -> {
             bloquearAgregado(agregadoId);
@@ -438,10 +434,13 @@ public class PropostaOrcamentoService {
 
     // ================================================================== regras partilhadas
 
-    /** Só um membro <b>Pendente</b> do mesmo agregado responde a um orçamento <b>confirmado</b> e aberto. */
+    /** Consultar e responder exigem um convite adulto aceite e um plano confirmado e aberto. */
     private void exigirRespostaPossivel(Membro membro, OrcamentoAnual orcamento) {
         if (membro == null || orcamento == null) {
             throw new IllegalArgumentException("O membro e o orçamento são obrigatórios.");
+        }
+        if (!membro.isAdultoNoAgregado()) {
+            throw new SecurityException("As propostas de orçamento estão disponíveis apenas para adultos.");
         }
         if (!mesmo(membro.getAgregado(), orcamento.getAgregado())) {
             throw new IllegalArgumentException("O orçamento não é do agregado deste membro.");
@@ -449,8 +448,8 @@ public class PropostaOrcamentoService {
         if (!abertoParaResposta(orcamento)) {
             throw new IllegalStateException("Só se responde a um orçamento confirmado, ativo e ainda aberto.");
         }
-        if (!pendente(membro)) {
-            throw new IllegalStateException("Só um membro pendente pode responder à proposta.");
+        if (!membro.aguardaPropostaOrcamento()) {
+            throw new IllegalStateException("Só pode responder quem já aceitou o convite e ainda aguarda o orçamento.");
         }
     }
 
@@ -491,7 +490,7 @@ public class PropostaOrcamentoService {
             }
         }
         if (total.signum() <= 0) {
-            throw new IllegalArgumentException("Indique primeiro os rendimentos previstos (rubricas de Rendimento).");
+            throw new IllegalArgumentException("Indica primeiro os rendimentos orçamentados.");
         }
         return total;
     }
@@ -499,20 +498,20 @@ public class PropostaOrcamentoService {
     /** Rubrica de gasto, ativa, que ainda não está no orçamento nem foi repetida no pedido. */
     private static void exigirRubricaNova(Rubrica rubrica, List<LinhaOrcamento> linhas, List<Rubrica> jaEscolhidas) {
         if (rubrica == null) {
-            throw new IllegalArgumentException("A rubrica é obrigatória.");
+            throw new IllegalArgumentException("A categoria é obrigatória.");
         }
         if (isRendimento(rubrica)) {
-            throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" não é de gasto.");
+            throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" não é de gasto.");
         }
         if (!rubrica.isAtivo()) {
-            throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" está desativada.");
+            throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" está desativada.");
         }
         if (procurarLinha(linhas, rubrica) != null) {
-            throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
+            throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" já tem linha neste orçamento.");
         }
-        for (Rubrica r : jaEscolhidas) {
-            if (mesmo(r, rubrica)) {
-                throw new IllegalArgumentException("A rubrica \"" + rubrica.getNome() + "\" foi escolhida duas vezes.");
+        for (Rubrica rubricaDaLista : jaEscolhidas) {
+            if (mesmo(rubricaDaLista, rubrica)) {
+                throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" foi escolhida duas vezes.");
             }
         }
     }
@@ -522,9 +521,9 @@ public class PropostaOrcamentoService {
      * primeiras partes, para a soma dar exatamente o total. Ex.: 100 por 3 → 33,34 + 33,33 + 33,33.
      */
     private static List<BigDecimal> repartirEmPartesIguais(BigDecimal total, int partes) {
-        BigDecimal n = BigDecimal.valueOf(partes);
-        BigDecimal base = total.divide(n, CASAS, RoundingMode.DOWN);
-        int sobra = total.subtract(base.multiply(n)).movePointRight(CASAS).intValueExact();
+        BigDecimal numeroDePartes = BigDecimal.valueOf(partes);
+        BigDecimal base = total.divide(numeroDePartes, CASAS, RoundingMode.DOWN);
+        int sobra = total.subtract(base.multiply(numeroDePartes)).movePointRight(CASAS).intValueExact();
         List<BigDecimal> resultado = new ArrayList<>();
         for (int i = 0; i < partes; i++) {
             resultado.add(i < sobra ? base.add(new BigDecimal("0.01")) : base);
@@ -537,11 +536,11 @@ public class PropostaOrcamentoService {
         if (percentagem == null) {
             throw new IllegalArgumentException(campo + " é obrigatória.");
         }
-        BigDecimal p = paraDuasCasas(percentagem, campo);
-        if (p.signum() <= 0 || p.compareTo(CEM) > 0) {
+        BigDecimal percentagemValidada = paraDuasCasas(percentagem, campo);
+        if (percentagemValidada.signum() <= 0 || percentagemValidada.compareTo(CEM) > 0) {
             throw new IllegalArgumentException(campo + " deve ser maior que 0 e no máximo 100.");
         }
-        return p;
+        return percentagemValidada;
     }
 
     /** Aceita 10, 10.5 ou 10.50, mas recusa 10.505. */

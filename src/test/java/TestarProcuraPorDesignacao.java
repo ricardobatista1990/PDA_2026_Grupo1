@@ -1,9 +1,4 @@
 import com.gestaofinanceira.dao.GenericDao;
-import com.gestaofinanceira.model.EntidadeIdentificavel;
-import java.util.List;
-import java.util.Optional;
-import java.util.function.Function;
-
 import com.gestaofinanceira.dao.agregado.PapelAgregadoDaoImpl;
 import com.gestaofinanceira.dao.convite.EstadoConviteDaoImpl;
 import com.gestaofinanceira.dao.justificacaoemotivo.MotivoJustificacaoDaoImpl;
@@ -14,6 +9,11 @@ import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
 import com.gestaofinanceira.dao.notificacao.TipoNotificacaoDaoImpl;
 import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
+import com.gestaofinanceira.model.EntidadeIdentificavel;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
 
 public class TestarProcuraPorDesignacao {
     private static int sucesso = 0;

@@ -1,11 +1,5 @@
 package com.gestaofinanceira.service.exportarexecucao;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.analise.Indicadores;
 import com.gestaofinanceira.model.agregado.Agregado;
@@ -23,6 +17,7 @@ import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.AgregadoService.ResultadoCriacaoAgregado;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.AuthService.ResultadoRegisto;
+
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -32,14 +27,25 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.stream.Stream;
+
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Suíte de testes unitários JUnit 5 para {@link ExportarExecucaoService} (D23 · PK5 · UC41),
@@ -53,7 +59,7 @@ class ExportarExecucaoServiceTest {
     private static final LocalDateTime DATA_BASE = LocalDateTime.ofInstant(INSTANTE_BASE, ZoneOffset.UTC);
     private static final String PASSWORD_VALIDA = "Segredo123!";
     private static final String CABECALHO_ESPERADO =
-            "Período;Tipo;Rubrica;Orçamento;Real;Desvio;Execução (%);Situação";
+            "Período;Tipo;Categoria;Orçamentado;Real;Desvio;Execução (%);Situação";
 
     private Clock relogio;
     private TipoUtilizador tipoAdulto;
@@ -126,6 +132,13 @@ class ExportarExecucaoServiceTest {
         return semBom.split("\r\n");
     }
 
+    private void verificarCabecalho(Sheet folha, String... colunas) {
+        assertEquals(colunas.length, folha.getRow(0).getLastCellNum(), folha.getSheetName());
+        for (int i = 0; i < colunas.length; i++) {
+            assertEquals(colunas[i], folha.getRow(0).getCell(i).getStringCellValue(), folha.getSheetName());
+        }
+    }
+
     // =========================================================================
     // Exportação anual, mensal, ordenação e coerência com D20
     // =========================================================================
@@ -136,13 +149,13 @@ class ExportarExecucaoServiceTest {
 
         @Test
         void distingueMesAnoEPrevisao(@TempDir Path pasta) throws Exception {
-            var linhas = List.of(new LinhaOrcamento(orcamento2026, rubricaAgua, new BigDecimal("120.01")));
-            var compras = List.of(
+            List<LinhaOrcamento> linhas = List.of(new LinhaOrcamento(orcamento2026, rubricaAgua, new BigDecimal("120.01")));
+            List<Movimento> compras = List.of(
                     movimento(agregadoCasa, rubricaAgua, "10.00", LocalDate.of(2026, 1, 1), "Janeiro"),
                     movimento(agregadoCasa, rubricaAgua, "25.00", LocalDate.of(2026, 4, 30), "Abril"),
                     movimento(agregadoCasa, rubricaAgua, "40.00", LocalDate.of(2025, 12, 31), "Dezembro"));
-            var abril = java.time.YearMonth.of(2026, 4);
-            var dados = service.montarResultado(orcamento2026, linhas, compras, true, abril);
+            YearMonth abril = java.time.YearMonth.of(2026, 4);
+            ResultadoExecucao dados = service.montarResultado(orcamento2026, linhas, compras, true, abril);
             assertEquals(new BigDecimal("35.00"), dados.getTotaisDoAno().gastos());
             assertEquals(new BigDecimal("120.01"), dados.getTotaisDoAno().gastosOrcamentados());
             assertEquals(new BigDecimal("365.00"), analiseService.previsaoFimDeAno(
@@ -150,10 +163,10 @@ class ExportarExecucaoServiceTest {
             assertEquals(2, linhasCsv(dados).length);
             assertTrue(linhasCsv(dados)[1].startsWith(CelulaExecucaoCsv.mes(abril) + ";"));
             assertEquals(new BigDecimal("25.00"), dados.getMeses().get(0).gastos());
-            var destino = service.guardar(dados, pasta.resolve("abril.xlsx"));
-            try (var livro = new org.apache.poi.xssf.usermodel.XSSFWorkbook(destino.toFile())) {
-                var folha = livro.getSheet("Execução");
-                for (var pagina : livro) {
+            Path destino = service.guardar(dados, pasta.resolve("abril.xlsx"));
+            try (XSSFWorkbook livro = new org.apache.poi.xssf.usermodel.XSSFWorkbook(destino.toFile())) {
+                XSSFSheet folha = livro.getSheet("Execução");
+                for (Sheet pagina : livro) {
                     assertEquals(4, pagina.getLastRowNum()); // Uma rubrica e três totais
                     for (int i = 1; i <= pagina.getLastRowNum(); i++) {
                         assertEquals("2026-04", pagina.getRow(i).getCell(0).getStringCellValue());
@@ -165,17 +178,26 @@ class ExportarExecucaoServiceTest {
 
         @Test
         void excelTemTresFolhasNumericasETotaisCoerentes(@TempDir Path pasta) throws Exception {
-            var linhas = List.of(new LinhaOrcamento(orcamento2026, rubricaAgua, new BigDecimal("120.00")));
-            var compras = List.of(movimento(agregadoCasa, rubricaAgua, "15.25", LocalDate.of(2026, 1, 5), "Água"));
+            List<LinhaOrcamento> linhas = List.of(new LinhaOrcamento(orcamento2026, rubricaAgua, new BigDecimal("120.00")));
+            List<Movimento> compras = List.of(movimento(agregadoCasa, rubricaAgua, "15.25", LocalDate.of(2026, 1, 5), "Água"));
             for (boolean mensal : List.of(false, true)) {
-                var dados = service.exportar(membroGestorCasa, orcamento2026, linhas, compras, mensal);
-                var destino = service.guardar(dados, pasta.resolve("execucao.xlsx"));
-                try (var livro = new org.apache.poi.xssf.usermodel.XSSFWorkbook(destino.toFile())) {
+                ResultadoExecucao dados = service.exportar(membroGestorCasa, orcamento2026, linhas, compras, mensal);
+                Path destino = service.guardar(dados, pasta.resolve("execucao.xlsx"));
+                try (XSSFWorkbook livro = new org.apache.poi.xssf.usermodel.XSSFWorkbook(destino.toFile())) {
                     assertEquals(3, livro.getNumberOfSheets());
+                    verificarCabecalho(livro.getSheet("Orçamento"), "Período", "Tipo", "Categoria", "Orçamentado (€)");
+                    verificarCabecalho(livro.getSheet("Execução"), "Período", "Tipo", "Categoria", "Real (€)");
+                    verificarCabecalho(livro.getSheet("Desvios"), "Período", "Tipo", "Categoria",
+                            "Orçamentado (€)", "Real (€)", "Desvio (€)");
+                    for (Sheet folha : livro) {
+                        assertEquals("Gasto", folha.getRow(1).getCell(1).getStringCellValue());
+                        assertEquals("Água", folha.getRow(1).getCell(2).getStringCellValue());
+                        assertEquals("Rendimentos", folha.getRow(2).getCell(2).getStringCellValue());
+                        assertEquals("Gastos", folha.getRow(3).getCell(2).getStringCellValue());
+                    }
                     assertEquals(120.0, livro.getSheet("Orçamento").getRow(1).getCell(3).getNumericCellValue());
                     assertEquals(15.25, livro.getSheet("Execução").getRow(1).getCell(3).getNumericCellValue());
-                    var desvios = livro.getSheet("Desvios");
-                    assertEquals("Água", desvios.getRow(1).getCell(2).getStringCellValue());
+                    XSSFSheet desvios = livro.getSheet("Desvios");
                     assertEquals(104.75, desvios.getRow(1).getCell(5).getNumericCellValue());
                     assertEquals(mensal ? 52 : 4, desvios.getLastRowNum());
                     if (mensal) assertEquals(-5.25, desvios.getRow(5).getCell(5).getNumericCellValue());

@@ -1,10 +1,7 @@
 package com.gestaofinanceira.model.integracao;
 
-import com.gestaofinanceira.model.ValidacaoId;
-
 import com.gestaofinanceira.model.EntidadeIdentificavel;
-
-import com.gestaofinanceira.model.integracao.ValidacaoException;
+import com.gestaofinanceira.model.ValidacaoId;
 
 /**
  * Parte comum às tabelas de configuração: chave primária (id) e eliminação

@@ -13,35 +13,35 @@ import java.util.Optional;
 public class AgregadoDaoImpl implements AgregadoDao {
 
     @Override
-    public Agregado inserir(Agregado a) {
+    public Agregado inserir(Agregado agregado) {
         String sql = "INSERT INTO agregado (nome, data_criacao, ativo) VALUES (?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, a.getNome());
-            ps.setTimestamp(2, Timestamp.valueOf(a.getDataCriacao()));
-            ps.setBoolean(3, a.isAtivo());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (!rs.next()) {
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setString(1, agregado.getNome());
+            instrucao.setTimestamp(2, Timestamp.valueOf(agregado.getDataCriacao()));
+            instrucao.setBoolean(3, agregado.isAtivo());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (!resultado.next()) {
                     throw new DaoException("O MySQL não devolveu o ID do agregado.");
                 }
-                a.setId(rs.getLong(1));
+                agregado.setId(resultado.getLong(1));
             }
-            return a;
+            return agregado;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir Agregado", e);
         }
     }
 
     @Override
-    public boolean atualizar(Agregado a) {
+    public boolean atualizar(Agregado agregado) {
         String sql = "UPDATE agregado SET nome = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, a.getNome());
-            ps.setBoolean(2, a.isAtivo());
-            ps.setLong(3, a.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, agregado.getNome());
+            instrucao.setBoolean(2, agregado.isAtivo());
+            instrucao.setLong(3, agregado.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar Agregado", e);
         }
@@ -58,11 +58,11 @@ public class AgregadoDaoImpl implements AgregadoDao {
     }
 
     private Optional<Agregado> procurarPorId(Long id, String sql) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Agregado por ID", e);
@@ -72,11 +72,11 @@ public class AgregadoDaoImpl implements AgregadoDao {
     /** Identifica um agregado pessoal pela associação explícita da conta. */
     public boolean isPessoal(Long agregadoId) {
         String sql = "SELECT 1 FROM utilizador WHERE agregado_pessoal_id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, agregadoId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, agregadoId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao identificar o agregado pessoal.", e);
@@ -102,12 +102,12 @@ public class AgregadoDaoImpl implements AgregadoDao {
                      "AND LOWER(ep.designacao) = LOWER(?) AND m.data_saida IS NULL " +
                      "ORDER BY a.nome";
         List<Agregado> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, utilizadorId);
-            ps.setString(2, EstadoParticipacao.DESIGNACAO_ATIVA);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, utilizadorId);
+            instrucao.setString(2, EstadoParticipacao.DESIGNACAO_ATIVA);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) lista.add(mapear(resultado));
             }
             return lista;
         } catch (SQLException e) {
@@ -118,10 +118,10 @@ public class AgregadoDaoImpl implements AgregadoDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE agregado SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar Agregado", e);
         }
@@ -129,22 +129,22 @@ public class AgregadoDaoImpl implements AgregadoDao {
 
     private List<Agregado> executarLista(String sql) {
         List<Agregado> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar Agregados", e);
         }
     }
 
-    private Agregado mapear(ResultSet rs) throws SQLException {
+    private Agregado mapear(ResultSet resultado) throws SQLException {
         return new Agregado(
-                rs.getLong("id"),
-                rs.getString("nome"),
-                rs.getTimestamp("data_criacao").toLocalDateTime(),
-                rs.getBoolean("ativo")
+                resultado.getLong("id"),
+                resultado.getString("nome"),
+                resultado.getTimestamp("data_criacao").toLocalDateTime(),
+                resultado.getBoolean("ativo")
         );
     }
 }

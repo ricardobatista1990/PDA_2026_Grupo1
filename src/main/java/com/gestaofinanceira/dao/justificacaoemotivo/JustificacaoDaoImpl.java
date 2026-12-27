@@ -19,37 +19,45 @@ public class JustificacaoDaoImpl implements JustificacaoDao {
     private final MotivoJustificacaoDao motivoDao = new MotivoJustificacaoDaoImpl();
 
     @Override
-    public Justificacao inserir(Justificacao j) {
+    public Justificacao inserir(Justificacao justificacao) {
         String sql = "INSERT INTO justificacao (movimento_id, motivo_justificacao_id, nota, data) VALUES (?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setLong(1, j.getMovimento().getId());
-            ps.setLong(2, j.getMotivoJustificacao().getId());
-            if (j.getNota() == null) ps.setNull(3, Types.VARCHAR); else ps.setString(3, j.getNota());
-            ps.setTimestamp(4, Timestamp.valueOf(j.getData()));
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (!rs.next()) {
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setLong(1, justificacao.getMovimento().getId());
+            instrucao.setLong(2, justificacao.getMotivoJustificacao().getId());
+            if (justificacao.getNota() == null) {
+                instrucao.setNull(3, Types.VARCHAR);
+            } else {
+                instrucao.setString(3, justificacao.getNota());
+            }
+            instrucao.setTimestamp(4, Timestamp.valueOf(justificacao.getData()));
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (!resultado.next()) {
                     throw new DaoException("O MySQL não devolveu a chave da nova entidade (justificação).");
                 }
-                j.setId(rs.getLong(1));
+                justificacao.setId(resultado.getLong(1));
             }
-            return j;
+            return justificacao;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir Justificacao", e);
         }
     }
 
     @Override
-    public boolean atualizar(Justificacao j) {
+    public boolean atualizar(Justificacao justificacao) {
         String sql = "UPDATE justificacao SET motivo_justificacao_id = ?, nota = ?, data = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, j.getMotivoJustificacao().getId());
-            if (j.getNota() == null) ps.setNull(2, Types.VARCHAR); else ps.setString(2, j.getNota());
-            ps.setTimestamp(3, Timestamp.valueOf(j.getData()));
-            ps.setLong(4, j.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, justificacao.getMotivoJustificacao().getId());
+            if (justificacao.getNota() == null) {
+                instrucao.setNull(2, Types.VARCHAR);
+            } else {
+                instrucao.setString(2, justificacao.getNota());
+            }
+            instrucao.setTimestamp(3, Timestamp.valueOf(justificacao.getData()));
+            instrucao.setLong(4, justificacao.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar Justificacao", e);
         }
@@ -58,11 +66,11 @@ public class JustificacaoDaoImpl implements JustificacaoDao {
     @Override
     public Optional<Justificacao> procurarPorId(Long id) {
         String sql = "SELECT id, movimento_id, motivo_justificacao_id, nota, data FROM justificacao WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Justificacao por ID", e);
@@ -73,11 +81,11 @@ public class JustificacaoDaoImpl implements JustificacaoDao {
     public List<Justificacao> listarPorMovimento(Long movimentoId) {
         String sql = "SELECT id, movimento_id, motivo_justificacao_id, nota, data FROM justificacao WHERE movimento_id = ? ORDER BY data DESC";
         List<Justificacao> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, movimentoId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, movimentoId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) lista.add(mapear(resultado));
             }
             return lista;
         } catch (SQLException e) {
@@ -89,10 +97,10 @@ public class JustificacaoDaoImpl implements JustificacaoDao {
     public List<Justificacao> listarTodos() {
         String sql = "SELECT id, movimento_id, motivo_justificacao_id, nota, data FROM justificacao ORDER BY data DESC";
         List<Justificacao> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar todas as Justificacoes", e);
@@ -102,26 +110,26 @@ public class JustificacaoDaoImpl implements JustificacaoDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "DELETE FROM justificacao WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao eliminar Justificacao", e);
         }
     }
 
-    private Justificacao mapear(ResultSet rs) throws SQLException {
-        Movimento mov = movimentoDao.procurarPorId(rs.getLong("movimento_id"))
+    private Justificacao mapear(ResultSet resultado) throws SQLException {
+        Movimento movimento = movimentoDao.procurarPorId(resultado.getLong("movimento_id"))
                 .orElseThrow(() -> new DaoException("Movimento não encontrado"));
-        MotivoJustificacao motivo = motivoDao.procurarPorId(rs.getLong("motivo_justificacao_id"))
+        MotivoJustificacao motivo = motivoDao.procurarPorId(resultado.getLong("motivo_justificacao_id"))
                 .orElseThrow(() -> new DaoException("MotivoJustificacao não encontrado"));
         return new Justificacao(
-                rs.getLong("id"),
-                mov,
+                resultado.getLong("id"),
+                movimento,
                 motivo,
-                rs.getString("nota"),
-                rs.getTimestamp("data").toLocalDateTime()
+                resultado.getString("nota"),
+                resultado.getTimestamp("data").toLocalDateTime()
         );
     }
 }

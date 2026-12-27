@@ -2,10 +2,10 @@ package com.gestaofinanceira.dao;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -109,19 +109,19 @@ public final class DatabaseConnection {
             }
         }
 
-        try (Connection connection = abrirLigacao(config)) {
-            connection.setAutoCommit(false);
-            TransactionContext contexto = new TransactionContext(connection);
+        try (Connection ligacao = abrirLigacao(config)) {
+            ligacao.setAutoCommit(false);
+            TransactionContext contexto = new TransactionContext(ligacao);
             TRANSACTION_ATUAL.set(contexto);
             try {
                 T resultado = trabalho.execute();
                 if (contexto.isRollbackOnly()) {
                     throw new DaoException("A transação foi marcada para rollback devido a uma falha numa operação aninhada.");
                 }
-                connection.commit();
+                ligacao.commit();
                 return resultado;
             } catch (Exception | Error e) {
-                rollback(connection, e);
+                rollback(ligacao, e);
                 throw propagar("A transação foi revertida", e);
             } finally {
                 TRANSACTION_ATUAL.remove();
@@ -143,7 +143,7 @@ public final class DatabaseConnection {
         return DriverManager.getConnection(atual.url(), atual.user(), atual.password());
     }
 
-    private static Connection criarVistaPartilhada(Connection connection) {
+    private static Connection criarVistaPartilhada(Connection ligacao) {
         return (Connection) Proxy.newProxyInstance(
                 DatabaseConnection.class.getClassLoader(),
                 new Class<?>[]{Connection.class},
@@ -153,7 +153,7 @@ public final class DatabaseConnection {
                         return null;
                     }
                     try {
-                        return method.invoke(connection, args);
+                        return method.invoke(ligacao, args);
                     } catch (InvocationTargetException e) {
                         throw e.getCause();
                     }
@@ -161,9 +161,9 @@ public final class DatabaseConnection {
         );
     }
 
-    private static void rollback(Connection connection, Throwable causa) {
+    private static void rollback(Connection ligacao, Throwable causa) {
         try {
-            connection.rollback();
+            ligacao.rollback();
         } catch (SQLException erroRollback) {
             causa.addSuppressed(erroRollback);
         }
@@ -181,9 +181,9 @@ public final class DatabaseConnection {
 
     private static Properties carregarProperties() {
         Properties properties = new Properties();
-        try (InputStream in = DatabaseConnection.class.getClassLoader().getResourceAsStream("db.properties")) {
-            if (in != null) {
-                properties.load(in);
+        try (InputStream entrada = DatabaseConnection.class.getClassLoader().getResourceAsStream("db.properties")) {
+            if (entrada != null) {
+                properties.load(entrada);
                 return properties;
             }
             Path ficheiroLocal = Path.of("src", "main", "resources", "db.properties");
@@ -217,8 +217,8 @@ public final class DatabaseConnection {
         private final Connection connection;
         private boolean rollbackOnly;
 
-        private TransactionContext(Connection connection) {
-            this.connection = connection;
+        private TransactionContext(Connection ligacao) {
+            this.connection = ligacao;
         }
 
         private Connection connection() {

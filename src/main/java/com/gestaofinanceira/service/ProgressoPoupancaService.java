@@ -21,7 +21,7 @@ public class ProgressoPoupancaService {
             throw new IllegalArgumentException("O total de rendimentos tem de existir e não pode ser negativo.");
         }
         if (totalDespesas == null || totalDespesas.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("O total de despesas tem de existir e não pode ser negativo.");
+            throw new IllegalArgumentException("O total de gastos tem de existir e não pode ser negativo.");
         }
 
         // O valor alvo tem de existir e ser maior que zero

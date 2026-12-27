@@ -1,0 +1,537 @@
+diff --git a/src/main/java/com/gestaofinanceira/view/OrcamentosController.java b/src/main/java/com/gestaofinanceira/view/OrcamentosController.java
+index 1efbda9..e1e4acd 100644
+--- a/src/main/java/com/gestaofinanceira/view/OrcamentosController.java
++++ b/src/main/java/com/gestaofinanceira/view/OrcamentosController.java
+@@ -41,7 +41,6 @@ import javafx.scene.control.Label;
+ import javafx.scene.control.ScrollPane;
+ import javafx.scene.control.Separator;
+ import javafx.scene.layout.BorderPane;
+-import javafx.scene.layout.FlowPane;
+ import javafx.scene.layout.GridPane;
+ import javafx.scene.layout.HBox;
+ import javafx.scene.layout.Priority;
+@@ -583,25 +582,31 @@ final class OrcamentosController {
+             if (anterior != null) {
+                 Button importar = ControlosView.botao("Importar de " + anterior.getAno(), this::importar);
+                 importar.setId("budget-import");
++                ControlosView.detalhe(importar, "Acrescenta apenas as categorias em falta. Mantém os valores que já definiste.");
+                 editor.getChildren().add(importar);
+             }
+             campos.montar(vista, editor);
+             confirmar.setId("budget-confirm");
+-            Button desativar = botao("Desativar rascunho", "text-link", this::desativar);
+-            desativar.getStyleClass().add("danger-title");
++            Button desativar = botao("Desativar rascunho", "danger-button", this::desativar);
+             desativar.setId("budget-deactivate");
+-            Button descartar = botao("Descartar alterações locais", "text-link", this::descartar);
++            ControlosView.detalhe(desativar, "Guarda os valores e desativa o rascunho. Podes reativá-lo depois.");
++            Button descartar = botao("Descartar alterações locais", "danger-button", this::descartar);
+             descartar.setId("budget-discard");
++            ControlosView.detalhe(descartar, "Perdes as alterações desta janela e voltas à versão guardada.");
+             descartar.visibleProperty().bind(estado.textProperty().isNotEmpty().and(vista.disabledProperty().not()));
+             descartar.managedProperty().bind(descartar.visibleProperty());
++            VBox risco = new VBox(6, desativar, descartar);
++            risco.getStyleClass().add("settings-risk");
+             editor.getChildren().addAll(new Separator(),
+                     ControlosView.mensagem("Ao sair, guardas o rascunho. Confirmar bloqueia a edição."),
+-                    new FlowPane(12, 8, confirmar, desativar), descartar);
++                    confirmar, risco);
+             situacao();
+         }
+ 
+         private void situacao() {
+             boolean pendente = campos.pendente() || rascunho.alterado();
++            String estilo = pendente ? "warning" : "muted";
++            if (!situacao.getStyleClass().contains(estilo)) situacao.getStyleClass().setAll("label", "small", estilo);
+             situacao.setText(pendente ? "Alterações por guardar · só nesta janela" : "Rascunho sem alterações pendentes");
+             boolean vazio = rascunho.linhas().isEmpty() && !campos.temValor();
+             confirmar.setDisable(vazio);
+@@ -643,13 +648,13 @@ final class OrcamentosController {
+ 
+         private void desativar() {
+             if (campos.aplicar() && confirmar(vista, "Guardar as alterações e desativar o orçamento de "
+-                    + plano.getAno() + "? Poderás reativar o rascunho com estes valores.")) {
++                    + plano.getAno() + "? Poderás reativar o rascunho com estes valores.", "Desativar rascunho")) {
+                 guardarEdicao(Evento.ELIMINACAO, this::reabrirDetalhe);
+             }
+         }
+ 
+         private void descartar() {
+-            if (confirmar(vista, "Descartar as alterações locais e voltar à versão guardada?")) {
++            if (confirmar(vista, "Descartar as alterações locais e voltar à versão guardada?", "Descartar alterações")) {
+                 concluir(this::reabrirDetalhe);
+             }
+         }
+@@ -799,8 +804,13 @@ final class OrcamentosController {
+     }
+ 
+     boolean confirmar(BorderPane vista, String mensagem) {
++        return confirmar(vista, mensagem, null);
++    }
++
++    boolean confirmar(BorderPane vista, String mensagem, String acaoDeRisco) {
+         Alert aviso = new Alert(Alert.AlertType.CONFIRMATION, mensagem, ButtonType.CANCEL, ButtonType.OK);
+         ControlosView.prepararConfirmacao(vista, aviso, "Confirmar");
++        if (acaoDeRisco != null) ControlosView.destacarPerigo(aviso, acaoDeRisco);
+         return aviso.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
+     }
+ 
+diff --git a/src/main/java/com/gestaofinanceira/view/FechosView.java b/src/main/java/com/gestaofinanceira/view/FechosView.java
+index c139d7e..311b7db 100644
+--- a/src/main/java/com/gestaofinanceira/view/FechosView.java
++++ b/src/main/java/com/gestaofinanceira/view/FechosView.java
+@@ -113,7 +113,8 @@ final class FechosView {
+         reabrir.setId("reopen-month");
+         reabrir.getStyleClass().add("outline-button");
+         botaoFecharAno.setId("close-year");
+-        botaoFecharAno.getStyleClass().add("action-button");
++        botaoFecharAno.getStyleClass().add("danger-button");
++        ControlosView.detalhe(botaoFecharAno, "O fecho anual é definitivo. Depois de fechar o ano, não podes reabrir os meses.");
+         proposta.setId("close-year-proposal");
+         proposta.getStyleClass().add("outline-button");
+         proposta.managedProperty().bind(proposta.visibleProperty());
+@@ -130,8 +131,9 @@ final class FechosView {
+         VBox fecharAno = (VBox) vista.lookup("#close-year-card");
+         Button rever = (Button) vista.lookup("#go-orcamento-detalhe");
+         fecharMes.getChildren().setAll(orcamentos.titulo("Fecho mensal"), meses, mensal, fechar);
+-        reabrirMes.getChildren().setAll(orcamentos.titulo("Reabrir período"), ControlosView.mensagem("Usa o mês selecionado."), reabrir);
+-        fecharAno.getChildren().setAll(orcamentos.titulo("Fecho anual"), anual, proximo, rever, botaoFecharAno, proposta);
++        reabrirMes.getChildren().setAll(orcamentos.titulo("Reabrir mês"),
++                ControlosView.mensagem("Reabrir o mês selecionado permite voltar a editar os seus movimentos."), reabrir);
++        fecharAno.getChildren().setAll(orcamentos.titulo("Fecho anual"), anual, proximo, rever, proposta, botaoFecharAno);
+     }
+ 
+     private record DadosFecho(List<YearMonth> mesesPorFechar, OrcamentoAnual plano, boolean podePropor, Indicadores mes) {}
+@@ -181,8 +183,14 @@ final class FechosView {
+         if (!anoFechado && hoje.isBefore(inicioFechoAno)) {
+             anual.setText(anual.getText() + "\nO fecho anual exige os 12 meses fechados e só pode ser feito a partir de "
+                     + DATA.format(inicioFechoAno) + ".");
++        } else if (!anoFechado && (plano == null || !plano.isConfirmado())) {
++            anual.setText(anual.getText() + "\nO fecho anual exige um orçamento confirmado.");
++        } else if (!anoFechado && !mesesPorFechar.isEmpty()) {
++            anual.setText(anual.getText() + "\nO fecho anual exige os 12 meses fechados.");
++        } else if (!anoFechado) {
++            anual.setText(anual.getText() + "\nO fecho é definitivo. Depois de fechar o ano, não podes reabrir os meses.");
+         } else if (!dados.podePropor()) {
+-            anual.setText(anual.getText() + "\n" + motivoSemProposta(seguinte, anoFechado));
++            anual.setText(anual.getText() + "\n" + motivoSemProposta(seguinte));
+         }
+         mostrarProximoMes(periodo, mesesPorFechar, anoFechado, hoje);
+         fechar.setDisable(!gestor || mesFechado || anoFechado || hoje.isBefore(inicioFechoMes));
+@@ -191,7 +199,7 @@ final class FechosView {
+                 || !mesesPorFechar.isEmpty() || hoje.isBefore(inicioFechoAno));
+     }
+ 
+-    private String motivoSemProposta(int seguinte, boolean anoFechado) {
++    private String motivoSemProposta(int seguinte) {
+         if (!gestor) {
+             return "Só o gestor pode copiar o plano anual.";
+         }
+@@ -201,9 +209,6 @@ final class FechosView {
+         if (seguinte > OrcamentoAnual.ANO_MAXIMO) {
+             return "Último ano disponível.";
+         }
+-        if (!anoFechado) {
+-            return "Fecha o ano para rever a cópia do plano para " + seguinte + ".";
+-        }
+         return "Já existe um plano para " + seguinte + ".";
+     }
+ 
+@@ -275,7 +280,7 @@ final class FechosView {
+     private void fecharAno() {
+         int ano = meses.getValue().getYear();
+         String pergunta = "Fechar o ano " + ano + "? Depois do fecho anual já não podes reabrir os meses.";
+-        if (!orcamentos.confirmar(vista, pergunta)) {
++        if (!orcamentos.confirmar(vista, pergunta, "Fechar ano")) {
+             return;
+         }
+         if (movimentos.usaPersistencia()) {
+diff --git a/src/main/java/com/gestaofinanceira/view/AgregadosController.java b/src/main/java/com/gestaofinanceira/view/AgregadosController.java
+index d3ada3c..9cc7185 100644
+--- a/src/main/java/com/gestaofinanceira/view/AgregadosController.java
++++ b/src/main/java/com/gestaofinanceira/view/AgregadosController.java
+@@ -15,11 +15,13 @@ import com.gestaofinanceira.service.AvisosFinanceiros;
+ import com.gestaofinanceira.service.DespesaDivididaService;
+ import com.gestaofinanceira.service.DespesaDivididaService.ParcelaPendente;
+ import com.gestaofinanceira.service.gerirconvites.GerirConvitesService;
++import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.CaixaConvites;
+ import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ConviteRecebido;
++import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.EntradaPendente;
+ import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ResultadoEnvio;
+ import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
+ 
+-import java.time.YearMonth;
++import java.time.format.DateTimeFormatter;
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.NoSuchElementException;
+@@ -40,6 +42,7 @@ import javafx.scene.layout.VBox;
+ import static com.gestaofinanceira.view.ControlosView.*;
+ 
+ final class AgregadosController {
++    private static final DateTimeFormatter DATA_CONVITE = DateTimeFormatter.ofPattern("dd/MM/uuuu");
+     private static final String AVISO_DESATIVACAO_CRIANCA =
+             " A conta da criança será desativada definitivamente. O e-mail ficará reservado.";
+     private String avisoConvite;
+@@ -119,7 +122,7 @@ final class AgregadosController {
+         }
+ 
+         if (atual != null) {
+-            estado.setText(atual.getAgregado().getNome() + " · " + YearMonth.now());
++            estado.setText(atual.getAgregado().getNome());
+         } else if (grupos.isEmpty()) {
+             estado.setText("Sem agregado partilhado ativo.");
+         } else {
+@@ -216,8 +219,7 @@ final class AgregadosController {
+         barra.getChildren().add(novo);
+     }
+ 
+-    private record Convites(GerirConvitesService servico,
+-                            List<ConviteRecebido> recebidos, List<Convite> enviados) {}
++    private record Convites(GerirConvitesService servico, CaixaConvites caixa) {}
+ 
+     private boolean souGestor(DetalheAgregado atual) {
+         if (atual == null) return false;
+@@ -227,53 +229,58 @@ final class AgregadosController {
+ 
+     private void membros(BorderPane vista, Label estado, DetalheAgregado atual,
+                          AgregadoService servico, Consumer<String> navegar) {
+-        boolean gestor = souGestor(atual);
+-        carregarPagina(vista, () -> carregarConvites(atual, gestor),
+-                caixa -> mostrarMembros(vista, estado, atual, servico, navegar, caixa));
++        Long gerido = souGestor(atual) ? atual.getAgregado().getId() : null;
++        carregarPagina(vista, true, () -> {
++            GerirConvitesService convites = GerirConvitesService.paraMySql(conta.autenticacao());
++            return new Convites(convites, convites.consultarCaixa(gerido));
++        }, dados -> mostrarMembros(vista, estado, atual, servico, navegar, dados));
+     }
+ 
+-    private Convites carregarConvites(DetalheAgregado atual, boolean gestor) {
+-        GerirConvitesService servico = GerirConvitesService.paraMySql(conta.autenticacao());
+-        List<ConviteRecebido> recebidos = servico.consultarConvitesRecebidos();
+-        List<Convite> enviados = List.of();
+-        if (gestor) {
+-            enviados = servico.listarConvitesEnviadosPendentesPersistidos(atual.getAgregado().getId());
+-        }
+-        return new Convites(servico, recebidos, enviados);
++    private static Label rotulo(String texto, String... classes) {
++        Label rotulo = new Label(texto);
++        rotulo.setWrapText(true);
++        rotulo.getStyleClass().addAll(classes);
++        return rotulo;
++    }
++
++    private static VBox linhaConvite(String classe, String nome, String detalhe) {
++        VBox linha = new VBox(6, rotulo(nome, "strong"), mensagem(detalhe));
++        linha.getStyleClass().addAll("data-row", classe);
++        return linha;
+     }
+ 
+     private void mostrarMembros(BorderPane vista, Label estado, DetalheAgregado atual,
+-                                AgregadoService servico, Consumer<String> navegar, Convites caixa) {
+-        VBox lista = (VBox) vista.lookup("#member-row-ryan").getParent();
+-        VBox dados = (VBox) vista.lookup("#member-detail-title").getParent();
+-        lista.getChildren().remove(1, lista.getChildren().size());
+-        dados.getChildren().clear();
+-        dados.getChildren().add(botao("Visão geral", () -> navegar.accept("group")));
+-        if (conta.adulto()) {
+-            dados.getChildren().add(botao("Propostas de orçamento", () -> navegar.accept("propostas")));
+-        }
++                                AgregadoService servico, Consumer<String> navegar, Convites dados) {
++        VBox lista = (VBox) vista.lookup("#members-active");
++        VBox painel = (VBox) vista.lookup("#members-invites");
++        VBox acoes = (VBox) vista.lookup("#members-actions");
++        GridPane formulario = (GridPane) painel.lookup("#invite-form");
++        Button enviar = (Button) painel.lookup(".action-button");
++        lista.getChildren().setAll(rotulo("Membros ativos", "section-title"));
++        painel.getChildren().clear();
++        acoes.getChildren().setAll(botao("Visão geral", () -> navegar.accept("group")));
+ 
+         // Uma resposta a um convite pode encerrar a sessão de uma criança.
+         Runnable recarregar = () -> navegar.accept(conta.sessao().isPresent() ? "membros" : "entrar");
+         if (atual != null) {
+-            mostrarParticipantes(vista, estado, lista, dados, atual, servico, recarregar);
++            mostrarParticipantes(vista, estado, lista, acoes, atual, servico, recarregar);
+         } else if (conta.adulto()) {
+             lista.getChildren().add(mensagem("Seleciona ou cria um agregado para consultar os membros."));
+         } else {
+             lista.getChildren().add(mensagem("Consulta os convites para entrar num agregado."));
+         }
+ 
+-        // Guardamos o formulário antes de retirar os exemplos que vêm do FXML.
+-        Node campoPapel = vista.lookup("#member-role").getParent();
+-        GridPane formulario = (GridPane) campoPapel.getParent();
+-        VBox painel = (VBox) formulario.getParent();
+-        Button enviar = (Button) painel.lookup(".action-button");
+-        painel.getChildren().remove(1, painel.getChildren().size());
+-        mostrarRecebidos(vista, estado, painel, caixa, recarregar);
++        mostrarRecebidos(vista, estado, painel, dados, recarregar);
++        if (conta.adulto()) {
++            mostrarEntradas(painel, dados.caixa(), true);
++            painel.getChildren().add(botao("Propostas de orçamento", () -> navegar.accept("propostas")));
++        }
+         if (souGestor(atual)) {
+             Long grupoId = atual.getAgregado().getId();
+-            ligarEnvio(vista, estado, painel, formulario, enviar, grupoId, caixa.servico(), recarregar);
+-            mostrarEnviados(vista, estado, painel, grupoId, caixa, recarregar);
++            mostrarEnviados(vista, estado, painel, grupoId, dados, recarregar);
++            mostrarEntradas(painel, dados.caixa(), false);
++            painel.getChildren().add(rotulo("Convidar para " + atual.getAgregado().getNome(), "section-title"));
++            ligarEnvio(vista, estado, painel, formulario, enviar, grupoId, dados.servico(), recarregar);
+         }
+     }
+ 
+@@ -283,71 +290,112 @@ final class AgregadosController {
+         boolean gestor = souGestor(atual);
+         Agregado grupo = atual.getAgregado();
+         VBox recuperacao = new VBox(8);
+-        dados.getChildren().add(recuperacao);
+         for (Membro membro : atual.getMembrosAtivos()) {
+-            FlowPane linha = new FlowPane(8, 6);
+-            linha.getStyleClass().add("data-row");
+             String nome = membro.getUtilizador().getNome();
+             String papel = membro.getPapelAgregado().getDesignacao();
+             boolean crianca = PapelAgregado.CRIANCA.equalsIgnoreCase(papel);
+-            linha.getChildren().add(new Label(nome + " · " + (crianca ? "Criança" : papel)));
+-            if (gestor && !membro.getId().equals(proprio.getId())) {
++            boolean eu = membro.getId().equals(proprio.getId());
++            VBox linha = new VBox(6, rotulo(nome + (eu ? " (tu)" : ""), "strong"),
++                    rotulo((crianca ? "Criança" : papel) + " · Participação ativa", "small", "positive"));
++            linha.getStyleClass().addAll("data-row", "active-member");
++            if (gestor && !eu) {
++                FlowPane acoes = new FlowPane(16, 8);
+                 String pergunta = "Remover " + nome + " de " + grupo.getNome() + "?";
+                 if (crianca) {
+-                    linha.getChildren().add(botao("Redefinir palavra-passe", () ->
++                    acoes.getChildren().add(botao("Redefinir palavra-passe", () ->
+                             mostrarRecuperacao(vista, recuperacao, membro)));
+                     pergunta += AVISO_DESATIVACAO_CRIANCA;
+                 }
+-                linha.getChildren().add(confirmar(vista, estado, "Remover", pergunta,
++                acoes.getChildren().add(confirmarPerigo(vista, estado, "Remover", pergunta,
+                         () -> servico.removerMembroPersistido(grupo.getId(), membro.getId()), recarregar));
++                linha.getChildren().add(acoes);
+             }
+             lista.getChildren().add(linha);
+         }
+         if (gestor) {
+-            dados.getChildren().add(confirmar(vista, estado, "Encerrar agregado", "Encerrar " + grupo.getNome() + "?",
++            lista.getChildren().add(recuperacao);
++            dados.getChildren().add(confirmarPerigo(vista, estado, "Encerrar agregado",
++                    "Encerrar " + grupo.getNome() + "? Todos os membros perdem o acesso e os convites pendentes são cancelados.",
+                     () -> servico.eliminarAgregadoPersistido(grupo.getId()), recarregar));
+         } else if (conta.adulto()) {
+-            dados.getChildren().add(confirmar(vista, estado, "Sair do agregado", "Sair de " + grupo.getNome() + "?",
++            dados.getChildren().add(confirmarPerigo(vista, estado, "Sair do agregado",
++                    "Sair de " + grupo.getNome() + "? Vais perder o acesso a este agregado.",
+                     () -> servico.sairDoAgregadoPersistido(grupo.getId()), recarregar));
+         }
+     }
+ 
+-    private void mostrarRecebidos(BorderPane vista, Label estado, VBox painel, Convites caixa, Runnable recarregar) {
+-        if (avisoConvite != null) {
+-            painel.getChildren().add(mensagem(avisoConvite));
+-            avisoConvite = null;
+-        }
+-        if (caixa.recebidos().isEmpty()) painel.getChildren().add(mensagem("Sem convites recebidos por responder."));
+-        GerirConvitesService servico = caixa.servico();
+-        for (ConviteRecebido convite : caixa.recebidos()) {
++    private void mostrarRecebidos(BorderPane vista, Label estado, VBox painel, Convites dados, Runnable recarregar) {
++        painel.getChildren().add(rotulo("Convites recebidos", "section-title"));
++        if (dados.caixa().recebidos().isEmpty()) painel.getChildren().add(mensagem("Sem convites por responder."));
++        GerirConvitesService servico = dados.servico();
++        for (ConviteRecebido convite : dados.caixa().recebidos()) {
+             String grupo = convite.agregado();
+-            painel.getChildren().add(mensagem(grupo + " · " + convite.dataEnvio()));
+-            Button aceitar = confirmar(vista, estado, "Aceitar", "Aceitar o convite para " + grupo + "?",
++            VBox linha = linhaConvite("invite-received", grupo, "Por responder · " + DATA_CONVITE.format(convite.dataEnvio()));
++            String proximo = conta.adulto() ? "A entrada só fica concluída quando aceitares a proposta de orçamento."
++                    : "Ao aceitar, entras no agregado.";
++            linha.getChildren().add(mensagem(proximo));
++            Button aceitar = confirmar(vista, estado, "Aceitar", "Aceitar o convite para " + grupo + "? " + proximo,
+                     () -> servico.responderConvitePersistido(convite.id(), true), recarregar);
+             String pergunta = "Recusar o convite para " + grupo + "?";
+             if (!conta.adulto()) pergunta += AVISO_DESATIVACAO_CRIANCA;
+-            Button recusar = confirmar(vista, estado, "Recusar", pergunta,
++            Button recusar = confirmarPerigo(vista, estado, "Recusar", pergunta,
+                     () -> servico.responderConvitePersistido(convite.id(), false), recarregar);
+-            painel.getChildren().add(new FlowPane(8, 6, aceitar, recusar));
++            linha.getChildren().add(new FlowPane(16, 8, aceitar, recusar));
++            painel.getChildren().add(linha);
++        }
++    }
++
++    private void mostrarEntradas(VBox painel, CaixaConvites caixa, boolean proprias) {
++        boolean mostrarTitulo = true;
++        for (EntradaPendente entrada : caixa.entradas()) {
++            if (entrada.propria() != proprias) continue;
++            if (mostrarTitulo) {
++                painel.getChildren().add(rotulo(proprias ? "A tua entrada" : "Entradas por concluir", "section-title"));
++                mostrarTitulo = false;
++            }
++            boolean pronta = entrada.temProposta();
++            String classe;
++            String instrucoes;
++            if (proprias) {
++                classe = pronta ? "entry-review-budget" : "entry-awaiting-budget";
++                instrucoes = pronta ? "Abre «Propostas de orçamento» para aceitar ou recusar a entrada."
++                        : "Aguarda que o gestor confirme um orçamento.";
++            } else {
++                classe = pronta ? "manager-awaiting-answer" : "manager-awaiting-budget";
++                instrucoes = pronta ? "A aguardar a resposta do convidado à proposta de orçamento."
++                        : "Confirma um orçamento para o convidado poder responder.";
++            }
++            VBox linha = linhaConvite(classe, proprias ? entrada.agregado() : entrada.nome(), "Convite aceite");
++            linha.getChildren().add(rotulo(instrucoes, "small", "warning"));
++            painel.getChildren().add(linha);
+         }
+     }
+ 
+     private void mostrarEnviados(BorderPane vista, Label estado, VBox painel, Long grupoId,
+-                                 Convites caixa, Runnable recarregar) {
+-        GerirConvitesService servico = caixa.servico();
+-        for (Convite convite : caixa.enviados()) {
++                                 Convites dados, Runnable recarregar) {
++        painel.getChildren().add(rotulo("Convites enviados", "section-title"));
++        if (avisoConvite != null) {
++            painel.getChildren().add(mensagem(avisoConvite));
++            avisoConvite = null;
++        }
++        if (dados.caixa().enviados().isEmpty()) painel.getChildren().add(mensagem("Sem convites a aguardar resposta."));
++        GerirConvitesService servico = dados.servico();
++        for (Convite convite : dados.caixa().enviados()) {
+             String email = convite.getEmail();
+-            painel.getChildren().add(mensagem("Pendente · " + email + " · " + convite.getDataEnvio().toLocalDate()));
++            boolean crianca = servico.isConviteCrianca(convite);
++            VBox linha = linhaConvite("invite-sent", email, (crianca ? "Criança" : "Adulto")
++                    + " · A aguardar resposta · " + DATA_CONVITE.format(convite.getDataEnvio()));
+             Button reenviar = new Button("Reenviar");
+             reenviar.getStyleClass().add("outline-button");
+             acao(reenviar, () -> executarConta(vista, reenviar, estado,
+                     () -> servico.reenviarConvitePersistido(grupoId, convite.getId()),
+                     resultado -> concluirEnvio(resultado, recarregar)));
+             String pergunta = "Cancelar o convite para " + email + "?";
+-            if (servico.isConviteCrianca(convite)) pergunta += AVISO_DESATIVACAO_CRIANCA;
+-            Button cancelar = confirmar(vista, estado, "Cancelar convite", pergunta,
++            if (crianca) pergunta += AVISO_DESATIVACAO_CRIANCA;
++            Button cancelar = confirmarPerigo(vista, estado, "Cancelar convite", pergunta,
+                     () -> servico.cancelarConvitePersistido(convite.getId()), recarregar);
+-            painel.getChildren().add(new FlowPane(8, 6, reenviar, cancelar));
++            linha.getChildren().add(new FlowPane(16, 8, reenviar, cancelar));
++            painel.getChildren().add(linha);
+         }
+     }
+ 
+@@ -510,7 +558,7 @@ final class AgregadosController {
+             acoes.getChildren().add(confirmar(vista, estado, "Aceitar", "Aceitar " + descricao + "?",
+                     () -> responderParcela(servico, grupo, parcela, true), atualizar));
+             if (parcela.podeRecusar()) {
+-                acoes.getChildren().add(confirmar(vista, estado, "Recusar", "Recusar " + descricao + "?",
++                acoes.getChildren().add(confirmarPerigo(vista, estado, "Recusar", "Recusar " + descricao + "?",
+                         () -> responderParcela(servico, grupo, parcela, false), atualizar));
+             }
+             despesas.getChildren().add(acoes);
+diff --git a/src/main/java/com/gestaofinanceira/service/gerirconvites/GerirConvitesService.java b/src/main/java/com/gestaofinanceira/service/gerirconvites/GerirConvitesService.java
+index aa15ce4..802e8a3 100644
+--- a/src/main/java/com/gestaofinanceira/service/gerirconvites/GerirConvitesService.java
++++ b/src/main/java/com/gestaofinanceira/service/gerirconvites/GerirConvitesService.java
+@@ -253,51 +253,74 @@ public class GerirConvitesService {
+ 
+     public record ConviteRecebido(Long id, String agregado, LocalDate dataEnvio) {}
+ 
+-    /** Só resolve o nome do agregado após filtrar os convites da conta atual. */
++    public record EntradaPendente(String agregado, String nome, boolean propria, boolean temProposta) {}
++    public record CaixaConvites(List<ConviteRecebido> recebidos, List<Convite> enviados,
++                                 List<EntradaPendente> entradas) {}
++
+     public List<ConviteRecebido> consultarConvitesRecebidos() {
++        return consultarCaixa(null).recebidos();
++    }
++
++    /** O convidado só vê o nome do grupo. Os dados de terceiros são exclusivos do gestor ativo. */
++    public CaixaConvites consultarCaixa(Long agregadoGerido) {
+         return DatabaseConnection.inTransaction(() -> {
+-            AgregadoDaoImpl agregadosDao = new AgregadoDaoImpl();
+-            List<ConviteRecebido> resultado = new ArrayList<>();
+-            for (Convite convite : listarConvitesPendentesPersistidos()) {
+-                Agregado grupo = agregadosDao.procurarPorId(convite.getAgregadoId()).orElse(null);
+-                if (grupo != null && grupo.isAtivo()) {
+-                    resultado.add(new ConviteRecebido(convite.getId(), grupo.getNome(),
+-                            convite.getDataEnvio().toLocalDate()));
++            Utilizador conta = exigirContaPersistida(false);
++            if (agregadoGerido != null) exigirGestorAtivo(conta, agregadoGerido);
++            ConviteDaoImpl dao = new ConviteDaoImpl();
++            List<ConviteRecebido> recebidos = new ArrayList<>();
++            List<Convite> enviados = new ArrayList<>();
++            List<EntradaPendente> entradas = new ArrayList<>();
++            for (ConviteDaoImpl.Entrada linha : dao.listarEntradas(conta, agregadoGerido)) {
++                Convite convite = linha.convite();
++                if (EstadoConvite.ACEITE.equals(convite.getEstado().getDesignacao())) {
++                    boolean propria = conta.getId().equals(linha.utilizadorId());
++                    entradas.add(new EntradaPendente(linha.agregado(), propria ? null : linha.nome(),
++                            propria, linha.temProposta()));
++                } else if (pendenteNoPrazo(dao, convite)) {
++                    if (convite.getAgregadoId().equals(agregadoGerido)) {
++                        enviados.add(convite);
++                    } else {
++                        recebidos.add(new ConviteRecebido(convite.getId(), linha.agregado(),
++                                convite.getDataEnvio().toLocalDate()));
++                    }
+                 }
+             }
+-            return List.copyOf(resultado);
++            return new CaixaConvites(List.copyOf(recebidos), List.copyOf(enviados), List.copyOf(entradas));
+         });
+     }
+ 
++    private void exigirGestorAtivo(Utilizador conta, Long agregadoId) {
++        Membro gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
++        if (!conta.getId().equals(gestor.getUtilizador().getId())) {
++            throw new SecurityException("Apenas o gestor ativo pode consultar os convites enviados.");
++        }
++    }
++
+     public List<Convite> listarConvitesEnviadosPendentesPersistidos(Long agregadoId) {
+         return DatabaseConnection.inTransaction(() -> {
+-            Utilizador conta = exigirContaPersistida(false);
+-            Membro gestor = agregados.consultarAgregadoPersistido(agregadoId).getGestorAtivo();
+-            if (!conta.getId().equals(gestor.getUtilizador().getId())) {
+-                throw new SecurityException("Apenas o gestor ativo pode consultar os convites enviados.");
+-            }
++            exigirGestorAtivo(exigirContaPersistida(false), agregadoId);
+             ConviteDaoImpl dao = new ConviteDaoImpl();
+             return pendentesNoPrazo(dao, dao.listarPorAgregado(agregadoId));
+         });
+     }
+ 
+     private List<Convite> pendentesNoPrazo(ConviteDaoImpl dao, List<Convite> convites) {
+-        ArrayList<Convite> pendentes = new ArrayList<Convite>();
++        List<Convite> pendentes = new ArrayList<>();
+         for (Convite convite : convites) {
+-            if (!PermissoesConvite.isPendente(convite)) {
+-                continue;
+-            }
+-            conviteService.consultarEstado(convite);
+-            if (PermissoesConvite.isPendente(convite)) {
+-                pendentes.add(convite);
+-            } else {
+-                // Se entretanto houve resposta, o UPDATE condicional mantém essa decisão.
+-                dao.atualizarPendente(convite);
+-            }
++            if (pendenteNoPrazo(dao, convite)) pendentes.add(convite);
+         }
+         return List.copyOf(pendentes);
+     }
+ 
++    private boolean pendenteNoPrazo(ConviteDaoImpl dao, Convite convite) {
++        if (!PermissoesConvite.isPendente(convite)) return false;
++        conviteService.consultarEstado(convite);
++        if (PermissoesConvite.isPendente(convite)) return true;
++        // Se entretanto houve resposta, o UPDATE condicional mantém essa decisão.
++        dao.atualizarPendente(convite);
++        return false;
++    }
++
+     public void responderConvitePersistido(Long conviteId, boolean aceita) {
+         alterarConvitePersistido(conviteId, aceita ? catalogo.getConviteAceite() : catalogo.getConviteRecusado());
+     }

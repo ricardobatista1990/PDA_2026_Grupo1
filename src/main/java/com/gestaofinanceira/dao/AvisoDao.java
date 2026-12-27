@@ -1,5 +1,8 @@
 package com.gestaofinanceira.dao;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -10,10 +13,10 @@ public final class AvisoDao {
 
     public void guardar(long utilizador, String mensagem) {
         String sql = "INSERT INTO aviso_utilizador (utilizador_id, mensagem) VALUES (?, ?)";
-        try (var c = DatabaseConnection.getConnection(); var ps = c.prepareStatement(sql)) {
-            ps.setLong(1, utilizador);
-            ps.setString(2, mensagem);
-            ps.executeUpdate();
+        try (Connection ligacao = DatabaseConnection.getConnection(); PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, utilizador);
+            instrucao.setString(2, mensagem);
+            instrucao.executeUpdate();
         } catch (SQLException e) {
             if ("42S02".equals(e.getSQLState())) throw new IllegalStateException("Instala PDA_D08_D10.sql antes de guardar avisos.");
             throw new DaoException("Não foi possível guardar o aviso.", e);
@@ -36,15 +39,15 @@ public final class AvisoDao {
         if (antesDe != null) sql += " AND id < ?";
         // Um registo extra permite saber se ainda há outra página sem contar o histórico inteiro.
         sql += " ORDER BY id DESC LIMIT " + (paginar ? limite + 1 : limite);
-        var avisos = new ArrayList<Aviso>();
-        try (var c = DatabaseConnection.getConnection(); var ps = c.prepareStatement(sql)) {
-            ps.setLong(1, utilizador);
-            if (antesDe != null) ps.setLong(2, antesDe);
-            try (var rs = ps.executeQuery()) {
-                while (rs.next()) {
+        ArrayList<Aviso> avisos = new ArrayList<Aviso>();
+        try (Connection ligacao = DatabaseConnection.getConnection(); PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, utilizador);
+            if (antesDe != null) instrucao.setLong(2, antesDe);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) {
                     if (avisos.size() == limite) return new Pagina(avisos, true);
-                    avisos.add(new Aviso(rs.getLong("id"), rs.getTimestamp("criado_em").toLocalDateTime(),
-                            rs.getString("mensagem")));
+                    avisos.add(new Aviso(resultado.getLong("id"), resultado.getTimestamp("criado_em").toLocalDateTime(),
+                            resultado.getString("mensagem")));
                 }
             }
             return new Pagina(avisos, false);

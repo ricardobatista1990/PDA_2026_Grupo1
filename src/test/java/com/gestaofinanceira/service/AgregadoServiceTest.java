@@ -1,16 +1,5 @@
 package com.gestaofinanceira.service;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.gestaofinanceira.model.ValidacaoId;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
@@ -25,6 +14,7 @@ import com.gestaofinanceira.service.AgregadoService.DetalheAgregado;
 import com.gestaofinanceira.service.AgregadoService.DetalheMembro;
 import com.gestaofinanceira.service.AgregadoService.ResultadoCriacaoAgregado;
 import com.gestaofinanceira.service.AuthService.ResultadoRegisto;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -35,10 +25,22 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Suíte de testes unitários JUnit 5 para {@link AgregadoService} (D05 + D07 · PK6 · UC42, UC45–51),
@@ -193,18 +195,18 @@ class AgregadoServiceTest {
             DetalheAgregado detalhe = agregadoService.consultarAgregado(agregadoComId, membroCanonico);
             verificarSemCredenciais(detalhe.getGestorAtivo(), hashGestor);
             assertEquals(2, detalhe.getMembrosAtivos().size());
-            for (Membro m : detalhe.getMembrosAtivos()) {
-                verificarSemCredenciais(m, hashGestor);
-                verificarSemCredenciais(m, hashMembro);
+            for (Membro membro : detalhe.getMembrosAtivos()) {
+                verificarSemCredenciais(membro, hashGestor);
+                verificarSemCredenciais(membro, hashMembro);
             }
             assertFalse(detalhe.toString().contains(hashGestor));
             assertFalse(detalhe.toString().contains(hashMembro));
 
             List<Membro> membrosAtivos = agregadoService.listarMembrosAtivos(agregadoComId, gestorCanonico);
             assertEquals(2, membrosAtivos.size());
-            for (Membro m : membrosAtivos) {
-                verificarSemCredenciais(m, hashGestor);
-                verificarSemCredenciais(m, hashMembro);
+            for (Membro membroDaLista : membrosAtivos) {
+                verificarSemCredenciais(membroDaLista, hashGestor);
+                verificarSemCredenciais(membroDaLista, hashMembro);
             }
 
             // Construtores públicos dos DTOs também sanitizam Membro com Utilizador que traga hash
@@ -654,7 +656,7 @@ class AgregadoServiceTest {
             assertEquals(800L, copiaGestorComId.getId());
             Utilizador copiaMembroComId = agregadoService.listarMembrosAtivos(ag, gestor).stream()
                     .map(Membro::getUtilizador)
-                    .filter(u -> "filipe@exemplo.pt".equals(u.getEmail()))
+                    .filter(utilizador -> "filipe@exemplo.pt".equals(utilizador.getEmail()))
                     .findFirst()
                     .orElseThrow();
             assertEquals(802L, copiaMembroComId.getId());
@@ -699,8 +701,16 @@ class AgregadoServiceTest {
                 assertThrows(IllegalStateException.class, () -> agregadoService.criarAgregado(refGestor, "Bloqueado"));
             }
 
-            // Ciclo de desativação e bloqueio da criança canónica
+            // O bloqueio é reversível. A desativação da conta é definitiva.
+            criancaSemId.bloquear(DATA_BASE);
+            for (Utilizador refCrianca : List.of(criancaSemId, copiaCriancaSemId)) {
+                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refCrianca));
+                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(80L, refCrianca));
+            }
+            criancaSemId.desbloquear();
             criancaSemId.desativar();
+            assertThrows(IllegalStateException.class, () -> criancaSemId.setAtivo(true));
+            assertFalse(criancaSemId.isAtivo());
             for (Utilizador refCrianca : List.of(criancaSemId, copiaCriancaSemId)) {
                 assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refCrianca));
                 assertThrows(IllegalStateException.class, () -> agregadoService.listarMembrosAtivos(ag, refCrianca));
@@ -709,13 +719,6 @@ class AgregadoServiceTest {
                 assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosDoUtilizador(refCrianca));
                 assertThrows(IllegalStateException.class, () -> agregadoService.listarAgregadosGeridosPor(refCrianca));
                 assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregadoIndividual(refCrianca));
-            }
-
-            criancaSemId.ativar();
-            criancaSemId.bloquear(DATA_BASE);
-            for (Utilizador refCrianca : List.of(criancaSemId, copiaCriancaSemId)) {
-                assertThrows(IllegalStateException.class, () -> agregadoService.consultarAgregado(ag, refCrianca));
-                assertThrows(IllegalStateException.class, () -> agregadoService.procurarPorId(80L, refCrianca));
             }
         }
 
@@ -754,7 +757,7 @@ class AgregadoServiceTest {
             Utilizador copiaAnaDetalheGestor = detalheLido.getGestorAtivo().getUtilizador();
             Utilizador copiaAnaDetalheMembros = detalheLido.getMembrosAtivos().stream()
                     .map(Membro::getUtilizador)
-                    .filter(u -> "ana.ataque@exemplo.pt".equals(u.getEmail()))
+                    .filter(utilizador -> "ana.ataque@exemplo.pt".equals(utilizador.getEmail()))
                     .findFirst()
                     .orElseThrow();
             Utilizador copiaAnaListarMembros = membrosLidos.stream()
@@ -953,7 +956,7 @@ class AgregadoServiceTest {
             // Consulta posterior deve manter estado interno completamente preservado
             List<Membro> ativos = agregadoService.listarMembrosAtivos(agregado, regGestor.getUtilizador());
             Membro membroConsultado = ativos.stream()
-                    .filter(m -> "m@exemplo.pt".equals(m.getUtilizador().getEmail()))
+                    .filter(membro -> "m@exemplo.pt".equals(membro.getUtilizador().getEmail()))
                     .findFirst()
                     .orElseThrow();
 
@@ -1235,9 +1238,9 @@ class AgregadoServiceTest {
             DetalheAgregado detalhe = agregadoService.consultarAgregado(ag, crianca);
             assertEquals(2, detalhe.getMembrosAtivos().size());
             verificarSemCredenciais(detalhe.getGestorAtivo(), regPai.getUtilizador().getPalavraPasse());
-            for (Membro m : detalhe.getMembrosAtivos()) {
-                verificarSemCredenciais(m, crianca.getPalavraPasse());
-                verificarSemCredenciais(m, regPai.getUtilizador().getPalavraPasse());
+            for (Membro membro : detalhe.getMembrosAtivos()) {
+                verificarSemCredenciais(membro, crianca.getPalavraPasse());
+                verificarSemCredenciais(membro, regPai.getUtilizador().getPalavraPasse());
             }
 
             Membro gestorVistoPorCrianca = agregadoService.obterGestorAtivo(ag, crianca);
@@ -1437,6 +1440,32 @@ class AgregadoServiceTest {
         }
 
         @Test
+        void recusaFicaNoHistoricoQuandoOAdultoVoltaASerConvidado() {
+            AgregadoService servico = criarServicoCompleto();
+            Utilizador gestor = authService.registarConta("Ana", "ana@exemplo.pt", "SenhaForte1!").getUtilizador();
+            Utilizador adulto = authService.registarConta("Bruno", "bruno@exemplo.pt", "SenhaForte2!").getUtilizador();
+            Agregado casa = servico.atribuirIdAgregado(servico.criarAgregado(gestor, "Casa").getAgregado(), 60L);
+            EstadoParticipacao rejeitada = new EstadoParticipacao(5L, "Rejeitada", "Recusou a proposta");
+            Convite primeiro = new Convite(1L, casa.getId(), tipoAdulto, estadoConviteAceite,
+                    adulto.getEmail(), DATA_BASE.minusDays(1), DATA_BASE);
+            Convite segundo = new Convite(2L, casa.getId(), tipoAdulto, estadoConviteAceite,
+                    adulto.getEmail(), DATA_BASE, DATA_BASE.plusMinutes(1));
+            servico.registarMembro(new Membro(101L, adulto, casa, papelMembro, rejeitada,
+                    primeiro, null, null, DATA_BASE, null));
+            servico.registarMembro(new Membro(102L, adulto, casa, papelMembro, estadoPendente,
+                    segundo, null, null, DATA_BASE.plusMinutes(1), null));
+
+            assertEquals(2, servico.listarMembros(casa, gestor, false).size());
+            assertEquals(3, servico.listarMembros(casa, gestor, true).size());
+            assertEquals(102L, servico.listarMembrosPorEstado(casa, estadoPendente, gestor).get(0).getId());
+            servico.encerrarParticipacoesDaConta(adulto, estadoRemovido, DATA_BASE.plusDays(1));
+            Membro historico = servico.listarMembrosPorEstado(casa, rejeitada, gestor).get(0);
+            assertEquals(101L, historico.getId());
+            assertNull(historico.getDataSaida());
+            assertEquals(102L, servico.listarMembrosPorEstado(casa, estadoRemovido, gestor).get(0).getId());
+        }
+
+        @Test
         @DisplayName("UC48: listarMembros e listarMembrosPorEstado respeitam visibilidade (Gestor vs Membro/Criança) e estados SQL")
         void uc48ListarMembrosEPorEstadoComPermissoes() {
             AgregadoService servico = criarServicoCompleto();
@@ -1470,8 +1499,8 @@ class AgregadoServiceTest {
             List<Membro> abertos = servico.listarMembros(ag, regGestor.getUtilizador(), false);
             assertEquals(4, abertos.size());
             assertThrows(UnsupportedOperationException.class, abertos::clear);
-            for (Membro m : abertos) {
-                verificarSemCredenciais(m, regGestor.getUtilizador().getPalavraPasse());
+            for (Membro membro : abertos) {
+                verificarSemCredenciais(membro, regGestor.getUtilizador().getPalavraPasse());
             }
 
             // Gestor: listarMembros com histórico = todos (6)
@@ -1658,7 +1687,7 @@ class AgregadoServiceTest {
             Utilizador copiaGestorObter = servico.obterGestorAtivo(ag, regGestor.getUtilizador()).getUtilizador();
             Utilizador copiaGestorLista = servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).stream()
                     .map(Membro::getUtilizador)
-                    .filter(u -> "ana@exemplo.pt".equals(u.getEmail()))
+                    .filter(utilizador -> "ana@exemplo.pt".equals(utilizador.getEmail()))
                     .findFirst()
                     .orElseThrow();
             Utilizador copiaAdultoLista = servico.listarMembrosAtivos(ag, regAdulto.getUtilizador()).stream()
@@ -1977,7 +2006,7 @@ class AgregadoServiceTest {
                     ag, criacao.getMembroGestor(), regGestor.getUtilizador());
             Utilizador copiaAtivoLista = servico.listarMembrosAtivos(ag, regAtivo.getUtilizador()).stream()
                     .map(Membro::getUtilizador)
-                    .filter(u -> "bruno@exemplo.pt".equals(u.getEmail()))
+                    .filter(utilizador -> "bruno@exemplo.pt".equals(utilizador.getEmail()))
                     .findFirst()
                     .orElseThrow();
             Utilizador copiaGestorObter = servico.obterGestorAtivo(ag, regGestor.getUtilizador()).getUtilizador();
@@ -2236,7 +2265,7 @@ class AgregadoServiceTest {
             Utilizador copiaGestorObter = servico.obterGestorAtivo(ag, regGestor.getUtilizador()).getUtilizador();
             Utilizador copiaGestorLista = servico.listarMembrosAtivos(ag, regGestor.getUtilizador()).stream()
                     .map(Membro::getUtilizador)
-                    .filter(u -> "ana@exemplo.pt".equals(u.getEmail()))
+                    .filter(utilizador -> "ana@exemplo.pt".equals(utilizador.getEmail()))
                     .findFirst()
                     .orElseThrow();
             for (Utilizador copiaGestor : List.of(
@@ -2628,11 +2657,11 @@ class AgregadoServiceTest {
             // enquanto a própria cópia 2-hop continua a funcionar
             Membro copiaPropriaM1 = null;
             Membro copiaTerceiroM2 = null;
-            for (Membro m : detM1.getMembrosAtivos()) {
-                if ("bruno@exemplo.pt".equals(m.getUtilizador().getEmail())) {
-                    copiaPropriaM1 = m;
-                } else if ("carla@exemplo.pt".equals(m.getUtilizador().getEmail())) {
-                    copiaTerceiroM2 = m;
+            for (Membro membro : detM1.getMembrosAtivos()) {
+                if ("bruno@exemplo.pt".equals(membro.getUtilizador().getEmail())) {
+                    copiaPropriaM1 = membro;
+                } else if ("carla@exemplo.pt".equals(membro.getUtilizador().getEmail())) {
+                    copiaTerceiroM2 = membro;
                 }
             }
             assertNotNull(copiaPropriaM1);
@@ -2658,18 +2687,18 @@ class AgregadoServiceTest {
             assertEquals(new BigDecimal("3000.00"), gestorVistoPorSi.getRendimentoMensal());
             assertEquals(TipoTrabalhador.DESIGNACAO_CONTA_OUTREM, gestorVistoPorSi.getTipoTrabalhador().getDesignacao());
 
-            for (Membro m : servico.listarMembrosAtivos(ag, regGestor.getUtilizador())) {
-                String email = m.getUtilizador().getEmail();
+            for (Membro membroDaLista : servico.listarMembrosAtivos(ag, regGestor.getUtilizador())) {
+                String email = membroDaLista.getUtilizador().getEmail();
                 if ("ana@exemplo.pt".equals(email)) {
-                    assertEquals(new BigDecimal("3000.00"), m.getRendimentoMensal());
+                    assertEquals(new BigDecimal("3000.00"), membroDaLista.getRendimentoMensal());
                 } else if ("bruno@exemplo.pt".equals(email)) {
-                    assertEquals(new BigDecimal("1500.00"), m.getRendimentoMensal());
-                    assertNotNull(m.getConvite());
+                    assertEquals(new BigDecimal("1500.00"), membroDaLista.getRendimentoMensal());
+                    assertNotNull(membroDaLista.getConvite());
                 } else if ("carla@exemplo.pt".equals(email)) {
-                    assertEquals(new BigDecimal("2200.00"), m.getRendimentoMensal());
-                    assertNotNull(m.getConvite());
+                    assertEquals(new BigDecimal("2200.00"), membroDaLista.getRendimentoMensal());
+                    assertNotNull(membroDaLista.getConvite());
                 } else if ("ines@exemplo.pt".equals(email)) {
-                    assertNotNull(m.getConvite());
+                    assertNotNull(membroDaLista.getConvite());
                 }
             }
             DetalheAgregado detGestor = servico.consultarAgregado(ag, regGestor.getUtilizador());
@@ -2679,17 +2708,17 @@ class AgregadoServiceTest {
         private void verificarListaRedigidaPara(List<Membro> lista, String emailProprio,
                                                 BigDecimal rendimentoProprioEsperado, boolean esperaConviteProprio) {
             assertEquals(4, lista.size());
-            for (Membro m : lista) {
-                assertNull(m.getUtilizador().getPalavraPasse());
-                if (emailProprio.equals(m.getUtilizador().getEmail())) {
-                    assertEquals(rendimentoProprioEsperado, m.getRendimentoMensal());
+            for (Membro membro : lista) {
+                assertNull(membro.getUtilizador().getPalavraPasse());
+                if (emailProprio.equals(membro.getUtilizador().getEmail())) {
+                    assertEquals(rendimentoProprioEsperado, membro.getRendimentoMensal());
                     if (esperaConviteProprio) {
-                        assertNotNull(m.getConvite());
+                        assertNotNull(membro.getConvite());
                     }
                 } else {
-                    assertNull(m.getTipoTrabalhador(), "tipoTrabalhador de terceiro deve ser omitido.");
-                    assertNull(m.getRendimentoMensal(), "rendimentoMensal de terceiro deve ser omitido.");
-                    assertNull(m.getConvite(), "convite de terceiro deve ser omitido.");
+                    assertNull(membro.getTipoTrabalhador(), "tipoTrabalhador de terceiro deve ser omitido.");
+                    assertNull(membro.getRendimentoMensal(), "rendimentoMensal de terceiro deve ser omitido.");
+                    assertNull(membro.getConvite(), "convite de terceiro deve ser omitido.");
                 }
             }
         }

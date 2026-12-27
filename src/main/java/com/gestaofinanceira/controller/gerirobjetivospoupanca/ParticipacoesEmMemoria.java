@@ -47,9 +47,9 @@ public class ParticipacoesEmMemoria implements FonteParticipacoes {
     public synchronized void definirAgregadoAtivo(Long agregadoId, boolean ativo) {
         Objects.requireNonNull(agregadoId, "O identificador do agregado e obrigatorio.");
         for (int i = 0; i < ativas.size(); i++) {
-            Participacao p = ativas.get(i);
-            if (p.agregadoId().equals(agregadoId)) {
-                ativas.set(i, new Participacao(p.utilizadorId(), agregadoId, p.gestor(), ativo));
+            Participacao participacao = ativas.get(i);
+            if (participacao.agregadoId().equals(agregadoId)) {
+                ativas.set(i, new Participacao(participacao.utilizadorId(), agregadoId, participacao.gestor(), ativo));
             }
         }
     }
@@ -59,13 +59,13 @@ public class ParticipacoesEmMemoria implements FonteParticipacoes {
         if (utilizadorId == null) {
             return List.of();
         }
-        return ativas.stream().filter(p -> p.utilizadorId().equals(utilizadorId)).toList();
+        return ativas.stream().filter(participacao -> participacao.utilizadorId().equals(utilizadorId)).toList();
     }
 
     private boolean agregadoAtivo(Long agregadoId) {
-        for (Participacao p : ativas) {
-            if (p.agregadoId().equals(agregadoId)) {
-                return p.agregadoAtivo();
+        for (Participacao participacao : ativas) {
+            if (participacao.agregadoId().equals(agregadoId)) {
+                return participacao.agregadoAtivo();
             }
         }
         return true;
@@ -73,8 +73,8 @@ public class ParticipacoesEmMemoria implements FonteParticipacoes {
 
     private int indice(Long utilizadorId, Long agregadoId) {
         for (int i = 0; i < ativas.size(); i++) {
-            Participacao p = ativas.get(i);
-            if (p.utilizadorId().equals(utilizadorId) && p.agregadoId().equals(agregadoId)) {
+            Participacao participacao = ativas.get(i);
+            if (participacao.utilizadorId().equals(utilizadorId) && participacao.agregadoId().equals(agregadoId)) {
                 return i;
             }
         }

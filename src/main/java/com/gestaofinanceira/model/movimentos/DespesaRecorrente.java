@@ -66,7 +66,7 @@ public class DespesaRecorrente implements EntidadeIdentificavel {
     // Guarda a periodicidade da despesa.
     public void setPeriodicidade(Periodicidade periodicidade) {
         if (periodicidade == null) {
-            throw new IllegalArgumentException("A periodicidade da despesa recorrente é obrigatória.");
+            throw new IllegalArgumentException("A periodicidade do gasto recorrente é obrigatória.");
         }
         this.periodicidade = periodicidade;
     }

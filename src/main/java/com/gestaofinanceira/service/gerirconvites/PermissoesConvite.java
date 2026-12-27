@@ -1,22 +1,24 @@
 package com.gestaofinanceira.service.gerirconvites;
 
-import com.gestaofinanceira.service.ConviteService;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.Sessao;
-import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.convite.EstadoConvite;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AgregadoService;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.ConviteService;
+import com.gestaofinanceira.service.Sessao;
 
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Permissões e verificações dos convites (quem pode convidar, a quem, e quem pode responder).
- * Não muda nada: só confirma e lança erro quando algo não é permitido.
+ * Confirma quem pode convidar e responder. A verificação de duplicados também
+ * atualiza os convites pendentes que tenham ultrapassado o prazo.
  */
 public class PermissoesConvite {
 
@@ -61,29 +63,28 @@ public class PermissoesConvite {
             throw new IllegalStateException("O agregado tem de estar ativo e identificado.");
         }
 
-        // A participação recebida como argumento não é fonte de autorização.
-        // Consultamos o serviço de agregados, que valida a identidade confiável
-        // e devolve apenas as participações atualmente ativas.
-        List<Membro> participacoesAtivas =
-                agregadoService.listarMembrosAtivos(agregado, autenticado);
-
-        boolean gestorAtual = participacoesAtivas.stream().anyMatch(membro ->
-                membro != null
-                        && membro.getUtilizador() != null
-                        && mesmoUtilizador(membro.getUtilizador(), autenticado)
-                        && membro.getPapelAgregado() != null
-                        && PapelAgregado.GESTOR.equalsIgnoreCase(
-                                membro.getPapelAgregado().getDesignacao())
-                        && membro.isAtivo()
-                        && membro.getDataSaida() == null);
-
-        if (!gestorAtual) {
-            throw new IllegalStateException(
-                    "Só o Gestor atualmente ativo e autenticado deste agregado pode gerir convites.");
+        // Confirmamos o papel atual na lista do serviço, mesmo que o formulário indique Gestor.
+        List<Membro> participacoesAtivas = agregadoService.listarMembrosAtivos(agregado, autenticado);
+        for (Membro membro : participacoesAtivas) {
+            if (eGestorAtivo(membro, autenticado)) {
+                return agregado;
+            }
         }
-
-        return agregado;
+        throw new IllegalStateException(
+                "Só o Gestor atualmente ativo e autenticado deste agregado pode gerir convites.");
     }
+
+    private boolean eGestorAtivo(Membro membro, Utilizador autenticado) {
+        if (membro == null || membro.getUtilizador() == null) {
+            return false;
+        }
+        if (!mesmoUtilizador(membro.getUtilizador(), autenticado) || membro.getPapelAgregado() == null) {
+            return false;
+        }
+        String papel = membro.getPapelAgregado().getDesignacao();
+        return PapelAgregado.GESTOR.equalsIgnoreCase(papel) && membro.isAtivo() && membro.getDataSaida() == null;
+    }
+
     /**
      * Confirma que o gestor pode mexer neste convite (é do agregado dele).
      *
@@ -107,19 +108,30 @@ public class PermissoesConvite {
      */
     public void validarSemDuplicados(Agregado agregado, String email, List<Convite> convites, List<Membro> membros) {
         for (Membro membro : membros) {
-            if (membro != null && mesmo(membro.getAgregado(), agregado) && membro.getDataSaida() == null
-                    && membro.getUtilizador() != null
-                    && email.equals(normalizarOuNull(membro.getUtilizador().getEmail()))) {
+            if (membro == null || !mesmo(membro.getAgregado(), agregado) || membro.getDataSaida() != null) {
+                continue;
+            }
+            // Quem recusou a proposta nunca entrou, por isso a recusa fica sem data de saída.
+            EstadoParticipacao estado = membro.getEstadoParticipacao();
+            if (estado != null
+                    && EstadoProposta.REJEITADA.getEstadoParticipacao().equalsIgnoreCase(estado.getDesignacao())) {
+                continue;
+            }
+            Utilizador utilizador = membro.getUtilizador();
+            if (utilizador != null && email.equals(normalizarOuNull(utilizador.getEmail()))) {
                 throw new IllegalStateException("Esta pessoa já pertence ao agregado.");
             }
         }
         for (Convite convite : convites) {
-            if (convite != null && convite.getAgregadoId() == agregado.getId().longValue()
-                    && email.equals(convite.getEmail()) && isPendente(convite)) {
-                conviteService.consultarEstado(convite); // pode passar a Expirado
-                if (isPendente(convite)) {
-                    throw new IllegalStateException("Já existe um convite pendente para este e-mail.");
-                }
+            if (convite == null || convite.getAgregadoId() != agregado.getId().longValue()) {
+                continue;
+            }
+            if (!email.equals(convite.getEmail()) || !isPendente(convite)) {
+                continue;
+            }
+            conviteService.consultarEstado(convite);
+            if (isPendente(convite)) {
+                throw new IllegalStateException("Já existe um convite pendente para este e-mail.");
             }
         }
     }
@@ -171,23 +183,38 @@ public class PermissoesConvite {
         // No convite de Criança já existe uma participação Pendente.
         // Confirmamos que continua aberta e associada à mesma conta/agregado.
         for (Membro membro : membros) {
-            if (membro != null && membro.getConvite() != null
-                    && (membro.getConvite() == convite
-                        || (convite.getId() != null && convite.getId().equals(membro.getConvite().getId())))) {
-                if (membro.getUtilizador() == null
-                        || !mesmoUtilizador(membro.getUtilizador(), convidado)
-                        || membro.getAgregado() == null
-                        || membro.getAgregado().getId() == null
-                        || !membro.getAgregado().getId().equals(agregado.getId())
-                        || membro.getDataSaida() != null
-                        || membro.getEstadoParticipacao() == null
-                        || !com.gestaofinanceira.model.membro.EstadoParticipacao.DESIGNACAO_PENDENTE
-                                .equalsIgnoreCase(membro.getEstadoParticipacao().getDesignacao())) {
-                    throw new IllegalStateException(
-                            "A participação associada ao convite já não está pendente ou não corresponde ao convidado.");
-                }
+            if (!associadoAoConvite(membro, convite)) {
+                continue;
+            }
+            if (!participacaoPendenteDoConvidado(membro, convidado, agregado)) {
+                throw new IllegalStateException(
+                        "A participação associada ao convite já não está pendente ou não corresponde ao convidado.");
             }
         }
+    }
+
+    private static boolean associadoAoConvite(Membro membro, Convite convite) {
+        if (membro == null || membro.getConvite() == null) {
+            return false;
+        }
+        Convite associado = membro.getConvite();
+        return associado == convite || (convite.getId() != null && convite.getId().equals(associado.getId()));
+    }
+
+    private static boolean participacaoPendenteDoConvidado(Membro membro, Utilizador convidado, Agregado agregado) {
+        if (membro.getUtilizador() == null || !mesmoUtilizador(membro.getUtilizador(), convidado)) {
+            return false;
+        }
+        Agregado agregadoDoMembro = membro.getAgregado();
+        if (agregadoDoMembro == null || agregadoDoMembro.getId() == null
+                || !agregadoDoMembro.getId().equals(agregado.getId())) {
+            return false;
+        }
+        if (membro.getDataSaida() != null || membro.getEstadoParticipacao() == null) {
+            return false;
+        }
+        String estado = membro.getEstadoParticipacao().getDesignacao();
+        return EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estado);
     }
 
     private Utilizador exigirAtorAutenticado(Utilizador utilizadorRecebido) {
@@ -203,18 +230,18 @@ public class PermissoesConvite {
         return autenticado;
     }
 
-    private static boolean mesmoUtilizador(Utilizador a, Utilizador b) {
-        if (a == b) {
+    private static boolean mesmoUtilizador(Utilizador primeiro, Utilizador segundo) {
+        if (primeiro == segundo) {
             return true;
         }
-        if (a == null || b == null) {
+        if (primeiro == null || segundo == null) {
             return false;
         }
-        if (a.getId() != null && b.getId() != null) {
-            return a.getId().equals(b.getId());
+        if (primeiro.getId() != null && segundo.getId() != null) {
+            return primeiro.getId().equals(segundo.getId());
         }
-        return normalizarOuNull(a.getEmail()) != null
-                && normalizarOuNull(a.getEmail()).equals(normalizarOuNull(b.getEmail()));
+        String emailDoPrimeiro = normalizarOuNull(primeiro.getEmail());
+        return emailDoPrimeiro != null && emailDoPrimeiro.equals(normalizarOuNull(segundo.getEmail()));
     }
 
     /**
@@ -242,7 +269,7 @@ public class PermissoesConvite {
         return email.trim().toLowerCase(Locale.ROOT);
     }
 
-    private static boolean mesmo(Object a, Object b) {
-        return a == b || (a != null && a.equals(b));
+    private static boolean mesmo(Object primeiro, Object segundo) {
+        return primeiro == segundo || (primeiro != null && primeiro.equals(segundo));
     }
 }

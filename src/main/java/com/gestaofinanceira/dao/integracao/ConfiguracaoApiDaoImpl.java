@@ -1,8 +1,8 @@
 package com.gestaofinanceira.dao.integracao;
 
 import com.gestaofinanceira.dao.DaoException;
-import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.JdbcHelper;
 import com.gestaofinanceira.model.integracao.ConfiguracaoApi;
 
 import java.sql.*;
@@ -13,37 +13,45 @@ import java.util.Optional;
 public class ConfiguracaoApiDaoImpl implements ConfiguracaoApiDao {
 
     @Override
-    public ConfiguracaoApi inserir(ConfiguracaoApi c) {
+    public ConfiguracaoApi inserir(ConfiguracaoApi configuracaoApi) {
         String sql = "INSERT INTO configuracao_api (nome, url, chave, segredo, limite_pedidos, ativo) VALUES (?, ?, ?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, c.getNome());
-            ps.setString(2, c.getUrl());
-            ps.setString(3, c.getChave());
-            if (c.getSegredo() == null) ps.setNull(4, Types.VARCHAR); else ps.setString(4, c.getSegredo());
-            ps.setInt(5, c.getLimitePedidos());
-            ps.setBoolean(6, c.isAtivo());
-            ps.executeUpdate();
-            c.setId(JdbcHelper.extrairIdGerado(ps));
-            return c;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setString(1, configuracaoApi.getNome());
+            instrucao.setString(2, configuracaoApi.getUrl());
+            instrucao.setString(3, configuracaoApi.getChave());
+            if (configuracaoApi.getSegredo() == null) {
+                instrucao.setNull(4, Types.VARCHAR);
+            } else {
+                instrucao.setString(4, configuracaoApi.getSegredo());
+            }
+            instrucao.setInt(5, configuracaoApi.getLimitePedidos());
+            instrucao.setBoolean(6, configuracaoApi.isAtivo());
+            instrucao.executeUpdate();
+            configuracaoApi.setId(JdbcHelper.extrairIdGerado(instrucao));
+            return configuracaoApi;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir ConfiguracaoApi", e);
         }
     }
 
     @Override
-    public boolean atualizar(ConfiguracaoApi c) {
+    public boolean atualizar(ConfiguracaoApi configuracaoApi) {
         String sql = "UPDATE configuracao_api SET nome = ?, url = ?, chave = ?, segredo = ?, limite_pedidos = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, c.getNome());
-            ps.setString(2, c.getUrl());
-            ps.setString(3, c.getChave());
-            if (c.getSegredo() == null) ps.setNull(4, Types.VARCHAR); else ps.setString(4, c.getSegredo());
-            ps.setInt(5, c.getLimitePedidos());
-            ps.setBoolean(6, c.isAtivo());
-            ps.setLong(7, c.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, configuracaoApi.getNome());
+            instrucao.setString(2, configuracaoApi.getUrl());
+            instrucao.setString(3, configuracaoApi.getChave());
+            if (configuracaoApi.getSegredo() == null) {
+                instrucao.setNull(4, Types.VARCHAR);
+            } else {
+                instrucao.setString(4, configuracaoApi.getSegredo());
+            }
+            instrucao.setInt(5, configuracaoApi.getLimitePedidos());
+            instrucao.setBoolean(6, configuracaoApi.isAtivo());
+            instrucao.setLong(7, configuracaoApi.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar ConfiguracaoApi", e);
         }
@@ -52,11 +60,11 @@ public class ConfiguracaoApiDaoImpl implements ConfiguracaoApiDao {
     @Override
     public Optional<ConfiguracaoApi> procurarPorId(Long id) {
         String sql = "SELECT id, nome, url, chave, segredo, limite_pedidos, ativo FROM configuracao_api WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar ConfiguracaoApi por ID", e);
@@ -66,11 +74,11 @@ public class ConfiguracaoApiDaoImpl implements ConfiguracaoApiDao {
     @Override
     public Optional<ConfiguracaoApi> procurarPorNome(String nome) {
         String sql = "SELECT id, nome, url, chave, segredo, limite_pedidos, ativo FROM configuracao_api WHERE nome = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, nome.trim());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, nome.trim());
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar ConfiguracaoApi por nome", e);
@@ -90,10 +98,10 @@ public class ConfiguracaoApiDaoImpl implements ConfiguracaoApiDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE configuracao_api SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar ConfiguracaoApi", e);
         }
@@ -101,25 +109,25 @@ public class ConfiguracaoApiDaoImpl implements ConfiguracaoApiDao {
 
     private List<ConfiguracaoApi> executarLista(String sql) {
         List<ConfiguracaoApi> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar ConfiguracaoApi", e);
         }
     }
 
-    private ConfiguracaoApi mapear(ResultSet rs) throws SQLException {
+    private ConfiguracaoApi mapear(ResultSet resultado) throws SQLException {
         return new ConfiguracaoApi(
-                rs.getLong("id"),
-                rs.getString("nome"),
-                rs.getString("url"),
-                rs.getString("chave"),
-                rs.getString("segredo"),
-                rs.getInt("limite_pedidos"),
-                rs.getBoolean("ativo")
+                resultado.getLong("id"),
+                resultado.getString("nome"),
+                resultado.getString("url"),
+                resultado.getString("chave"),
+                resultado.getString("segredo"),
+                resultado.getInt("limite_pedidos"),
+                resultado.getBoolean("ativo")
         );
     }
 }

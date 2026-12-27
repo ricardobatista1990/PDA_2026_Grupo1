@@ -4,6 +4,7 @@ import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.service.GestaoContasService;
 
 import java.io.Console;
+import java.sql.Connection;
 import java.util.Arrays;
 
 /** Preparação manual da instalação. Não é uma opção do registo público. */
@@ -30,7 +31,7 @@ public final class CriarAdministrador {
 
     private static void criar(Console terminal) throws java.sql.SQLException {
         String base;
-        try (var ligacao = DatabaseConnection.getConnection()) {
+        try (Connection ligacao = DatabaseConnection.getConnection()) {
             base = ligacao.getCatalog();
         }
         if (base == null || base.isBlank()) throw new IllegalStateException("Base de dados não identificada.");
@@ -39,7 +40,7 @@ public final class CriarAdministrador {
             terminal.printf("Operação cancelada.%n");
             return;
         }
-        var gestao = GestaoContasService.paraMySql(new ContaController().autenticacao());
+        GestaoContasService gestao = GestaoContasService.paraMySql(new ContaController().autenticacao());
         String nome = terminal.readLine("Nome: ");
         String email = terminal.readLine("E-mail: ");
         String nif = terminal.readLine("NIF (opcional): ");

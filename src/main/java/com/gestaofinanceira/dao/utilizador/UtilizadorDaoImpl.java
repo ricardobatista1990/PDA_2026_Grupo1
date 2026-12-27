@@ -2,8 +2,8 @@ package com.gestaofinanceira.dao.utilizador;
 
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 
 import java.sql.*;
@@ -22,56 +22,82 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
             "INNER JOIN tipo_utilizador tu ON u.tipo_utilizador_id = tu.id ";
 
     @Override
-    public Utilizador inserir(Utilizador u) {
+    public Utilizador inserir(Utilizador utilizador) {
         String sql = "INSERT INTO utilizador (tipo_utilizador_id, nome, email, nif, palavra_passe, data_registo, " +
                      "ultimo_login, tentativas_falhadas, bloqueado, data_bloqueio, ativo) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setLong(1, u.getTipoUtilizador().getId());
-            ps.setString(2, u.getNome());
-            ps.setString(3, u.getEmail());
-            if (u.getNif() == null) ps.setNull(4, Types.VARCHAR); else ps.setString(4, u.getNif());
-            ps.setString(5, u.getPalavraPasse());
-            ps.setTimestamp(6, Timestamp.valueOf(u.getDataRegisto()));
-            if (u.getUltimoLogin() == null) ps.setNull(7, Types.TIMESTAMP); else ps.setTimestamp(7, Timestamp.valueOf(u.getUltimoLogin()));
-            ps.setInt(8, u.getTentativasFalhadas());
-            ps.setBoolean(9, u.isBloqueado());
-            if (u.getDataBloqueio() == null) ps.setNull(10, Types.TIMESTAMP); else ps.setTimestamp(10, Timestamp.valueOf(u.getDataBloqueio()));
-            ps.setBoolean(11, u.isAtivo());
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setLong(1, utilizador.getTipoUtilizador().getId());
+            instrucao.setString(2, utilizador.getNome());
+            instrucao.setString(3, utilizador.getEmail());
+            if (utilizador.getNif() == null) {
+                instrucao.setNull(4, Types.VARCHAR);
+            } else {
+                instrucao.setString(4, utilizador.getNif());
+            }
+            instrucao.setString(5, utilizador.getPalavraPasse());
+            instrucao.setTimestamp(6, Timestamp.valueOf(utilizador.getDataRegisto()));
+            if (utilizador.getUltimoLogin() == null) {
+                instrucao.setNull(7, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(7, Timestamp.valueOf(utilizador.getUltimoLogin()));
+            }
+            instrucao.setInt(8, utilizador.getTentativasFalhadas());
+            instrucao.setBoolean(9, utilizador.isBloqueado());
+            if (utilizador.getDataBloqueio() == null) {
+                instrucao.setNull(10, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(10, Timestamp.valueOf(utilizador.getDataBloqueio()));
+            }
+            instrucao.setBoolean(11, utilizador.isAtivo());
 
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (!rs.next()) {
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (!resultado.next()) {
                     throw new DaoException("O MySQL não devolveu o ID da conta criada.");
                 }
-                u.setId(rs.getLong(1));
+                utilizador.setId(resultado.getLong(1));
             }
-            return u;
+            return utilizador;
         } catch (SQLException e) {
             throw erroDeGravacao("Erro ao inserir Utilizador", e);
         }
     }
 
     @Override
-    public boolean atualizar(Utilizador u) {
+    public boolean atualizar(Utilizador utilizador) {
+        // Uma edição iniciada antes da desativação não pode repor o estado anterior da conta.
         String sql = "UPDATE utilizador SET tipo_utilizador_id = ?, nome = ?, email = ?, nif = ?, palavra_passe = ?, " +
-                     "ultimo_login = ?, tentativas_falhadas = ?, bloqueado = ?, data_bloqueio = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, u.getTipoUtilizador().getId());
-            ps.setString(2, u.getNome());
-            ps.setString(3, u.getEmail());
-            if (u.getNif() == null) ps.setNull(4, Types.VARCHAR); else ps.setString(4, u.getNif());
-            ps.setString(5, u.getPalavraPasse());
-            if (u.getUltimoLogin() == null) ps.setNull(6, Types.TIMESTAMP); else ps.setTimestamp(6, Timestamp.valueOf(u.getUltimoLogin()));
-            ps.setInt(7, u.getTentativasFalhadas());
-            ps.setBoolean(8, u.isBloqueado());
-            if (u.getDataBloqueio() == null) ps.setNull(9, Types.TIMESTAMP); else ps.setTimestamp(9, Timestamp.valueOf(u.getDataBloqueio()));
-            ps.setBoolean(10, u.isAtivo());
-            ps.setLong(11, u.getId());
+                     "ultimo_login = ?, tentativas_falhadas = ?, bloqueado = ?, data_bloqueio = ?, ativo = ? " +
+                     "WHERE id = ? AND ativo = TRUE";
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, utilizador.getTipoUtilizador().getId());
+            instrucao.setString(2, utilizador.getNome());
+            instrucao.setString(3, utilizador.getEmail());
+            if (utilizador.getNif() == null) {
+                instrucao.setNull(4, Types.VARCHAR);
+            } else {
+                instrucao.setString(4, utilizador.getNif());
+            }
+            instrucao.setString(5, utilizador.getPalavraPasse());
+            if (utilizador.getUltimoLogin() == null) {
+                instrucao.setNull(6, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(6, Timestamp.valueOf(utilizador.getUltimoLogin()));
+            }
+            instrucao.setInt(7, utilizador.getTentativasFalhadas());
+            instrucao.setBoolean(8, utilizador.isBloqueado());
+            if (utilizador.getDataBloqueio() == null) {
+                instrucao.setNull(9, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(9, Timestamp.valueOf(utilizador.getDataBloqueio()));
+            }
+            instrucao.setBoolean(10, utilizador.isAtivo());
+            instrucao.setLong(11, utilizador.getId());
 
-            return ps.executeUpdate() > 0;
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw erroDeGravacao("Erro ao atualizar Utilizador", e);
         }
@@ -92,11 +118,11 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
                 + "data_bloqueio = CASE WHEN " + temporario + " THEN NULL ELSE data_bloqueio END, "
                 + "bloqueado = CASE WHEN " + temporario + " THEN FALSE ELSE bloqueado END, "
                 + "bloqueio_temporario_ate = NULL WHERE id = ? AND ativo = TRUE";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, hash);
-            ps.setLong(2, id);
-            return ps.executeUpdate() == 1;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, hash);
+            instrucao.setLong(2, id);
+            return instrucao.executeUpdate() == 1;
         } catch (SQLException e) {
             throw new DaoException("Erro ao gravar a palavra-passe de recuperação.", e);
         }
@@ -105,11 +131,11 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
     /** Obtém a identidade atual pelo endereço e bloqueia a conta na transação do chamador. */
     public Optional<Long> bloquearPorEmail(String email) {
         String sql = "SELECT id FROM utilizador WHERE email = ? FOR UPDATE";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, email);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(rs.getLong("id")) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, email);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(resultado.getLong("id")) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao consultar a conta de recuperação.", e);
@@ -119,11 +145,11 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
     /** Bloqueia a conta até ao fim da transação do chamador. */
     public boolean bloquearParaAlterar(Long id) {
         String sql = "SELECT id FROM utilizador WHERE id = ? FOR UPDATE";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao bloquear a conta para alteração.", e);
@@ -132,11 +158,11 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
 
     @Override
     public Optional<Utilizador> procurarPorId(Long id) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE u.id = ?")) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT + "WHERE u.id = ?")) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Utilizador por ID", e);
@@ -145,11 +171,11 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
 
     @Override
     public Optional<Utilizador> procurarPorEmail(String email) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE u.email = ?")) {
-            ps.setString(1, email.trim().toLowerCase());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT + "WHERE u.email = ?")) {
+            instrucao.setString(1, email.trim().toLowerCase());
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Utilizador por email", e);
@@ -158,11 +184,11 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
 
     @Override
     public Optional<Utilizador> procurarPorNif(String nif) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE u.nif = ?")) {
-            ps.setString(1, nif.trim());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT + "WHERE u.nif = ?")) {
+            instrucao.setString(1, nif.trim());
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Utilizador por NIF", e);
@@ -171,11 +197,11 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
 
     public boolean existeContaDoTipo(Long tipoId) {
         String sql = "SELECT 1 FROM utilizador WHERE tipo_utilizador_id = ? LIMIT 1";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, tipoId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, tipoId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao verificar contas do tipo indicado.", e);
@@ -196,10 +222,10 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
     public boolean eliminar(Long id) {
         // Eliminação lógica (RN-12)
         String sql = "UPDATE utilizador SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar Utilizador", e);
         }
@@ -207,51 +233,51 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
 
     private List<Utilizador> executarLista(String sql) {
         List<Utilizador> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar Utilizadores", e);
         }
     }
 
-    private Utilizador mapear(ResultSet rs) throws SQLException {
+    private Utilizador mapear(ResultSet resultado) throws SQLException {
         TipoUtilizador tipo = new TipoUtilizador(
-                rs.getLong("tu_id"),
-                rs.getString("tu_designacao"),
-                rs.getString("tu_descricao"),
-                rs.getBoolean("tu_ativo")
+                resultado.getLong("tu_id"),
+                resultado.getString("tu_designacao"),
+                resultado.getString("tu_descricao"),
+                resultado.getBoolean("tu_ativo")
         );
-        Timestamp ultLogin = rs.getTimestamp("ultimo_login");
-        Timestamp dtBloq = rs.getTimestamp("data_bloqueio");
+        Timestamp ultLogin = resultado.getTimestamp("ultimo_login");
+        Timestamp dtBloq = resultado.getTimestamp("data_bloqueio");
         LocalDateTime ultimoLogin = ultLogin != null ? ultLogin.toLocalDateTime() : null;
         LocalDateTime dataBloqueio = dtBloq != null ? dtBloq.toLocalDateTime() : null;
 
         return new Utilizador(
-                rs.getLong("id"),
+                resultado.getLong("id"),
                 tipo,
-                rs.getString("nome"),
-                rs.getString("email"),
-                rs.getString("nif"),
-                rs.getString("palavra_passe"),
-                rs.getTimestamp("data_registo").toLocalDateTime(),
+                resultado.getString("nome"),
+                resultado.getString("email"),
+                resultado.getString("nif"),
+                resultado.getString("palavra_passe"),
+                resultado.getTimestamp("data_registo").toLocalDateTime(),
                 ultimoLogin,
-                rs.getInt("tentativas_falhadas"),
-                rs.getBoolean("bloqueado"),
+                resultado.getInt("tentativas_falhadas"),
+                resultado.getBoolean("bloqueado"),
                 dataBloqueio,
-                rs.getBoolean("ativo")
+                resultado.getBoolean("ativo")
         );
     }
 
     @Override
     public Long procurarIdAgregadoPessoal(Long utilizadorId) {
-        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(
+        try (Connection ligacao = DatabaseConnection.getConnection(); PreparedStatement instrucao = ligacao.prepareStatement(
                 "SELECT agregado_pessoal_id FROM utilizador WHERE id = ?")) {
-            stmt.setLong(1, utilizadorId);
-            try (var rs = stmt.executeQuery()) {
-                return rs.next() ? rs.getObject(1, Long.class) : null;
+            instrucao.setLong(1, utilizadorId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? resultado.getObject(1, Long.class) : null;
             }
         } catch (SQLException erro) {
             throw new DaoException("Erro ao consultar a participação pessoal.", erro);
@@ -271,15 +297,15 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
     private Conta bloquearConta(String coluna, Object valor) {
         String sql = BASE_SELECT
                 + ("id".equals(coluna) ? "WHERE u.id = ?" : "WHERE u.email = ?") + " FOR UPDATE";
-        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
-            stmt.setObject(1, valor);
-            try (var rs = stmt.executeQuery()) {
-                if (!rs.next()) {
+        try (Connection ligacao = DatabaseConnection.getConnection(); PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setObject(1, valor);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                if (!resultado.next()) {
                     return null;
                 }
-                var ate = rs.getTimestamp("bloqueio_temporario_ate");
-                return new Conta(mapear(rs),
-                        rs.getBoolean("bloqueio_administrativo"), ate == null ? null : ate.toLocalDateTime());
+                Timestamp ate = resultado.getTimestamp("bloqueio_temporario_ate");
+                return new Conta(mapear(resultado),
+                        resultado.getBoolean("bloqueio_administrativo"), ate == null ? null : ate.toLocalDateTime());
             }
         } catch (SQLException erro) {
             throw new DaoException("Erro ao consultar a conta para autenticação.", erro);
@@ -290,14 +316,14 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
     public void guardarAutenticacao(Utilizador utilizador, LocalDateTime ate) {
         String sql = "UPDATE utilizador SET ultimo_login = ?, tentativas_falhadas = ?, bloqueado = ?, "
                 + "data_bloqueio = ?, bloqueio_temporario_ate = ? WHERE id = ?";
-        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
-            stmt.setTimestamp(1, timestamp(utilizador.getUltimoLogin()));
-            stmt.setInt(2, utilizador.getTentativasFalhadas());
-            stmt.setBoolean(3, utilizador.isBloqueado());
-            stmt.setTimestamp(4, timestamp(utilizador.getDataBloqueio()));
-            stmt.setTimestamp(5, timestamp(ate));
-            stmt.setLong(6, utilizador.getId());
-            stmt.executeUpdate();
+        try (Connection ligacao = DatabaseConnection.getConnection(); PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setTimestamp(1, timestamp(utilizador.getUltimoLogin()));
+            instrucao.setInt(2, utilizador.getTentativasFalhadas());
+            instrucao.setBoolean(3, utilizador.isBloqueado());
+            instrucao.setTimestamp(4, timestamp(utilizador.getDataBloqueio()));
+            instrucao.setTimestamp(5, timestamp(ate));
+            instrucao.setLong(6, utilizador.getId());
+            instrucao.executeUpdate();
         } catch (SQLException erro) {
             throw new DaoException("Erro ao atualizar o estado da autenticação.", erro);
         }
@@ -307,13 +333,13 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
     public void guardarBloqueioAdministrativo(Utilizador conta, boolean bloquear) {
         String sql = "UPDATE utilizador SET bloqueio_administrativo = ?, bloqueado = ?, "
                 + "data_bloqueio = ?, bloqueio_temporario_ate = NULL, tentativas_falhadas = ? WHERE id = ?";
-        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
-            stmt.setBoolean(1, bloquear);
-            stmt.setBoolean(2, conta.isBloqueado());
-            stmt.setTimestamp(3, timestamp(conta.getDataBloqueio()));
-            stmt.setInt(4, conta.getTentativasFalhadas());
-            stmt.setLong(5, conta.getId());
-            if (stmt.executeUpdate() != 1) {
+        try (Connection ligacao = DatabaseConnection.getConnection(); PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setBoolean(1, bloquear);
+            instrucao.setBoolean(2, conta.isBloqueado());
+            instrucao.setTimestamp(3, timestamp(conta.getDataBloqueio()));
+            instrucao.setInt(4, conta.getTentativasFalhadas());
+            instrucao.setLong(5, conta.getId());
+            if (instrucao.executeUpdate() != 1) {
                 throw new DaoException("A conta deixou de existir.");
             }
         } catch (SQLException erro) {
@@ -328,10 +354,10 @@ public class UtilizadorDaoImpl implements UtilizadorDao {
     @Override
     public void associarAgregadoPessoal(Utilizador utilizador, Agregado agregado) {
         String sql = "UPDATE utilizador SET agregado_pessoal_id = ? WHERE id = ?";
-        try (var conn = DatabaseConnection.getConnection(); var stmt = conn.prepareStatement(sql)) {
-            stmt.setLong(1, agregado.getId());
-            stmt.setLong(2, utilizador.getId());
-            if (stmt.executeUpdate() != 1) {
+        try (Connection ligacao = DatabaseConnection.getConnection(); PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, agregado.getId());
+            instrucao.setLong(2, utilizador.getId());
+            if (instrucao.executeUpdate() != 1) {
                 throw new DaoException("Não foi possível associar o agregado pessoal à conta.");
             }
         } catch (SQLException erro) {

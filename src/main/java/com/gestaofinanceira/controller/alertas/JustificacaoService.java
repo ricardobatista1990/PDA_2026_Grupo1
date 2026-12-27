@@ -1,22 +1,22 @@
 package com.gestaofinanceira.controller.alertas;
 
 import com.gestaofinanceira.dao.DatabaseConnection;
+import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
 import com.gestaofinanceira.dao.justificacaoemotivo.MotivoJustificacaoDaoImpl;
-import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
-import com.gestaofinanceira.model.membro.Membro;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.ConsultaMovimentoService;
-import com.gestaofinanceira.service.Sessao;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.justificacaoemotivo.Justificacao;
 import com.gestaofinanceira.model.justificacaoemotivo.MotivoJustificacao;
+import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.ConsultaMovimentoService;
+import com.gestaofinanceira.service.Sessao;
 
 import java.math.BigDecimal;
 import java.time.YearMonth;
@@ -119,8 +119,8 @@ public class JustificacaoService {
         if (movimento == null || justificacoes == null) {
             return false;
         }
-        for (Justificacao j : justificacoes) {
-            if (j != null && AlertaService.mesmo(j.getMovimento(), movimento)) {
+        for (Justificacao justificacao : justificacoes) {
+            if (justificacao != null && AlertaService.mesmo(justificacao.getMovimento(), movimento)) {
                 return true;
             }
         }
@@ -154,20 +154,20 @@ public class JustificacaoService {
                 continue;
             }
             List<Movimento> daRubrica = new ArrayList<>();
-            for (Movimento m : movimentos) {
-                if (alertas.conta(m, agregado, rubrica, mes)) {
-                    daRubrica.add(m);
+            for (Movimento movimento : movimentos) {
+                if (alertas.conta(movimento, agregado, rubrica, mes)) {
+                    daRubrica.add(movimento);
                 }
             }
             daRubrica.sort(Comparator.comparing(Movimento::getDataDocumento)
                     .thenComparing(Movimento::getDataRegisto));
 
             BigDecimal acumulado = BigDecimal.ZERO;
-            for (Movimento m : daRubrica) {
-                acumulado = acumulado.add(m.getValor());
+            for (Movimento movimentoDaLista : daRubrica) {
+                acumulado = acumulado.add(movimentoDaLista.getValor());
                 boolean emExcesso = AlertaService.atingiu(acumulado, orcamentado, configuracao.getLimiarExcesso());
-                if (emExcesso && !estaJustificado(m, justificacoes)) {
-                    resultado.add(m);
+                if (emExcesso && !estaJustificado(movimentoDaLista, justificacoes)) {
+                    resultado.add(movimentoDaLista);
                 }
             }
         }
@@ -190,12 +190,12 @@ public class JustificacaoService {
         if (justificacoes == null) {
             return resultado;
         }
-        for (Justificacao j : justificacoes) {
-            Movimento m = j == null ? null : j.getMovimento();
-            if (m != null
-                    && YearMonth.from(m.getDataDocumento()).equals(mes)
-                    && (rubrica == null || AlertaService.mesmo(m.getRubrica(), rubrica))) {
-                resultado.add(j);
+        for (Justificacao justificacao : justificacoes) {
+            Movimento movimento = justificacao == null ? null : justificacao.getMovimento();
+            if (movimento != null
+                    && YearMonth.from(movimento.getDataDocumento()).equals(mes)
+                    && (rubrica == null || AlertaService.mesmo(movimento.getRubrica(), rubrica))) {
+                resultado.add(justificacao);
             }
         }
         resultado.sort(Comparator.comparing(Justificacao::getData));
@@ -206,11 +206,12 @@ public class JustificacaoService {
 
     private List<Rubrica> rubricasDeGasto(Agregado agregado, YearMonth mes, List<Movimento> movimentos) {
         List<Rubrica> lista = new ArrayList<>();
-        for (Movimento m : movimentos) {
-            if (m != null && m.getRubrica() != null && !AlertaService.isRendimento(m.getRubrica())
-                    && alertas.conta(m, agregado, m.getRubrica(), mes)
-                    && lista.stream().noneMatch(r -> AlertaService.mesmo(r, m.getRubrica()))) {
-                lista.add(m.getRubrica());
+        for (Movimento movimento : movimentos) {
+            if (movimento == null) continue;
+            Rubrica rubrica = movimento.getRubrica();
+            if (rubrica == null || AlertaService.isRendimento(rubrica)) continue;
+            if (alertas.conta(movimento, agregado, rubrica, mes) && !lista.contains(rubrica)) {
+                lista.add(rubrica);
             }
         }
         return lista;

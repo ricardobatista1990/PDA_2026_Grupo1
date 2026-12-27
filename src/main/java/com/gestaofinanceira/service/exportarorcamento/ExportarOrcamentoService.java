@@ -51,7 +51,7 @@ public class ExportarOrcamentoService {
     }
 
     private static List<LinhaOrcamento> linhasDoPlano(OrcamentoAnual plano, List<LinhaOrcamento> linhas) {
-        return linhas.stream().filter(l -> l != null && mesmo(l.getOrcamentoAnual(), plano)).toList();
+        return linhas.stream().filter(linhaOrcamento -> linhaOrcamento != null && mesmo(linhaOrcamento.getOrcamentoAnual(), plano)).toList();
     }
 
     /** O ecrã exporta um só ano. A pré-visualização usa os mesmos bytes do PDF. */
@@ -59,8 +59,8 @@ public class ExportarOrcamentoService {
         if (plano == null || !plano.isAtivo() || linhas == null) {
             throw new IllegalArgumentException("Escolhe um orçamento ativo.");
         }
-        var selecionadas = linhasDoPlano(plano, linhas);
-        if (selecionadas.isEmpty()) throw new IllegalArgumentException("Sem rubricas para exportar.");
+        List<LinhaOrcamento> selecionadas = linhasDoPlano(plano, linhas);
+        if (selecionadas.isEmpty()) throw new IllegalArgumentException("Sem categorias para exportar.");
         try {
             return OrcamentoPdf.gerar(plano, selecionadas, incluirMeses);
         } catch (IOException erro) {
@@ -102,9 +102,9 @@ public class ExportarOrcamentoService {
         List<String> colunas = new ArrayList<>();
         colunas.add("Ano");
         colunas.add("Estado");
-        colunas.add("Rubrica");
+        colunas.add("Categoria");
         colunas.add("Tipo");
-        colunas.add("Valor anual");
+        colunas.add("Orçamentado");
         if (incluirMeses) {
             for (String mes : MESES) {
                 colunas.add(mes);

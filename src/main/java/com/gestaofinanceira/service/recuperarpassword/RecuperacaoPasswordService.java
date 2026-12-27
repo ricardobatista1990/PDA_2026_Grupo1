@@ -6,21 +6,22 @@ import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.utilizador.CodigoRecuperacaoDaoImpl;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
-import com.gestaofinanceira.service.NotificacaoService;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.CatalogoNotificacoes;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
 import com.gestaofinanceira.model.utilizador.CodigoRecuperacao;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.CatalogoNotificacoes;
+import com.gestaofinanceira.service.NotificacaoService;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -29,6 +30,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Recuperar palavra-passe (PK1 · UC05 · RF-AUT-03).
@@ -107,12 +112,12 @@ public class RecuperacaoPasswordService {
                                       TemplateNotificacao templateRecuperacao,
                                       ArmazenamentoCodigos armazenamento,
                                       int validadeMinutos, Clock relogio, String segredoHmac) {
-        this(notificacaoService, templateRecuperacao, armazenamento, validadeMinutos, relogio, segredoHmac, false);
+        this(notificacaoService, templateRecuperacao, armazenamento, validadeMinutos, relogio, criarChaveHmac(segredoHmac), false);
     }
 
     private RecuperacaoPasswordService(NotificacaoService notificacaoService, TemplateNotificacao templateRecuperacao,
                                        ArmazenamentoCodigos armazenamento, int validadeMinutos, Clock relogio,
-                                       String segredoHmac, boolean persistente) {
+                                       SecretKeySpec chaveHmac, boolean persistente) {
         if (notificacaoService == null) {
             throw new IllegalArgumentException("O serviço de notificações é obrigatório.");
         }
@@ -126,7 +131,7 @@ public class RecuperacaoPasswordService {
         if (relogio == null) {
             throw new IllegalArgumentException("O relógio é obrigatório.");
         }
-        this.chaveHmac = criarChaveHmac(segredoHmac);
+        this.chaveHmac = chaveHmac;
         this.notificacaoService = notificacaoService;
         this.templateRecuperacao = templateRecuperacao;
         this.armazenamento = armazenamento;
@@ -135,14 +140,31 @@ public class RecuperacaoPasswordService {
     }
 
     public static RecuperacaoPasswordService paraMySql() {
-        var template = DatabaseConnection.inTransaction(RecuperacaoPasswordService::carregarTemplateGuardado);
-        return new RecuperacaoPasswordService(NotificacaoService.paraSmtp(), template,
-                null, VALIDADE_MINUTOS_PADRAO, Clock.systemDefaultZone(), obterSegredoHmacConfigurado(), true);
+        SecretKeySpec chave;
+        try {
+            chave = criarChaveHmac(obterSegredoHmacConfigurado());
+        } catch (IllegalArgumentException erro) {
+            throw new IllegalStateException("A chave de recuperação deste computador é inválida. Contacta o administrador.");
+        }
+        NotificacaoService notificacoes;
+        try {
+            notificacoes = NotificacaoService.paraSmtp();
+        } catch (IllegalArgumentException | IllegalStateException erro) {
+            throw new IllegalStateException("O envio de e-mail não está configurado corretamente. Verifica as definições SMTP.");
+        }
+        TemplateNotificacao template;
+        try {
+            template = DatabaseConnection.inTransaction(RecuperacaoPasswordService::carregarTemplateGuardado);
+        } catch (IllegalArgumentException | IllegalStateException erro) {
+            throw new IllegalStateException("O modelo do e-mail de recuperação está indisponível. Contacta o administrador.");
+        }
+        return new RecuperacaoPasswordService(notificacoes, template,
+                null, VALIDADE_MINUTOS_PADRAO, Clock.systemDefaultZone(), chave, true);
     }
 
     /** Resolve o template ativo de recuperação e confirma que ele inclui o código. */
     public static TemplateNotificacao carregarTemplateGuardado() {
-        var template = new CatalogoNotificacoes().exigirTemplateUnico(CatalogoNotificacoes.TIPO_RECUPERACAO);
+        TemplateNotificacao template = new CatalogoNotificacoes().exigirTemplateUnico(CatalogoNotificacoes.TIPO_RECUPERACAO);
         validarTemplateRecuperacao(template);
         return template;
     }
@@ -159,11 +181,14 @@ public class RecuperacaoPasswordService {
         return DatabaseConnection.inTransaction(() -> {
             Utilizador conta = bloquearContaParaRecuperacao(email);
             if (conta == null) {
-                return null;
+                throw new IllegalArgumentException("Esta conta não existe.");
             }
-            var pedido = prepararPedido(conta);
-            var dao = new CodigoRecuperacaoDaoImpl();
-            var codigo = dao.inserir(pedido.codigo());
+            if (!permiteRecuperacaoPorEmail(conta)) {
+                throw new IllegalStateException("Esta conta não permite recuperar a palavra-passe por e-mail.");
+            }
+            Pedido pedido = prepararPedido(conta);
+            CodigoRecuperacaoDaoImpl dao = new CodigoRecuperacaoDaoImpl();
+            CodigoRecuperacao codigo = dao.inserir(pedido.codigo());
             if (codigo.getId() == null) {
                 throw new DaoException("Não foi possível guardar o pedido de recuperação.");
             }
@@ -182,9 +207,9 @@ public class RecuperacaoPasswordService {
     public Utilizador redefinirPalavraPassePersistida(String email, String codigoTexto, String novaPalavraPasse,
                                                      String confirmacao) {
         Utilizador atualizado = DatabaseConnection.inTransaction(() -> {
-            var conta = bloquearContaParaRecuperacao(email);
-            var codigos = new CodigoRecuperacaoDaoImpl();
-            var codigo = validarCodigoGuardado(conta, codigoTexto, codigos);
+            Utilizador conta = bloquearContaParaRecuperacao(email);
+            CodigoRecuperacaoDaoImpl codigos = new CodigoRecuperacaoDaoImpl();
+            CodigoRecuperacao codigo = validarCodigoGuardado(conta, codigoTexto, codigos);
             if (codigo == null) {
                 return null;
             }
@@ -195,7 +220,7 @@ public class RecuperacaoPasswordService {
             }
             codigos.desativarOutrosPedidos(conta.getId(), codigo.getId());
 
-            var utilizadores = new UtilizadorDaoImpl();
+            UtilizadorDaoImpl utilizadores = new UtilizadorDaoImpl();
             if (!utilizadores.redefinirPalavraPasse(conta.getId(), hash)) {
                 throw new DaoException("Não foi possível gravar a nova palavra-passe.");
             }
@@ -211,22 +236,28 @@ public class RecuperacaoPasswordService {
         if (email == null || email.isBlank()) {
             return null;
         }
-        var dao = new UtilizadorDaoImpl();
-        var endereco = email.trim().toLowerCase(Locale.ROOT);
+        UtilizadorDaoImpl dao = new UtilizadorDaoImpl();
+        String endereco = email.trim().toLowerCase(Locale.ROOT);
         // Bloqueia a conta antes de ler o conjunto de códigos, também entre instâncias da aplicação.
-        var id = dao.bloquearPorEmail(endereco);
+        Optional<Long> id = dao.bloquearPorEmail(endereco);
         return id.flatMap(dao::procurarPorId)
-                .filter(conta -> conta.isAtivo() && conta.getTipoUtilizador().isAtivo() && !isCrianca(conta))
                 .filter(conta -> endereco.equalsIgnoreCase(conta.getEmail())).orElse(null);
     }
 
+    private static boolean permiteRecuperacaoPorEmail(Utilizador conta) {
+        return conta != null && conta.isAtivo() && conta.getTipoUtilizador().isAtivo() && !isCrianca(conta);
+    }
+
     private CodigoRecuperacao validarCodigoGuardado(Utilizador conta, String texto, CodigoRecuperacaoDaoImpl dao) {
-        if (conta == null) {
+        if (!permiteRecuperacaoPorEmail(conta)) {
             return null;
         }
-        var agora = LocalDateTime.now(relogio);
-        var candidatos = dao.listarPorUtilizador(conta.getId()).stream().filter(c -> c.isValido(agora)).toList();
-        var limpo = texto == null ? "" : texto.trim();
+        LocalDateTime agora = LocalDateTime.now(relogio);
+        List<CodigoRecuperacao> candidatos = new ArrayList<>();
+        for (CodigoRecuperacao codigo : dao.listarPorUtilizador(conta.getId())) {
+            if (codigo.isValido(agora)) candidatos.add(codigo);
+        }
+        String limpo = texto == null ? "" : texto.trim();
         for (CodigoRecuperacao codigo : candidatos) {
             if (verificarCodigo(limpo, codigo.getCodigo())) {
                 return codigo;
@@ -245,7 +276,7 @@ public class RecuperacaoPasswordService {
 
     private Pedido prepararPedido(Utilizador conta) {
         String texto = gerarCodigo();
-        var codigo = new CodigoRecuperacao(conta, gerarHashCodigo(texto),
+        CodigoRecuperacao codigo = new CodigoRecuperacao(conta, gerarHashCodigo(texto),
                 LocalDateTime.now(relogio).plusMinutes(validadeMinutos));
         Map<String, String> valores = new LinkedHashMap<>();
         valores.put(MARCADOR_NOME, conta.getNome());
@@ -266,8 +297,9 @@ public class RecuperacaoPasswordService {
     /**
      * Passo 1: o Visitante indica o e-mail e pede a recuperação (pedir outra vez = reenviar).
      * <p>
-     * Se o e-mail não existir, a conta estiver inativa ou for de uma criança, devolve {@code null}
-     * e não envia nada (o ecrã mostra sempre a mesma mensagem, para não revelar que contas existem).
+     * Nesta variante em memória, devolve {@code null} e não envia nada se a conta não existir,
+     * estiver inativa ou for de uma criança. O formulário usa {@link #pedirRecuperacaoPersistida(String)}
+     * para distinguir uma conta inexistente de uma conta sem recuperação por e-mail.
      * Os códigos anteriores ainda válidos do mesmo utilizador são desativados: só o último serve.
      * <p>
      * <b>Tudo ou nada</b>, por esta ordem:
@@ -292,8 +324,8 @@ public class RecuperacaoPasswordService {
             return null;
         }
 
-        var pedido = prepararPedido(utilizador);
-        var codigo = pedido.codigo();
+        Pedido pedido = prepararPedido(utilizador);
+        CodigoRecuperacao codigo = pedido.codigo();
         List<CodigoRecuperacao> anteriores = codigosValidos(utilizador, LocalDateTime.now(relogio));
 
         // 2) Guardar. Se falhar, nada foi enviado nem alterado.
@@ -405,7 +437,7 @@ public class RecuperacaoPasswordService {
     /** Confirma a autorização atual do gestor e grava o novo hash da criança. */
     public static Utilizador redefinirPeloGestorPersistido(AuthService autenticacao, Long agregadoId, Long criancaId,
                                                      String novaPalavraPasse) {
-        var gestorId = autenticacao.obterSessaoAtiva()
+        Long gestorId = autenticacao.obterSessaoAtiva()
                 .orElseThrow(() -> new SecurityException("Inicia sessão como gestor do agregado."))
                 .getUtilizador().getId();
         if (gestorId == null || agregadoId == null || criancaId == null) {
@@ -416,31 +448,31 @@ public class RecuperacaoPasswordService {
                     .filter(com.gestaofinanceira.model.agregado.Agregado::isAtivo)
                     .orElseThrow(() -> new IllegalArgumentException("O agregado está indisponível."));
 
-            var contas = new UtilizadorDaoImpl();
+            UtilizadorDaoImpl contas = new UtilizadorDaoImpl();
             long primeiro = Math.min(gestorId, criancaId);
             long segundo = Math.max(gestorId, criancaId);
             if (!contas.bloquearParaAlterar(primeiro) || (segundo != primeiro && !contas.bloquearParaAlterar(segundo))) {
                 throw new SecurityException("O gestor ou a criança estão indisponíveis.");
             }
 
-            var membros = new MembroDaoImpl();
-            var gestor = membros.procurarAtivoPorUtilizadorEAgregado(gestorId, agregadoId)
+            MembroDaoImpl membros = new MembroDaoImpl();
+            Membro gestor = membros.procurarAtivoPorUtilizadorEAgregado(gestorId, agregadoId)
                     .orElseThrow(() -> new SecurityException("Só o gestor ativo pode redefinir esta palavra-passe."));
-            var contaGestor = gestor.getUtilizador();
+            Utilizador contaGestor = gestor.getUtilizador();
             if (!contaGestor.podeManterSessao()
                     || !TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(contaGestor.getTipoUtilizador().getDesignacao())
                     || !PapelAgregado.GESTOR.equalsIgnoreCase(gestor.getPapelAgregado().getDesignacao())) {
                 throw new SecurityException("Só o gestor adulto ativo pode redefinir esta palavra-passe.");
             }
-            var crianca = membros.procurarAtivoPorUtilizadorEAgregado(criancaId, agregadoId)
+            Membro crianca = membros.procurarAtivoPorUtilizadorEAgregado(criancaId, agregadoId)
                     .orElseThrow(() -> new IllegalArgumentException("A criança não tem participação ativa no agregado."));
-            var conta = validarRecuperacaoPeloGestor(gestor, crianca);
+            Utilizador conta = validarRecuperacaoPeloGestor(gestor, crianca);
             if (!conta.isAtivo() || !conta.getTipoUtilizador().isAtivo()
                     || !PapelAgregado.CRIANCA.equalsIgnoreCase(crianca.getPapelAgregado().getDesignacao())) {
                 throw new IllegalStateException("A conta de criança está indisponível.");
             }
 
-            var hash = AuthService.criarHashPalavraPasse(novaPalavraPasse);
+            String hash = AuthService.criarHashPalavraPasse(novaPalavraPasse);
             if (!contas.redefinirPalavraPasse(conta.getId(), hash)) {
                 throw new DaoException("Não foi possível gravar a nova palavra-passe da criança.");
             }
@@ -532,13 +564,39 @@ public class RecuperacaoPasswordService {
     }
 
     private static String obterSegredoHmacConfigurado() {
-        String segredo = System.getProperty(PROPRIEDADE_SEGREDO_HMAC);
-        if (segredo == null || segredo.isBlank()) segredo = System.getenv(VARIAVEL_SEGREDO_HMAC);
-        if (segredo == null || segredo.isBlank()) {
-            throw new IllegalStateException("Falta configurar o segredo OTP HMAC através de -D"
-                    + PROPRIEDADE_SEGREDO_HMAC + " ou da variável de ambiente " + VARIAVEL_SEGREDO_HMAC + ".");
+        return lerConfiguracaoChave(System.getProperties(), System.getenv());
+    }
+
+    static String lerConfiguracaoChave(Properties sistema, Map<String, String> ambiente) {
+        String segredo = sistema.getProperty(PROPRIEDADE_SEGREDO_HMAC);
+        if (segredo == null || segredo.isBlank()) segredo = ambiente.get(VARIAVEL_SEGREDO_HMAC);
+        if (segredo != null && !segredo.isBlank()) return segredo;
+
+        // O IDE e os lançadores usam a mesma chave privada, fora do projeto.
+        Path ficheiro = ficheiroDaChave(sistema.getProperty("os.name"), Path.of(sistema.getProperty("user.home")),
+                ambiente.get("APPDATA"));
+        try {
+            if (Files.isRegularFile(ficheiro)) {
+                String local = Files.readString(ficheiro, StandardCharsets.UTF_8).strip();
+                if (!local.isEmpty()) return local;
+            }
+        } catch (IOException | SecurityException erro) {
+            throw new IllegalStateException("Não foi possível ler a chave de recuperação neste computador.");
         }
-        return segredo;
+        throw new IllegalStateException("Falta configurar a chave de recuperação neste computador. Contacta o administrador.");
+    }
+
+    private static Path ficheiroDaChave(String sistema, Path casa, String appData) {
+        String nome = sistema.toLowerCase(Locale.ROOT);
+        Path pasta;
+        if (nome.startsWith("mac")) {
+            pasta = casa.resolve("Library/Application Support");
+        } else if (nome.startsWith("windows")) {
+            pasta = appData == null || appData.isBlank() ? casa.resolve("AppData/Roaming") : Path.of(appData);
+        } else {
+            pasta = casa.resolve(".config");
+        }
+        return pasta.resolve("PDA/recuperacao.key");
     }
 
     private static SecretKeySpec criarChaveHmac(String segredo) {

@@ -12,33 +12,33 @@ import java.util.Optional;
 public class PeriodicidadeDaoImpl implements PeriodicidadeDao {
 
     @Override
-    public Periodicidade inserir(Periodicidade p) {
+    public Periodicidade inserir(Periodicidade periodicidade) {
         String sql = "INSERT INTO periodicidade (designacao, descricao, numero_dias) VALUES (?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, p.getDesignacao());
-            ps.setString(2, p.getDescricao());
-            ps.setLong(3, p.getNumeroDias());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) p.setId(rs.getLong(1));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setString(1, periodicidade.getDesignacao());
+            instrucao.setString(2, periodicidade.getDescricao());
+            instrucao.setLong(3, periodicidade.getNumeroDias());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (resultado.next()) periodicidade.setId(resultado.getLong(1));
             }
-            return p;
+            return periodicidade;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir Periodicidade", e);
         }
     }
 
     @Override
-    public boolean atualizar(Periodicidade p) {
+    public boolean atualizar(Periodicidade periodicidade) {
         String sql = "UPDATE periodicidade SET designacao = ?, descricao = ?, numero_dias = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, p.getDesignacao());
-            ps.setString(2, p.getDescricao());
-            ps.setLong(3, p.getNumeroDias());
-            ps.setLong(4, p.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, periodicidade.getDesignacao());
+            instrucao.setString(2, periodicidade.getDescricao());
+            instrucao.setLong(3, periodicidade.getNumeroDias());
+            instrucao.setLong(4, periodicidade.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar Periodicidade", e);
         }
@@ -47,11 +47,11 @@ public class PeriodicidadeDaoImpl implements PeriodicidadeDao {
     @Override
     public Optional<Periodicidade> procurarPorId(Long id) {
         String sql = "SELECT id, designacao, descricao, numero_dias FROM periodicidade WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Periodicidade por ID", e);
@@ -61,11 +61,11 @@ public class PeriodicidadeDaoImpl implements PeriodicidadeDao {
     @Override
     public Optional<Periodicidade> procurarPorDesignacao(String designacao) {
         String sql = "SELECT id, designacao, descricao, numero_dias FROM periodicidade WHERE designacao = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, designacao);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, designacao);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar Periodicidade por designação", e);
@@ -76,10 +76,10 @@ public class PeriodicidadeDaoImpl implements PeriodicidadeDao {
     public List<Periodicidade> listarTodos() {
         String sql = "SELECT id, designacao, descricao, numero_dias FROM periodicidade ORDER BY numero_dias";
         List<Periodicidade> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar Periodicidade", e);
@@ -89,21 +89,21 @@ public class PeriodicidadeDaoImpl implements PeriodicidadeDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "DELETE FROM periodicidade WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao eliminar Periodicidade", e);
         }
     }
 
-    private Periodicidade mapear(ResultSet rs) throws SQLException {
+    private Periodicidade mapear(ResultSet resultado) throws SQLException {
         return new Periodicidade(
-                rs.getLong("id"),
-                rs.getString("designacao"),
-                rs.getString("descricao"),
-                rs.getLong("numero_dias")
+                resultado.getLong("id"),
+                resultado.getString("designacao"),
+                resultado.getString("descricao"),
+                resultado.getLong("numero_dias")
         );
     }
 }

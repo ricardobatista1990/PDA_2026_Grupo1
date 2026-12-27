@@ -24,9 +24,9 @@ public enum MetodoAutenticacao {
 
     /** Converte o texto lido da BD na constante correspondente. */
     public static MetodoAutenticacao fromDesignacao(String designacao) {
-        for (MetodoAutenticacao m : values()) {
-            if (m.designacao.equalsIgnoreCase(designacao)) {
-                return m;
+        for (MetodoAutenticacao metodoAutenticacao : values()) {
+            if (metodoAutenticacao.designacao.equalsIgnoreCase(designacao)) {
+                return metodoAutenticacao;
             }
         }
         throw new IllegalArgumentException("Método de autenticação desconhecido: " + designacao);

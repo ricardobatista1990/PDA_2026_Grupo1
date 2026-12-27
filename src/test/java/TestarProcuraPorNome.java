@@ -1,11 +1,11 @@
 import com.gestaofinanceira.dao.GenericDao;
+import com.gestaofinanceira.dao.integracao.ConfiguracaoApiDaoImpl;
+import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.model.EntidadeIdentificavel;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
-
-import com.gestaofinanceira.dao.integracao.ConfiguracaoApiDaoImpl;
-import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 
 public class TestarProcuraPorNome {
     private static int sucesso = 0;

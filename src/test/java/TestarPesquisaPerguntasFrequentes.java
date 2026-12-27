@@ -1,6 +1,7 @@
 import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDao;
 import com.gestaofinanceira.dao.ajudaesuporte.PerguntaFrequenteDaoImpl;
 import com.gestaofinanceira.model.ajudaesuporte.PerguntaFrequente;
+
 import java.util.List;
 
 /** Confirma que a pesquisa encontra texto presente na pergunta ou na resposta. */

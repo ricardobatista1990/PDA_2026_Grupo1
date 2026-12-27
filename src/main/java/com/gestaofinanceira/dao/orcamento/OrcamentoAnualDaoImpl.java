@@ -19,38 +19,54 @@ public class OrcamentoAnualDaoImpl implements OrcamentoAnualDao {
             "INNER JOIN agregado a ON o.agregado_id = a.id ";
 
     @Override
-    public OrcamentoAnual inserir(OrcamentoAnual o) {
+    public OrcamentoAnual inserir(OrcamentoAnual orcamento) {
         String sql = "INSERT INTO orcamento_anual (agregado_id, ano, data_confirmacao, data_fecho, ativo) VALUES (?, ?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setLong(1, o.getAgregado().getId());
-            ps.setInt(2, o.getAno());
-            if (o.getDataConfirmacao() == null) ps.setNull(3, Types.TIMESTAMP); else ps.setTimestamp(3, Timestamp.valueOf(o.getDataConfirmacao()));
-            if (o.getDataFecho() == null) ps.setNull(4, Types.TIMESTAMP); else ps.setTimestamp(4, Timestamp.valueOf(o.getDataFecho()));
-            ps.setBoolean(5, o.isAtivo());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (!rs.next()) {
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setLong(1, orcamento.getAgregado().getId());
+            instrucao.setInt(2, orcamento.getAno());
+            if (orcamento.getDataConfirmacao() == null) {
+                instrucao.setNull(3, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(3, Timestamp.valueOf(orcamento.getDataConfirmacao()));
+            }
+            if (orcamento.getDataFecho() == null) {
+                instrucao.setNull(4, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(4, Timestamp.valueOf(orcamento.getDataFecho()));
+            }
+            instrucao.setBoolean(5, orcamento.isAtivo());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (!resultado.next()) {
                     throw new DaoException("O MySQL não devolveu o ID do orçamento.");
                 }
-                o.setId(rs.getLong(1));
+                orcamento.setId(resultado.getLong(1));
             }
-            return o;
+            return orcamento;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir OrcamentoAnual", e);
         }
     }
 
     @Override
-    public boolean atualizar(OrcamentoAnual o) {
+    public boolean atualizar(OrcamentoAnual orcamento) {
         String sql = "UPDATE orcamento_anual SET data_confirmacao = ?, data_fecho = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            if (o.getDataConfirmacao() == null) ps.setNull(1, Types.TIMESTAMP); else ps.setTimestamp(1, Timestamp.valueOf(o.getDataConfirmacao()));
-            if (o.getDataFecho() == null) ps.setNull(2, Types.TIMESTAMP); else ps.setTimestamp(2, Timestamp.valueOf(o.getDataFecho()));
-            ps.setBoolean(3, o.isAtivo());
-            ps.setLong(4, o.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            if (orcamento.getDataConfirmacao() == null) {
+                instrucao.setNull(1, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(1, Timestamp.valueOf(orcamento.getDataConfirmacao()));
+            }
+            if (orcamento.getDataFecho() == null) {
+                instrucao.setNull(2, Types.TIMESTAMP);
+            } else {
+                instrucao.setTimestamp(2, Timestamp.valueOf(orcamento.getDataFecho()));
+            }
+            instrucao.setBoolean(3, orcamento.isAtivo());
+            instrucao.setLong(4, orcamento.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar OrcamentoAnual", e);
         }
@@ -67,11 +83,11 @@ public class OrcamentoAnualDaoImpl implements OrcamentoAnualDao {
     }
 
     private Optional<OrcamentoAnual> procurarPorId(Long id, String sql) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar OrcamentoAnual por ID", e);
@@ -80,12 +96,12 @@ public class OrcamentoAnualDaoImpl implements OrcamentoAnualDao {
 
     @Override
     public Optional<OrcamentoAnual> procurarPorAgregadoEAno(Long agregadoId, int ano) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE o.agregado_id = ? AND o.ano = ?")) {
-            ps.setLong(1, agregadoId);
-            ps.setInt(2, ano);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT + "WHERE o.agregado_id = ? AND o.ano = ?")) {
+            instrucao.setLong(1, agregadoId);
+            instrucao.setInt(2, ano);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar OrcamentoAnual por agregado e ano", e);
@@ -95,11 +111,12 @@ public class OrcamentoAnualDaoImpl implements OrcamentoAnualDao {
     @Override
     public List<OrcamentoAnual> listarPorAgregado(Long agregadoId) {
         List<OrcamentoAnual> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE o.agregado_id = ? ORDER BY o.ano DESC")) {
-            ps.setLong(1, agregadoId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(
+                     BASE_SELECT + "WHERE o.agregado_id = ? ORDER BY o.ano DESC")) {
+            instrucao.setLong(1, agregadoId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                while (resultado.next()) lista.add(mapear(resultado));
             }
             return lista;
         } catch (SQLException e) {
@@ -110,10 +127,10 @@ public class OrcamentoAnualDaoImpl implements OrcamentoAnualDao {
     @Override
     public List<OrcamentoAnual> listarTodos() {
         List<OrcamentoAnual> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "ORDER BY o.ano DESC");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT + "ORDER BY o.ano DESC");
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar OrcamentoAnual", e);
@@ -123,31 +140,31 @@ public class OrcamentoAnualDaoImpl implements OrcamentoAnualDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE orcamento_anual SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar OrcamentoAnual", e);
         }
     }
 
-    private OrcamentoAnual mapear(ResultSet rs) throws SQLException {
+    private OrcamentoAnual mapear(ResultSet resultado) throws SQLException {
         Agregado agregado = new Agregado(
-                rs.getLong("a_id"),
-                rs.getString("a_nome"),
-                rs.getTimestamp("a_data_criacao").toLocalDateTime(),
-                rs.getBoolean("a_ativo")
+                resultado.getLong("a_id"),
+                resultado.getString("a_nome"),
+                resultado.getTimestamp("a_data_criacao").toLocalDateTime(),
+                resultado.getBoolean("a_ativo")
         );
-        Timestamp dtConf = rs.getTimestamp("data_confirmacao");
-        Timestamp dtFecho = rs.getTimestamp("data_fecho");
+        Timestamp dataConfirmacao = resultado.getTimestamp("data_confirmacao");
+        Timestamp dataFecho = resultado.getTimestamp("data_fecho");
         return new OrcamentoAnual(
-                rs.getLong("id"),
+                resultado.getLong("id"),
                 agregado,
-                rs.getInt("ano"),
-                dtConf != null ? dtConf.toLocalDateTime() : null,
-                dtFecho != null ? dtFecho.toLocalDateTime() : null,
-                rs.getBoolean("ativo")
+                resultado.getInt("ano"),
+                dataConfirmacao != null ? dataConfirmacao.toLocalDateTime() : null,
+                dataFecho != null ? dataFecho.toLocalDateTime() : null,
+                resultado.getBoolean("ativo")
         );
     }
 }

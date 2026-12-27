@@ -14,11 +14,11 @@ public class TipoUtilizadorDaoImpl implements TipoUtilizadorDao {
     /** Serializa a criação da primeira conta do tipo indicado na transação do chamador. */
     public boolean bloquearTipo(Long id) {
         String sql = "SELECT id FROM tipo_utilizador WHERE id = ? AND ativo = TRUE FOR UPDATE";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao bloquear o tipo de utilizador.", e);
@@ -26,33 +26,33 @@ public class TipoUtilizadorDaoImpl implements TipoUtilizadorDao {
     }
 
     @Override
-    public TipoUtilizador inserir(TipoUtilizador entity) {
+    public TipoUtilizador inserir(TipoUtilizador tipoUtilizador) {
         String sql = "INSERT INTO tipo_utilizador (designacao, descricao, ativo) VALUES (?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, entity.getDesignacao());
-            ps.setString(2, entity.getDescricao());
-            ps.setBoolean(3, entity.isAtivo());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) entity.setId(rs.getLong(1));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setString(1, tipoUtilizador.getDesignacao());
+            instrucao.setString(2, tipoUtilizador.getDescricao());
+            instrucao.setBoolean(3, tipoUtilizador.isAtivo());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (resultado.next()) tipoUtilizador.setId(resultado.getLong(1));
             }
-            return entity;
+            return tipoUtilizador;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir TipoUtilizador", e);
         }
     }
 
     @Override
-    public boolean atualizar(TipoUtilizador entity) {
+    public boolean atualizar(TipoUtilizador tipoUtilizador) {
         String sql = "UPDATE tipo_utilizador SET designacao = ?, descricao = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, entity.getDesignacao());
-            ps.setString(2, entity.getDescricao());
-            ps.setBoolean(3, entity.isAtivo());
-            ps.setLong(4, entity.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, tipoUtilizador.getDesignacao());
+            instrucao.setString(2, tipoUtilizador.getDescricao());
+            instrucao.setBoolean(3, tipoUtilizador.isAtivo());
+            instrucao.setLong(4, tipoUtilizador.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar TipoUtilizador", e);
         }
@@ -61,11 +61,11 @@ public class TipoUtilizadorDaoImpl implements TipoUtilizadorDao {
     @Override
     public Optional<TipoUtilizador> procurarPorId(Long id) {
         String sql = "SELECT id, designacao, descricao, ativo FROM tipo_utilizador WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar TipoUtilizador por ID", e);
@@ -75,11 +75,11 @@ public class TipoUtilizadorDaoImpl implements TipoUtilizadorDao {
     @Override
     public Optional<TipoUtilizador> procurarPorDesignacao(String designacao) {
         String sql = "SELECT id, designacao, descricao, ativo FROM tipo_utilizador WHERE designacao = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, designacao);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, designacao);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar TipoUtilizador por designação", e);
@@ -100,10 +100,10 @@ public class TipoUtilizadorDaoImpl implements TipoUtilizadorDao {
     public boolean eliminar(Long id) {
         // Eliminação lógica (RN-12)
         String sql = "UPDATE tipo_utilizador SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar TipoUtilizador", e);
         }
@@ -111,22 +111,22 @@ public class TipoUtilizadorDaoImpl implements TipoUtilizadorDao {
 
     private List<TipoUtilizador> executarLista(String sql) {
         List<TipoUtilizador> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar TipoUtilizador", e);
         }
     }
 
-    private TipoUtilizador mapear(ResultSet rs) throws SQLException {
+    private TipoUtilizador mapear(ResultSet resultado) throws SQLException {
         return new TipoUtilizador(
-                rs.getLong("id"),
-                rs.getString("designacao"),
-                rs.getString("descricao"),
-                rs.getBoolean("ativo")
+                resultado.getLong("id"),
+                resultado.getString("designacao"),
+                resultado.getString("descricao"),
+                resultado.getBoolean("ativo")
         );
     }
 }

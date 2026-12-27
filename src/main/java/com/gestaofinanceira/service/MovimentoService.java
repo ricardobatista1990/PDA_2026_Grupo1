@@ -4,32 +4,34 @@ import com.gestaofinanceira.controller.alertas.Alerta;
 import com.gestaofinanceira.controller.alertas.AlertaService;
 import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.dao.DaoException;
-import com.gestaofinanceira.dao.movimentos.DespesaRecorrenteDaoImpl;
-import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
-import com.gestaofinanceira.model.movimentos.Periodicidade;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
-import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
-import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDao;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDao;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.movimentos.DespesaDivididaDao;
 import com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl;
+import com.gestaofinanceira.dao.movimentos.DespesaRecorrenteDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDao;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
+import com.gestaofinanceira.dao.movimentos.PeriodicidadeDaoImpl;
+import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.dao.rubrica.RubricaDao;
 import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
-import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
+import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.movimentos.DespesaDividida;
 import com.gestaofinanceira.model.movimentos.DespesaRecorrente;
 import com.gestaofinanceira.model.movimentos.Movimento;
+import com.gestaofinanceira.model.movimentos.Periodicidade;
+import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.Utilizador;
@@ -41,9 +43,9 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 // Serviço responsável pelo registo, alteração e eliminação de movimentos financeiros
 public class MovimentoService {
@@ -118,7 +120,7 @@ public class MovimentoService {
         this.fechoDao = null;
         this.rubricaDao = null;
         this.despesaDivididaDao = null;
-        this.partes = Objects.requireNonNull(partes, "Indica as partes das despesas divididas.");
+        this.partes = Objects.requireNonNull(partes, "Indica as partes dos gastos divididos.");
     }
 
     // -- Métodos --
@@ -159,15 +161,15 @@ public class MovimentoService {
                     descricao, nomeComercial, necessario, fornecedor);
             Long agregadoId = movimento.getAgregado().getId();
             Membro membro = procurarMembroAutenticado(movimento.getAgregado());
-            var configuracoes = new ConfiguracaoAlertasDaoImpl().procurarPorMembro(membro.getId()).stream().toList();
-            var linhasDao = new LinhaOrcamentoDaoImpl();
-            var linhas = orcamentoDao.procurarPorAgregadoEAno(agregadoId, dataDocumento.getYear())
+            List<ConfiguracaoAlertas> configuracoes = new ConfiguracaoAlertasDaoImpl().procurarPorMembro(membro.getId()).stream().toList();
+            LinhaOrcamentoDaoImpl linhasDao = new LinhaOrcamentoDaoImpl();
+            List<LinhaOrcamento> linhas = orcamentoDao.procurarPorAgregadoEAno(agregadoId, dataDocumento.getYear())
                     .map(orcamento -> linhasDao.listarPorOrcamento(orcamento.getId())).orElseGet(List::of);
             YearMonth mes = YearMonth.from(dataDocumento);
-            var historico = new ConsultaMovimentoService(authService).consultar(agregadoId,
+            List<Movimento> historico = new ConsultaMovimentoService(authService).consultar(agregadoId,
                     mes.atDay(1), mes.atEndOfMonth(), movimento.getRubrica(), null, null, null, null, null);
-            var alertas = new AlertaService();
-            var resultado = new MovimentoComAlerta(movimento, alertas.avaliarMovimento(movimento, historico,
+            AlertaService alertas = new AlertaService();
+            MovimentoComAlerta resultado = new MovimentoComAlerta(movimento, alertas.avaliarMovimento(movimento, historico,
                     linhas, alertas.configuracaoDoMembro(membro, configuracoes)));
             if (resultado.alerta().isPresent()) {
                 new com.gestaofinanceira.dao.AvisoDao().guardar(membro.getUtilizador().getId(),
@@ -182,9 +184,9 @@ public class MovimentoService {
         public String mensagem() {
             if (alerta.isEmpty()) return null;
             return switch (alerta.get().tipo()) {
-                case AVISO -> "Foi atingido o limiar de aviso para esta rubrica.";
-                case EXCESSO -> "Foi atingido o limiar de excesso para esta rubrica.";
-                case SEM_ORCAMENTO -> "Esta rubrica não tem orçamento para o mês.";
+                case AVISO -> "Foi atingido o limiar de aviso para esta categoria.";
+                case EXCESSO -> "Foi atingido o limiar de excesso para esta categoria.";
+                case SEM_ORCAMENTO -> "Esta categoria não tem orçamento para o mês.";
             };
         }
     }
@@ -206,21 +208,23 @@ public class MovimentoService {
     }
 
     private void associarFornecedor(Movimento movimento, Fornecedor fornecedor) {
-        if (fornecedor != null) {
-            if (fornecedor.getId() == null) {
-                throw new IllegalArgumentException("Seleciona um fornecedor guardado.");
-            }
-            movimento.setFornecedor(fornecedorDao.procurarPorId(fornecedor.getId())
-                    .filter(Fornecedor::isAtivo)
-                    .orElseThrow(() -> new IllegalArgumentException("O fornecedor não existe ou está inativo.")));
+        if (fornecedor == null) {
+            movimento.setFornecedor(null);
+            return;
         }
+        if (fornecedor.getId() == null) {
+            throw new IllegalArgumentException("Seleciona um fornecedor guardado.");
+        }
+        movimento.setFornecedor(fornecedorDao.procurarPorId(fornecedor.getId())
+                .filter(Fornecedor::isAtivo)
+                .orElseThrow(() -> new IllegalArgumentException("O fornecedor não existe ou está inativo.")));
     }
 
     /** Regista o movimento e as parcelas escolhidas no mesmo pedido. */
     public MovimentoDividido registarDespesaDividida(Agregado agregado, Rubrica rubrica, BigDecimal valor,
             LocalDate data, String descricao, String nomeComercial, boolean necessario, Fornecedor fornecedor,
             Map<Utilizador, BigDecimal> percentagens) {
-        var divisoes = new DespesaDivididaService(authService);
+        DespesaDivididaService divisoes = new DespesaDivididaService(authService);
         return registarEDividir(agregado, rubrica, valor, data, descricao, nomeComercial, necessario, fornecedor,
                 movimento -> divisoes.dividirDespesa(movimento, percentagens));
     }
@@ -229,7 +233,7 @@ public class MovimentoService {
     public MovimentoDividido registarDespesaDivididaPorIgual(Agregado agregado, Rubrica rubrica, BigDecimal valor,
             LocalDate data, String descricao, String nomeComercial, boolean necessario, Fornecedor fornecedor,
             List<Utilizador> participantes) {
-        var divisoes = new DespesaDivididaService(authService);
+        DespesaDivididaService divisoes = new DespesaDivididaService(authService);
         return registarEDividir(agregado, rubrica, valor, data, descricao, nomeComercial, necessario, fornecedor,
                 movimento -> divisoes.dividirPorIgual(movimento, participantes));
     }
@@ -239,7 +243,7 @@ public class MovimentoService {
             Function<Movimento, List<DespesaDividida>> dividir) {
         exigirPersistencia();
         return DatabaseConnection.inTransaction(() -> {
-            var movimento = registarMovimento(agregado, rubrica, valor, data, descricao, nomeComercial, necessario, fornecedor);
+            Movimento movimento = registarMovimento(agregado, rubrica, valor, data, descricao, nomeComercial, necessario, fornecedor);
             return new MovimentoDividido(movimento, dividir.apply(movimento));
         });
     }
@@ -394,12 +398,36 @@ public class MovimentoService {
             String nomeComercial,
             boolean necessario) {
 
+        return alterarMovimento(movimento, rubrica, valor, dataDocumento, descricao, nomeComercial, necessario, null);
+    }
+
+    /** A edição normal mantém o fornecedor quando não é indicado um novo. */
+    public Movimento alterarMovimento(Movimento movimento, Rubrica rubrica, BigDecimal valor,
+            LocalDate dataDocumento, String descricao, String nomeComercial, boolean necessario,
+            Fornecedor novoFornecedor) {
+        return alterarMovimento(movimento, rubrica, valor, dataDocumento, descricao, nomeComercial,
+                necessario, novoFornecedor, novoFornecedor != null);
+    }
+
+    /** Aplica o fornecedor confirmado para a nova fatura. Um valor nulo remove apenas a associação. */
+    public Movimento alterarMovimentoComFatura(Movimento movimento, Rubrica rubrica, BigDecimal valor,
+            LocalDate dataDocumento, String descricao, String nomeComercial, boolean necessario,
+            Fornecedor novoFornecedor) {
+        return alterarMovimento(movimento, rubrica, valor, dataDocumento, descricao, nomeComercial,
+                necessario, novoFornecedor, true);
+    }
+
+    private Movimento alterarMovimento(Movimento movimento, Rubrica rubrica, BigDecimal valor,
+            LocalDate dataDocumento, String descricao, String nomeComercial, boolean necessario,
+            Fornecedor novoFornecedor, boolean substituirFornecedor) {
+        if (substituirFornecedor) exigirPersistencia();
         if (movimentoDao != null) {
             return DatabaseConnection.inTransaction(() -> {
                 Movimento atual = procurarMovimentoGuardado(movimento);
                 Movimento candidato = prepararAlteracao(atual, procurarRubricaGuardada(rubrica), valor,
                         dataDocumento, descricao, nomeComercial, necessario);
                 verificarVersaoLida(movimento, atual);
+                if (substituirFornecedor) associarFornecedor(candidato, novoFornecedor);
                 if (!movimentoDao.atualizar(candidato)) {
                     throw new DaoException("O movimento deixou de existir.");
                 }
@@ -430,7 +458,7 @@ public class MovimentoService {
         // Num movimento recorrente, a data tem de ficar dentro do período da série
         DespesaRecorrente serie = movimento.getDespesaRecorrente();
         if (serie != null && (dataDocumento.isBefore(serie.getDataInicio()) || dataDocumento.isAfter(serie.getDataFim()))) {
-            throw new IllegalArgumentException("A data do documento tem de estar dentro do período da despesa recorrente.");
+            throw new IllegalArgumentException("A data do documento tem de estar dentro do período do gasto recorrente.");
         }
 
         // Um fecho reaberto só pode continuar ligado se a data ficar no mesmo mês.
@@ -474,6 +502,8 @@ public class MovimentoService {
     // A linha já está bloqueada. Compara os campos editáveis com os que o formulário abriu.
     private void verificarVersaoLida(Movimento lido, Movimento atual) {
         if (!Objects.equals(lido.getRubrica().getId(), atual.getRubrica().getId())
+                || !Objects.equals(lido.getFornecedor() == null ? null : lido.getFornecedor().getId(),
+                                   atual.getFornecedor() == null ? null : atual.getFornecedor().getId())
                 || lido.getValor().compareTo(atual.getValor()) != 0
                 || !lido.getDataDocumento().equals(atual.getDataDocumento())
                 || !lido.getDescricao().equals(atual.getDescricao())
@@ -499,7 +529,7 @@ public class MovimentoService {
 
     private void validarValorDaDivisao(Movimento movimento, BigDecimal valor) {
         if (movimento.getValor().compareTo(valor) != 0 && estaDividido(movimento)) {
-            throw new IllegalArgumentException("Não é possível alterar o valor de uma despesa já dividida.");
+            throw new IllegalArgumentException("Não é possível alterar o valor de um gasto já dividido.");
         }
     }
 
@@ -517,10 +547,10 @@ public class MovimentoService {
 
     private Rubrica procurarRubricaGuardada(Rubrica rubrica) {
         if (rubrica == null || rubrica.getId() == null) {
-            throw new IllegalArgumentException("Seleciona uma rubrica guardada.");
+            throw new IllegalArgumentException("Seleciona uma categoria guardada.");
         }
         return rubricaDao.procurarPorId(rubrica.getId())
-                .orElseThrow(() -> new IllegalArgumentException("A rubrica não existe."));
+                .orElseThrow(() -> new IllegalArgumentException("A categoria não existe."));
     }
 
     // Procura a participação ativa do utilizador da sessão no agregado indicado
@@ -591,14 +621,14 @@ public class MovimentoService {
 
         // A rubrica tem de existir e estar ativa
         if (rubrica == null || !rubrica.isAtivo()) {
-            throw new IllegalArgumentException("A rubrica tem de existir e estar ativa.");
+            throw new IllegalArgumentException("A categoria tem de existir e estar ativa.");
         }
 
         // Uma criança só pode registar despesas
         boolean eCrianca = autor != null && PapelAgregado.CRIANCA.equalsIgnoreCase(autor.getPapelAgregado().getDesignacao());
         boolean eDespesa = TipoRubrica.GASTO.equalsIgnoreCase(rubrica.getTipoRubrica().getDesignacao());
         if (eCrianca && !eDespesa) {
-            throw new IllegalArgumentException("Uma criança só pode registar rubricas do tipo Despesa.");
+            throw new IllegalArgumentException("Uma criança só pode registar gastos.");
         }
 
         // Não se pode registar nem alterar para um mês fechado do agregado

@@ -4,6 +4,7 @@ import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 
 import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -39,7 +40,7 @@ public record ClassificacaoFatura(Rubrica rubrica, String origem) {
         String normalizado = Normalizer.normalize(texto, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
         String nome = null;
-        for (var indicio : INDICIOS) {
+        for (Indicio indicio : INDICIOS) {
             if (!indicio.palavras().matcher(normalizado).find()) continue;
             if (nome != null) return null;
             nome = indicio.rubrica();
@@ -47,36 +48,60 @@ public record ClassificacaoFatura(Rubrica rubrica, String origem) {
         return nome;
     }
 
+    private static final String OUTRAS_DESPESAS = "Outras despesas";
+
+    public boolean generica() {
+        return OUTRAS_DESPESAS.equalsIgnoreCase(rubrica.getNome());
+    }
+
+    static Optional<ClassificacaoFatura> porHistorico(List<Rubrica> lista, Rubrica anterior) {
+        if (anterior == null) return Optional.empty();
+        // Não deixar uma sugestão genérica antiga esconder informação mais precisa.
+        for (Rubrica item : lista) {
+            if (item.equals(anterior) && gastoAtivo(item) && !OUTRAS_DESPESAS.equalsIgnoreCase(item.getNome())) {
+                return Optional.of(new ClassificacaoFatura(item, "Histórico do fornecedor"));
+            }
+        }
+        return Optional.empty();
+    }
+
     public static Optional<ClassificacaoFatura> escolher(List<Rubrica> lista, String categoria,
-            Rubrica anterior, Rubrica porCae, String textoPdf) {
+            Rubrica anterior, Rubrica porCae, String indicio) {
+        Optional<ClassificacaoFatura> historico = porHistorico(lista, anterior);
+        if (historico.isPresent()) return historico;
+
         boolean especifica = categoria != null && !categoria.isBlank() && !"Outros".equalsIgnoreCase(categoria);
-        var opcoes = lista.stream()
-                .filter(r -> r.isAtivo() && TipoRubrica.GASTO.equals(r.getTipoRubrica().getDesignacao()))
-                .filter(r -> !"Outras despesas".equalsIgnoreCase(r.getNome()))
-                .filter(r -> !especifica || categoria.equalsIgnoreCase(r.getCategoriaCatalogo())).toList();
-        for (var item : opcoes) {
-            if (item.equals(anterior)) return Optional.of(new ClassificacaoFatura(item, "Histórico do fornecedor"));
-        }
-        for (var item : opcoes) {
+        List<Rubrica> daCategoria = new ArrayList<>();
+        Rubrica peloTexto = null;
+        Rubrica outras = null;
+        for (Rubrica item : lista) {
+            if (!gastoAtivo(item)) continue;
+            if (OUTRAS_DESPESAS.equalsIgnoreCase(item.getNome())) {
+                outras = item;
+                continue;
+            }
+            if (item.getNome().equalsIgnoreCase(indicio)) peloTexto = item;
+            if (especifica && !categoria.equalsIgnoreCase(item.getCategoriaCatalogo())) continue;
             if (item.equals(porCae)) return Optional.of(new ClassificacaoFatura(item, "Atividade do fornecedor"));
+            if (especifica) daCategoria.add(item);
         }
-        for (var item : opcoes) {
-            if (item.getNome().equalsIgnoreCase(textoPdf)) return Optional.of(new ClassificacaoFatura(item, "Texto da fatura"));
+
+        for (Rubrica item : daCategoria) {
+            String nome = item.getNome();
+            if (daCategoria.size() == 1 || nome.equalsIgnoreCase(categoria)
+                    || nome.equalsIgnoreCase("Outras " + categoria) || nome.equalsIgnoreCase("Outros " + categoria)) {
+                return Optional.of(new ClassificacaoFatura(item, "Categoria do CAE"));
+            }
         }
-        // O catálogo atual não tem uma rubrica própria para estes serviços.
-        // Nunca usar a rubrica residual só por faltar o CAE ou por surgir no histórico.
-        if (!especifica && SERVICOS_CRIATIVOS.equals(textoPdf)) {
-            return lista.stream()
-                    .filter(r -> r.isAtivo() && TipoRubrica.GASTO.equals(r.getTipoRubrica().getDesignacao()))
-                    .filter(r -> "Outros".equalsIgnoreCase(r.getCategoriaCatalogo())
-                            && "Outras despesas".equalsIgnoreCase(r.getNome()))
-                    .findFirst().map(r -> new ClassificacaoFatura(r, SERVICOS_CRIATIVOS + " na fatura"));
-        }
-        if (!especifica) return Optional.empty();
-        if (opcoes.size() == 1) return Optional.of(new ClassificacaoFatura(opcoes.get(0), "Categoria do CAE"));
-        return opcoes.stream().filter(r -> r.getNome().equalsIgnoreCase(categoria)
-                || r.getNome().equalsIgnoreCase("Outras " + categoria)
-                || r.getNome().equalsIgnoreCase("Outros " + categoria))
-                .findFirst().map(r -> new ClassificacaoFatura(r, "Categoria do CAE"));
+        if (peloTexto != null) return Optional.of(new ClassificacaoFatura(peloTexto, "Texto da fatura"));
+        if (outras == null) return Optional.empty();
+
+        String origem = SERVICOS_CRIATIVOS.equals(indicio)
+                ? SERVICOS_CRIATIVOS + " na fatura" : "Sem correspondência específica";
+        return Optional.of(new ClassificacaoFatura(outras, origem));
+    }
+
+    private static boolean gastoAtivo(Rubrica rubrica) {
+        return rubrica.isAtivo() && TipoRubrica.GASTO.equals(rubrica.getTipoRubrica().getDesignacao());
     }
 }

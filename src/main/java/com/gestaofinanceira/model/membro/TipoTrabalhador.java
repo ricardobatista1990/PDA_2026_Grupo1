@@ -1,10 +1,7 @@
 package com.gestaofinanceira.model.membro;
 
-import com.gestaofinanceira.model.ValidacaoId;
-
 import com.gestaofinanceira.model.EntidadeIdentificavel;
-
-import java.util.Locale;
+import com.gestaofinanceira.model.ValidacaoId;
 
 /**
  * Representa o tipo de trabalhador de um membro no agregado.

@@ -1,7 +1,5 @@
 package com.gestaofinanceira.model.integracao;
 
-import com.gestaofinanceira.model.integracao.ValidacaoException;
-
 /**
  * Contrato para objetos que sabem verificar se os seus dados estão prontos
  * para serem guardados na base de dados.

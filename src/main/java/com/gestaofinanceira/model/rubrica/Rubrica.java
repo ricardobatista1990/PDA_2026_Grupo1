@@ -30,7 +30,7 @@ public class Rubrica implements EntidadeIdentificavel {
         ValidacaoId.validar(id);
         this.id = id;
         this.nome = validarTexto(nome, "O nome", 100);
-        this.tipoRubrica = Objects.requireNonNull(tipoRubrica, "Indica o tipo da rubrica.");
+        this.tipoRubrica = Objects.requireNonNull(tipoRubrica, "Indica o tipo da categoria.");
         this.ativo = ativo;
     }
 
@@ -58,10 +58,10 @@ public class Rubrica implements EntidadeIdentificavel {
     }
 
     private static void validarCategoriaLegada(String categoria, TipoRubrica tipoRubrica) {
-        Objects.requireNonNull(tipoRubrica, "Indica o tipo da rubrica.");
+        Objects.requireNonNull(tipoRubrica, "Indica o tipo da categoria.");
         String recebida = validarTexto(categoria, "A categoria", 100);
         if (!tipoRubrica.getCategoria().equalsIgnoreCase(recebida)) {
-            throw new IllegalArgumentException("A categoria da rubrica tem de corresponder ao tipo: "
+            throw new IllegalArgumentException("O tipo da categoria deve ser "
                     + tipoRubrica.getCategoria() + ".");
         }
     }
@@ -118,7 +118,7 @@ public class Rubrica implements EntidadeIdentificavel {
     }
 
     public void setTipoRubrica(TipoRubrica tipoRubrica) {
-        this.tipoRubrica = Objects.requireNonNull(tipoRubrica, "Indica o tipo da rubrica.");
+        this.tipoRubrica = Objects.requireNonNull(tipoRubrica, "Indica o tipo da categoria.");
     }
 
     public boolean isAtivo() {

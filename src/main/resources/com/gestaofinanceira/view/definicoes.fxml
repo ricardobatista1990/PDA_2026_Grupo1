@@ -39,7 +39,7 @@
                                     <VBox spacing="4" GridPane.columnIndex="1"><Label text="Aviso (%)" styleClass="caption, muted"/><TextField id="budget-warning-percent" text="80" promptText="80" styleClass="soft-field"/></VBox>
                                     <VBox spacing="4" GridPane.columnIndex="2"><Label text="Excesso (%)" styleClass="caption, muted"/><TextField id="budget-warning-euros" text="100" promptText="100" styleClass="soft-field"/></VBox>
                                 </GridPane>
-                                <Label text="Percentagem do orçamento mensal de cada rubrica." wrapText="true" styleClass="caption, muted"/>
+                                <Label text="Percentagem do orçamento mensal de cada categoria." wrapText="true" styleClass="caption, muted"/>
                             </VBox>
                         </VBox>
                         <Label wrapText="true" maxWidth="Infinity" styleClass="settings-status, small, muted"/>
@@ -51,7 +51,7 @@
                     <VBox spacing="12" styleClass="card, settings-card">
                         <Label text="Gestão" styleClass="section-title"/>
                         <GridPane hgap="12" vgap="4" styleClass="form-grid, settings-links">
-                            <Button id="go-rubricas" text="Rubricas" maxWidth="Infinity"/>
+                            <Button id="go-rubricas" text="Categorias" maxWidth="Infinity"/>
                             <Button id="go-membros" text="Membros e convites" maxWidth="Infinity"/>
                             <Button id="go-integracoes" text="Integrações" maxWidth="Infinity"/>
                             <Button id="go-ajuda" text="Ajuda e suporte" maxWidth="Infinity"/>
@@ -67,7 +67,7 @@
                         <Button id="logout" styleClass="logout-button" text="Terminar sessão" maxWidth="Infinity"/>
                     </VBox>
                     <VBox spacing="8" styleClass="settings-risk">
-                        <Label text="Se desativares a conta, perdes o acesso e sais dos agregados. O histórico é preservado." wrapText="true" styleClass="caption, muted"/>
+                        <Label text="A desativação é definitiva. Perdes o acesso e sais dos agregados. O histórico fica guardado e o e-mail continua reservado." wrapText="true" styleClass="caption, muted"/>
                         <Button text="Desativar conta" styleClass="danger-button"/>
                     </VBox>
                 </VBox>

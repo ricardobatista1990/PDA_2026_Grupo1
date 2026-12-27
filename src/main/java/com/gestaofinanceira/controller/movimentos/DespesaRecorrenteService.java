@@ -6,7 +6,6 @@ import com.gestaofinanceira.model.movimentos.Periodicidade;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -108,20 +107,20 @@ public class DespesaRecorrenteService {
             if (jaExiste(serie, data, lista)) {
                 continue;
             }
-            Movimento m = new Movimento(modelo.getUtilizador(), modelo.getAgregado(), modelo.getRubrica(),
+            Movimento movimento = new Movimento(modelo.getUtilizador(), modelo.getAgregado(), modelo.getRubrica(),
                     modelo.getValor(), data, modelo.getDescricao(), modelo.getNecessario());
-            m.setFornecedor(modelo.getFornecedor());
-            m.setNomeComercial(modelo.getNomeComercial());
-            m.setDespesaRecorrente(serie);
-            m.setVisivel(!data.isAfter(hoje));
-            novos.add(m);
+            movimento.setFornecedor(modelo.getFornecedor());
+            movimento.setNomeComercial(modelo.getNomeComercial());
+            movimento.setDespesaRecorrente(serie);
+            movimento.setVisivel(!data.isAfter(hoje));
+            novos.add(movimento);
         }
         return novos;
     }
 
     private boolean jaExiste(DespesaRecorrente serie, LocalDate data, List<Movimento> existentes) {
-        for (Movimento m : existentes) {
-            if (m != null && serie.equals(m.getDespesaRecorrente()) && data.equals(m.getDataDocumento())) {
+        for (Movimento movimento : existentes) {
+            if (movimento != null && serie.equals(movimento.getDespesaRecorrente()) && data.equals(movimento.getDataDocumento())) {
                 return true;
             }
         }
@@ -132,7 +131,7 @@ public class DespesaRecorrenteService {
 
     /**
      * No fecho do mês (UC34) ou ao abrir a aplicação com meses em atraso: mostra os movimentos
-     * recorrentes ocultos até ao dia indicado (inclusive).
+     * recorrentes ocultos até ao dia indicado (inclusive), respeitando os meses fechados.
      *
      * @return os movimentos que mudaram (para o DAO gravar)
      */
@@ -144,12 +143,13 @@ public class DespesaRecorrenteService {
         if (movimentos == null) {
             return alterados;
         }
-        for (Movimento m : movimentos) {
-            if (m != null && isGeradoPorSerie(m) && Boolean.TRUE.equals(m.isAtivo())
-                    && !Boolean.TRUE.equals(m.isVisivel())
-                    && !m.getDataDocumento().isAfter(limite)) {
-                m.setVisivel(true);
-                alterados.add(m);
+        for (Movimento movimento : movimentos) {
+            if (movimento != null && isGeradoPorSerie(movimento) && Boolean.TRUE.equals(movimento.isAtivo())
+                    && !Boolean.TRUE.equals(movimento.isVisivel())
+                    && (movimento.getFechoMensal() == null || !movimento.getFechoMensal().isBloqueado())
+                    && !movimento.getDataDocumento().isAfter(limite)) {
+                movimento.setVisivel(true);
+                alterados.add(movimento);
             }
         }
         return alterados;
@@ -190,10 +190,10 @@ public class DespesaRecorrenteService {
         // 2) Escolher os destinatários (ainda sem alterar)
         List<Movimento> alterados = new ArrayList<>();
         alterados.add(movimento);
-        for (Movimento m : seguintes(movimento.getDespesaRecorrente(), movimentosDaSerie,
+        for (Movimento movimentoDaLista : seguintes(movimento.getDespesaRecorrente(), movimentosDaSerie,
                 movimento.getDataDocumento())) {
-            if (m != movimento) {
-                alterados.add(m);
+            if (movimentoDaLista != movimento) {
+                alterados.add(movimentoDaLista);
             }
         }
 
@@ -226,18 +226,18 @@ public class DespesaRecorrenteService {
     private void aplicarATodos(List<Movimento> destino, BigDecimal novoValor, String novaDescricao) {
         List<BigDecimal> valoresAntes = new ArrayList<>();
         List<String> descricoesAntes = new ArrayList<>();
-        for (Movimento m : destino) {
-            valoresAntes.add(m.getValor());
-            descricoesAntes.add(m.getDescricao());
+        for (Movimento movimento : destino) {
+            valoresAntes.add(movimento.getValor());
+            descricoesAntes.add(movimento.getDescricao());
         }
         int feitos = 0;
         try {
-            for (Movimento m : destino) {
+            for (Movimento movimentoDaLista : destino) {
                 if (novoValor != null) {
-                    m.setValor(novoValor);
+                    movimentoDaLista.setValor(novoValor);
                 }
                 if (novaDescricao != null) {
-                    m.setDescricao(novaDescricao);
+                    movimentoDaLista.setDescricao(novaDescricao);
                 }
                 feitos++;
             }
@@ -249,12 +249,12 @@ public class DespesaRecorrenteService {
         }
     }
 
-    private void repor(Movimento m, BigDecimal valor, String descricao) {
+    private void repor(Movimento movimento, BigDecimal valor, String descricao) {
         if (valor != null) {
-            m.setValor(valor);
+            movimento.setValor(valor);
         }
         if (descricao != null) {
-            m.setDescricao(descricao);
+            movimento.setDescricao(descricao);
         }
     }
 
@@ -272,8 +272,8 @@ public class DespesaRecorrenteService {
             throw new IllegalArgumentException("A data a partir da qual a série termina é obrigatória.");
         }
         List<Movimento> eliminados = seguintes(serie, movimentos, aPartirDe);
-        for (Movimento m : eliminados) {
-            m.setAtivo(false);
+        for (Movimento movimento : eliminados) {
+            movimento.setAtivo(false);
         }
         LocalDate novoFim = aPartirDe.minusDays(1);
         if (!novoFim.isBefore(serie.getDataInicio()) && novoFim.isBefore(serie.getDataFim())) {
@@ -298,10 +298,10 @@ public class DespesaRecorrenteService {
         if (movimentos == null) {
             return resultado;
         }
-        for (Movimento m : movimentos) {
-            if (m != null && serie.equals(m.getDespesaRecorrente()) && Boolean.TRUE.equals(m.isAtivo())
-                    && !m.getDataDocumento().isBefore(desde)) {
-                resultado.add(m);
+        for (Movimento movimento : movimentos) {
+            if (movimento != null && serie.equals(movimento.getDespesaRecorrente()) && Boolean.TRUE.equals(movimento.isAtivo())
+                    && !movimento.getDataDocumento().isBefore(desde)) {
+                resultado.add(movimento);
             }
         }
         return resultado;
@@ -309,7 +309,7 @@ public class DespesaRecorrenteService {
 
     private void exigirSerieValida(DespesaRecorrente serie) {
         if (serie == null) {
-            throw new IllegalArgumentException("A despesa recorrente é obrigatória.");
+            throw new IllegalArgumentException("O gasto recorrente é obrigatório.");
         }
         if (serie.getPeriodicidade() == null || serie.getDataInicio() == null || serie.getDataFim() == null) {
             throw new IllegalArgumentException("A série precisa de periodicidade, data de início e data de fim.");
@@ -325,7 +325,7 @@ public class DespesaRecorrenteService {
             throw new IllegalArgumentException("O movimento é obrigatório.");
         }
         if (!isGeradoPorSerie(movimento)) {
-            throw new IllegalArgumentException("O movimento não pertence a nenhuma despesa recorrente.");
+            throw new IllegalArgumentException("O movimento não pertence a nenhum gasto recorrente.");
         }
         if (!Boolean.TRUE.equals(movimento.isAtivo())) {
             throw new IllegalStateException("O movimento foi eliminado e não pode ser alterado.");

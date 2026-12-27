@@ -1,18 +1,26 @@
 package com.gestaofinanceira.service;
 
 import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
+import com.gestaofinanceira.dao.documentopdf.DocumentoPdfDaoImpl;
 import com.gestaofinanceira.dao.fornecedor.FornecedorDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
+import com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
-import com.gestaofinanceira.model.membro.EstadoParticipacao;
-import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
-import com.gestaofinanceira.model.membro.Membro;
-import com.gestaofinanceira.model.movimentos.Movimento;
-import com.gestaofinanceira.model.justificacaoemotivo.Justificacao;
-import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.dao.movimentos.NotaMovimentoDao;
+import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
+import com.gestaofinanceira.model.documentopdf.DocumentoPdf;
 import com.gestaofinanceira.model.fornecedor.Fornecedor;
+import com.gestaofinanceira.model.justificacaoemotivo.Justificacao;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
+import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.movimentos.DespesaDividida;
+import com.gestaofinanceira.model.movimentos.Movimento;
+import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
+import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.validarnif.NifService;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -45,14 +53,14 @@ public class ConsultaMovimentoService {
 
     private List<Movimento> consultarHistorico(Membro membro, LocalDate inicio, LocalDate fim, Rubrica rubrica,
             Fornecedor fornecedor, Utilizador autor, String tipo, Boolean necessario, String pesquisa) {
-        if (inicio != null && fim != null && inicio.isAfter(fim)) {
-            throw new IllegalArgumentException("O início não pode ser posterior ao fim.");
-        }
+        validarPeriodo(inicio, fim);
         Long agregadoId = membro.getAgregado().getId();
         List<Membro> participacoes = membroDao.listarPorAgregado(agregadoId);
-        var movimentos = movimentoDao.listarParaHistorico(agregadoId, inicio, fim,
-                rubrica == null ? null : rubrica.getId(), fornecedor == null ? null : fornecedor.getId(),
-                autor == null ? null : autor.getId(), necessario);
+        Long rubricaId = rubrica == null ? null : rubrica.getId();
+        Long fornecedorId = fornecedor == null ? null : fornecedor.getId();
+        Long autorId = autor == null ? null : autor.getId();
+        List<Movimento> movimentos = movimentoDao.listarParaHistorico(
+                agregadoId, inicio, fim, rubricaId, fornecedorId, autorId, necessario);
         return consultar(membro, participacoes, movimentos, inicio, fim, rubrica, fornecedor,
                 autor, tipo, necessario, pesquisa);
     }
@@ -65,19 +73,32 @@ public class ConsultaMovimentoService {
     }
 
     private Optional<Fornecedor> procurarFornecedorAtivo(String nif) {
-        String limpo = com.gestaofinanceira.service.validarnif.NifService.limpar(nif);
-        if (limpo == null) throw new IllegalArgumentException("Indica o NIF do fornecedor.");
-        return new FornecedorDaoImpl().procurarPorNif(limpo).filter(Fornecedor::isAtivo);
+        String nifLimpo = NifService.limpar(nif);
+        if (nifLimpo == null) {
+            throw new IllegalArgumentException("Indica o NIF do fornecedor.");
+        }
+        return new FornecedorDaoImpl().procurarPorNif(nifLimpo).filter(Fornecedor::isAtivo);
     }
 
     /** Procura a última classificação de um fornecedor dentro do histórico autorizado. */
     public Optional<Movimento> consultarUltimoMovimentoDoFornecedor(Long agregadoId, String nif) {
+        return consultarUltimoMovimentoDoFornecedor(agregadoId, nif, null);
+    }
+
+    /** Em edição, ignora o próprio movimento ao procurar o mais recente da loja. */
+    public Optional<Movimento> consultarUltimoMovimentoDoFornecedor(Long agregadoId, String nif,
+                                                                   Long movimentoExcluidoId) {
         return DatabaseConnection.inTransaction(() -> {
             Membro membro = procurarParticipacao(agregadoId);
-            var fornecedor = procurarFornecedorAtivo(nif);
-            if (fornecedor.isEmpty()) return Optional.empty();
-            return consultarHistorico(membro, null, null, null, fornecedor.get(), null, null, null, null)
-                    .stream().findFirst();
+            Optional<Fornecedor> fornecedor = procurarFornecedorAtivo(nif);
+            if (fornecedor.isEmpty()) {
+                return Optional.empty();
+            }
+            List<Movimento> historico = consultarHistorico(
+                    membro, null, null, null, fornecedor.get(), null, null, null, null);
+            return historico.stream()
+                    .filter(movimento -> movimentoExcluidoId == null || !movimentoExcluidoId.equals(movimento.getId()))
+                    .findFirst();
         });
     }
 
@@ -108,19 +129,29 @@ public class ConsultaMovimentoService {
     /** A mesma autorização do histórico precede a leitura dos dados associados. */
     public InformacaoMovimento consultarInformacao(Long agregadoId, Long movimentoId) {
         return DatabaseConnection.inTransaction(() -> {
-            var movimento = consultarMovimento(agregadoId, movimentoId);
-            var justificacoes = List.copyOf(justificacaoDao.listarPorMovimento(movimentoId));
-            var id = autenticacao.obterSessaoAtiva().orElseThrow().getUtilizador().getId();
-            var partes = new com.gestaofinanceira.dao.movimentos.DespesaDivididaDaoImpl()
-                    .listarPorMovimento(movimentoId);
-            var parcela = partes.stream().filter(p -> id.equals(p.getUtilizador().getId()))
-                    .map(p -> new ParcelaPessoal(p.getPercentagem(), p.getValor(),
-                            p.getEstadoDespesaDividida().getDesignacao())).findFirst();
-            var documento = new com.gestaofinanceira.dao.documentopdf.DocumentoPdfDaoImpl()
-                    .procurarPorMovimento(movimentoId).map(pdf -> pdf.getNomeFicheiro()).orElse("Sem anexo");
-            return new InformacaoMovimento(movimento, !partes.isEmpty(), documento, justificacoes, parcela,
-                    new com.gestaofinanceira.dao.movimentos.NotaMovimentoDao().ler(movimentoId));
+            Movimento movimento = consultarMovimento(agregadoId, movimentoId);
+            List<Justificacao> justificacoes = List.copyOf(justificacaoDao.listarPorMovimento(movimentoId));
+            Long utilizadorId = autenticacao.obterSessaoAtiva().orElseThrow().getUtilizador().getId();
+            List<DespesaDividida> partes = new DespesaDivididaDaoImpl().listarPorMovimento(movimentoId);
+            Optional<ParcelaPessoal> parcela = procurarParcelaPessoal(partes, utilizadorId);
+            DocumentoPdf documento = new DocumentoPdfDaoImpl().procurarPorMovimento(movimentoId).orElse(null);
+            String nomeFicheiro = "Sem anexo";
+            if (documento != null && documento.getNomeFicheiro() != null) {
+                nomeFicheiro = documento.getNomeFicheiro();
+            }
+            String nota = new NotaMovimentoDao().ler(movimentoId);
+            return new InformacaoMovimento(movimento, !partes.isEmpty(), nomeFicheiro, justificacoes, parcela, nota);
         });
+    }
+
+    private Optional<ParcelaPessoal> procurarParcelaPessoal(List<DespesaDividida> partes, Long utilizadorId) {
+        for (DespesaDividida parte : partes) {
+            if (utilizadorId.equals(parte.getUtilizador().getId())) {
+                return Optional.of(new ParcelaPessoal(parte.getPercentagem(), parte.getValor(),
+                        parte.getEstadoDespesaDividida().getDesignacao()));
+            }
+        }
+        return Optional.empty();
     }
 
     private Membro procurarParticipacao(Long agregadoId) {
@@ -145,29 +176,85 @@ public class ConsultaMovimentoService {
         validarMembro(membro);
         Objects.requireNonNull(movimentos, "Indica os movimentos.");
         Objects.requireNonNull(participacoes, "Indica as participações do agregado.");
-        if (inicio != null && fim != null && inicio.isAfter(fim)) {
-            throw new IllegalArgumentException("O início não pode ser posterior ao fim.");
-        }
+        validarPeriodo(inicio, fim);
         String termo = pesquisa == null ? "" : pesquisa.strip().toLowerCase(Locale.ROOT);
         List<Movimento> resultado = new ArrayList<>();
         for (Movimento movimento : movimentos) {
-            if (!visivelPara(membro, movimento, participacoes)) continue;
-            if (inicio != null && (movimento.getDataDocumento() == null || movimento.getDataDocumento().isBefore(inicio))) continue;
-            if (fim != null && (movimento.getDataDocumento() == null || movimento.getDataDocumento().isAfter(fim))) continue;
-            if (rubrica != null && (movimento.getRubrica() == null || !mesmo(rubrica, movimento.getRubrica(), rubrica.getId(), movimento.getRubrica().getId()))) continue;
-            if (fornecedor != null && (movimento.getFornecedor() == null || !mesmo(fornecedor, movimento.getFornecedor(), fornecedor.getId(), movimento.getFornecedor().getId()))) continue;
-            if (autor != null && (movimento.getUtilizador() == null || !mesmo(autor, movimento.getUtilizador(), autor.getId(), movimento.getUtilizador().getId()))) continue;
-            if (tipo != null && !tipo.isBlank() && (movimento.getRubrica() == null
-                    || movimento.getRubrica().getTipoRubrica() == null
-                    || !tipo.strip().equalsIgnoreCase(movimento.getRubrica().getTipoRubrica().getDesignacao()))) continue;
-            if (necessario != null && !necessario.equals(movimento.getNecessario())) continue;
-            String descricao = movimento.getDescricao() == null ? "" : movimento.getDescricao().toLowerCase(Locale.ROOT);
-            String comercial = movimento.getNomeComercial();
-            if (!termo.isEmpty() && !descricao.contains(termo)
-                    && (comercial == null || !comercial.toLowerCase(Locale.ROOT).contains(termo))) continue;
-            resultado.add(movimento);
+            if (!visivelPara(membro, movimento, participacoes)) {
+                continue;
+            }
+            if (!dentroDoPeriodo(movimento.getDataDocumento(), inicio, fim)) {
+                continue;
+            }
+            if (!correspondeAosFiltros(movimento, rubrica, fornecedor, autor, tipo, necessario)) {
+                continue;
+            }
+            if (correspondeAPesquisa(movimento, termo)) {
+                resultado.add(movimento);
+            }
         }
         return List.copyOf(resultado);
+    }
+
+    private static void validarPeriodo(LocalDate inicio, LocalDate fim) {
+        if (inicio != null && fim != null && inicio.isAfter(fim)) {
+            throw new IllegalArgumentException("O início não pode ser posterior ao fim.");
+        }
+    }
+
+    private static boolean dentroDoPeriodo(LocalDate data, LocalDate inicio, LocalDate fim) {
+        if (data == null) {
+            return inicio == null && fim == null;
+        }
+        if (inicio != null && data.isBefore(inicio)) {
+            return false;
+        }
+        return fim == null || !data.isAfter(fim);
+    }
+
+    // Quando um filtro não foi indicado, ignoramos esse campo.
+    private static boolean correspondeAosFiltros(Movimento movimento, Rubrica rubrica, Fornecedor fornecedor,
+                                                 Utilizador autor, String tipo, Boolean necessario) {
+        if (rubrica != null) {
+            Rubrica registada = movimento.getRubrica();
+            if (registada == null || !mesmoRegisto(rubrica, registada, rubrica.getId(), registada.getId())) {
+                return false;
+            }
+        }
+        if (fornecedor != null) {
+            Fornecedor registado = movimento.getFornecedor();
+            if (registado == null || !mesmoRegisto(fornecedor, registado, fornecedor.getId(), registado.getId())) {
+                return false;
+            }
+        }
+        if (autor != null) {
+            Utilizador registado = movimento.getUtilizador();
+            if (registado == null || !mesmoRegisto(autor, registado, autor.getId(), registado.getId())) {
+                return false;
+            }
+        }
+        if (tipo != null && !tipo.isBlank()) {
+            Rubrica registada = movimento.getRubrica();
+            if (registada == null || registada.getTipoRubrica() == null) {
+                return false;
+            }
+            if (!tipo.strip().equalsIgnoreCase(registada.getTipoRubrica().getDesignacao())) {
+                return false;
+            }
+        }
+        return necessario == null || necessario.equals(movimento.getNecessario());
+    }
+
+    private static boolean correspondeAPesquisa(Movimento movimento, String termo) {
+        if (termo.isEmpty()) {
+            return true;
+        }
+        String descricao = movimento.getDescricao();
+        if (descricao != null && descricao.toLowerCase(Locale.ROOT).contains(termo)) {
+            return true;
+        }
+        String nomeComercial = movimento.getNomeComercial();
+        return nomeComercial != null && nomeComercial.toLowerCase(Locale.ROOT).contains(termo);
     }
 
     /** Apenas devolve detalhe de movimentos que o membro pode consultar. */
@@ -175,8 +262,14 @@ public class ConsultaMovimentoService {
         validarAcesso(membro, movimento, participacoes);
         Objects.requireNonNull(justificacoes, "Indica as justificações.");
         List<Justificacao> resultado = new ArrayList<>();
-        for (Justificacao j : justificacoes) {
-            if (j != null && j.getMovimento() != null && mesmo(movimento, j.getMovimento(), movimento.getId(), j.getMovimento().getId())) resultado.add(j);
+        for (Justificacao justificacao : justificacoes) {
+            if (justificacao == null || justificacao.getMovimento() == null) {
+                continue;
+            }
+            Movimento associado = justificacao.getMovimento();
+            if (mesmoRegisto(movimento, associado, movimento.getId(), associado.getId())) {
+                resultado.add(justificacao);
+            }
         }
         return List.copyOf(resultado);
     }
@@ -197,36 +290,65 @@ public class ConsultaMovimentoService {
             throw new SecurityException("É necessária uma participação ativa no agregado.");
         }
     }
+
     private static boolean visivelPara(Membro membro, Movimento movimento, List<Membro> participacoes) {
-        if (movimento == null || !Boolean.TRUE.equals(movimento.isAtivo())
-                || !Boolean.TRUE.equals(movimento.isVisivel()) || movimento.getAgregado() == null
-                || movimento.getUtilizador() == null || movimento.getDataRegisto() == null
-                || !mesmo(membro.getAgregado(), movimento.getAgregado(), membro.getAgregado().getId(), movimento.getAgregado().getId())) {
+        if (movimento == null || !Boolean.TRUE.equals(movimento.isAtivo()) || !Boolean.TRUE.equals(movimento.isVisivel())) {
             return false;
         }
+        if (movimento.getAgregado() == null || movimento.getUtilizador() == null || movimento.getDataRegisto() == null) {
+            return false;
+        }
+        if (!mesmoAgregado(membro, movimento)) {
+            return false;
+        }
+
         // Uma participação terminada continua válida para movimentos registados durante a sua vigência.
-        for (Membro autor : participacoes) {
-            if (autor == null || autor.getUtilizador() == null || autor.getAgregado() == null
-                    || autor.getDataEntrada() == null || autor.getEstadoParticipacao() == null) continue;
-            if (!mesmo(autor.getUtilizador(), movimento.getUtilizador(), autor.getUtilizador().getId(), movimento.getUtilizador().getId())
-                    || !mesmo(autor.getAgregado(), movimento.getAgregado(), autor.getAgregado().getId(), movimento.getAgregado().getId())) continue;
-            String estado = autor.getEstadoParticipacao().getDesignacao();
-            if (EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estado)
-                    || EstadoProposta.REJEITADA.getEstadoParticipacao().equalsIgnoreCase(estado)) continue;
-            if (movimento.getDataRegisto().isBefore(autor.getDataEntrada())) continue;
-            if (autor.getDataSaida() != null && movimento.getDataRegisto().isAfter(autor.getDataSaida())) continue;
-            return true;
+        for (Membro participacao : participacoes) {
+            if (autorParticipavaNoRegisto(participacao, movimento)) {
+                return true;
+            }
         }
         return false;
     }
-    private static boolean mesmo(Object a, Object b, Number idA, Number idB) {
-        return a == b || (idA != null && idB != null && idA.longValue() == idB.longValue());
+
+    private static boolean autorParticipavaNoRegisto(Membro participacao, Movimento movimento) {
+        if (participacao == null || participacao.getUtilizador() == null || participacao.getAgregado() == null
+                || participacao.getDataEntrada() == null || participacao.getEstadoParticipacao() == null) {
+            return false;
+        }
+        Utilizador utilizador = participacao.getUtilizador();
+        Utilizador autor = movimento.getUtilizador();
+        if (!mesmoRegisto(utilizador, autor, utilizador.getId(), autor.getId()) || !mesmoAgregado(participacao, movimento)) {
+            return false;
+        }
+        String estado = participacao.getEstadoParticipacao().getDesignacao();
+        if (EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(estado)
+                || EstadoProposta.REJEITADA.getEstadoParticipacao().equalsIgnoreCase(estado)) {
+            return false;
+        }
+        if (movimento.getDataRegisto().isBefore(participacao.getDataEntrada())) {
+            return false;
+        }
+        return participacao.getDataSaida() == null || !movimento.getDataRegisto().isAfter(participacao.getDataSaida());
+    }
+
+    private static boolean mesmoAgregado(Membro membro, Movimento movimento) {
+        return mesmoRegisto(membro.getAgregado(), movimento.getAgregado(),
+                membro.getAgregado().getId(), movimento.getAgregado().getId());
+    }
+
+    // Em memória podemos ter o mesmo objeto sem identificador. No MySQL comparamos os identificadores.
+    private static boolean mesmoRegisto(Object primeiro, Object segundo, Number primeiroId, Number segundoId) {
+        if (primeiro == segundo) {
+            return true;
+        }
+        return primeiroId != null && segundoId != null && primeiroId.longValue() == segundoId.longValue();
     }
 
     public Optional<Rubrica> consultarRubricaCae(Long agregadoId, String cae) {
         return DatabaseConnection.inTransaction(() -> {
             procurarParticipacao(agregadoId);
-            return new com.gestaofinanceira.dao.rubrica.RubricaDaoImpl().procurarPorCae(cae);
+            return new RubricaDaoImpl().procurarPorCae(cae);
         });
     }
 }

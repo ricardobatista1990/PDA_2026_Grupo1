@@ -19,38 +19,38 @@ public class DespesaRecorrenteDaoImpl implements DespesaRecorrenteDao {
             "INNER JOIN periodicidade p ON dr.periodicidade_id = p.id ";
 
     @Override
-    public DespesaRecorrente inserir(DespesaRecorrente dr) {
+    public DespesaRecorrente inserir(DespesaRecorrente despesaRecorrente) {
         String sql = "INSERT INTO despesa_recorrente (periodicidade_id, data_inicio, data_fim, ativa) VALUES (?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setLong(1, dr.getPeriodicidade().getId());
-            ps.setDate(2, Date.valueOf(dr.getDataInicio()));
-            ps.setDate(3, Date.valueOf(dr.getDataFim()));
-            ps.setBoolean(4, dr.getAtiva());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (!rs.next()) {
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setLong(1, despesaRecorrente.getPeriodicidade().getId());
+            instrucao.setDate(2, Date.valueOf(despesaRecorrente.getDataInicio()));
+            instrucao.setDate(3, Date.valueOf(despesaRecorrente.getDataFim()));
+            instrucao.setBoolean(4, despesaRecorrente.getAtiva());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (!resultado.next()) {
                     throw new DaoException("O MySQL não devolveu a chave da nova entidade (registo da série).");
                 }
-                dr.setId(rs.getLong(1));
+                despesaRecorrente.setId(resultado.getLong(1));
             }
-            return dr;
+            return despesaRecorrente;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir DespesaRecorrente", e);
         }
     }
 
     @Override
-    public boolean atualizar(DespesaRecorrente dr) {
+    public boolean atualizar(DespesaRecorrente despesaRecorrente) {
         String sql = "UPDATE despesa_recorrente SET periodicidade_id = ?, data_inicio = ?, data_fim = ?, ativa = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, dr.getPeriodicidade().getId());
-            ps.setDate(2, Date.valueOf(dr.getDataInicio()));
-            ps.setDate(3, Date.valueOf(dr.getDataFim()));
-            ps.setBoolean(4, dr.getAtiva());
-            ps.setLong(5, dr.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, despesaRecorrente.getPeriodicidade().getId());
+            instrucao.setDate(2, Date.valueOf(despesaRecorrente.getDataInicio()));
+            instrucao.setDate(3, Date.valueOf(despesaRecorrente.getDataFim()));
+            instrucao.setBoolean(4, despesaRecorrente.getAtiva());
+            instrucao.setLong(5, despesaRecorrente.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar DespesaRecorrente", e);
         }
@@ -58,11 +58,11 @@ public class DespesaRecorrenteDaoImpl implements DespesaRecorrenteDao {
 
     @Override
     public Optional<DespesaRecorrente> procurarPorId(Long id) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(BASE_SELECT + "WHERE dr.id = ?")) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(BASE_SELECT + "WHERE dr.id = ?")) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar DespesaRecorrente por ID", e);
@@ -82,10 +82,10 @@ public class DespesaRecorrenteDaoImpl implements DespesaRecorrenteDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE despesa_recorrente SET ativa = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar DespesaRecorrente", e);
         }
@@ -93,29 +93,29 @@ public class DespesaRecorrenteDaoImpl implements DespesaRecorrenteDao {
 
     private List<DespesaRecorrente> executarLista(String sql) {
         List<DespesaRecorrente> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar DespesaRecorrente", e);
         }
     }
 
-    private DespesaRecorrente mapear(ResultSet rs) throws SQLException {
-        Periodicidade p = new Periodicidade(
-                rs.getLong("p_id"),
-                rs.getString("p_designacao"),
-                rs.getString("p_descricao"),
-                rs.getLong("p_numero_dias")
+    private DespesaRecorrente mapear(ResultSet resultado) throws SQLException {
+        Periodicidade periodicidade = new Periodicidade(
+                resultado.getLong("p_id"),
+                resultado.getString("p_designacao"),
+                resultado.getString("p_descricao"),
+                resultado.getLong("p_numero_dias")
         );
         return new DespesaRecorrente(
-                rs.getLong("id"),
-                p,
-                rs.getDate("data_inicio").toLocalDate(),
-                rs.getDate("data_fim").toLocalDate(),
-                rs.getBoolean("ativa")
+                resultado.getLong("id"),
+                periodicidade,
+                resultado.getDate("data_inicio").toLocalDate(),
+                resultado.getDate("data_fim").toLocalDate(),
+                resultado.getBoolean("ativa")
         );
     }
 }

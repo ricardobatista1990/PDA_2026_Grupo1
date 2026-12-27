@@ -21,7 +21,7 @@ final class LinhaExecucaoCsv {
     }
 
     static String cabecalho() {
-        return CelulaExecucaoCsv.linha("Período", "Tipo", "Rubrica", "Orçamento", "Real", "Desvio",
+        return CelulaExecucaoCsv.linha("Período", "Tipo", "Categoria", "Orçamentado", "Real", "Desvio",
                 "Execução (%)", "Situação");
     }
 

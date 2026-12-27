@@ -1,11 +1,8 @@
 package com.gestaofinanceira.model.documentopdf;
 
-import com.gestaofinanceira.model.ValidacaoId;
-
 import com.gestaofinanceira.model.EntidadeIdentificavel;
-
+import com.gestaofinanceira.model.ValidacaoId;
 import com.gestaofinanceira.model.movimentos.Movimento;
-import java.util.Objects;
 
 /**
  * Documento PDF (fatura ou recibo) associado a um movimento.

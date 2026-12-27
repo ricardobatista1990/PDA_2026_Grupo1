@@ -7,6 +7,7 @@ package com.gestaofinanceira.model.integracao;
  */
 public class ValidacaoException extends Exception {
 
+    private static final long serialVersionUID = 2150527097931309654L;
     private final String campo;
 
     public ValidacaoException(String campo, String mensagem) {

@@ -3,21 +3,24 @@ package com.gestaofinanceira.service;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
-import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.dao.utilizador.TipoUtilizadorDaoImpl;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDao;
+import com.gestaofinanceira.dao.utilizador.UtilizadorDao.Conta;
 import com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl;
 import com.gestaofinanceira.model.ValidacaoId;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Consumer;
 
 /**
- * Serviço de gestão administrativa de contas e permissões em memória (PK8 · UC63–UC67).
- * Permite o bootstrap do primeiro administrador, criação, edição, alteração de tipo de utilizador,
- * eliminação lógica (desativação/reativação) e bloqueio/desbloqueio administrativo de contas.
+ * Gere as contas e permissões em memória e no MySQL (UC63 a UC67).
+ * Permite criar o primeiro administrador, editar contas, alterar o tipo de utilizador,
+ * desativar contas e gerir os bloqueios administrativos.
  */
 public final class GestaoContasService {
 
@@ -210,24 +213,6 @@ public final class GestaoContasService {
     }
 
     /**
-     * Reativa uma conta previamente desativada identificada por e-mail.
-     */
-    public DadosConta reativarConta(Sessao sessao, String emailAlvo) {
-        validarAtorAdministrador(sessao);
-        Utilizador alvo = resolverAlvoPorEmail(emailAlvo);
-        return aplicarReativacao(alvo);
-    }
-
-    /**
-     * Reativa uma conta previamente desativada identificada por ID.
-     */
-    public DadosConta reativarConta(Sessao sessao, Long idUtilizador) {
-        validarAtorAdministrador(sessao);
-        Utilizador alvo = resolverAlvoPorId(idUtilizador);
-        return aplicarReativacao(alvo);
-    }
-
-    /**
      * Aplica bloqueio administrativo permanente a uma conta identificada por e-mail.
      */
     public DadosConta bloquearConta(Sessao sessao, String emailAlvo) {
@@ -264,7 +249,7 @@ public final class GestaoContasService {
     }
 
     public static GestaoContasService paraMySql(AuthService autenticacao) {
-        var tipos = new TipoUtilizadorDaoImpl();
+        TipoUtilizadorDaoImpl tipos = new TipoUtilizadorDaoImpl();
         return new GestaoContasService(autenticacao,
                 tipos.procurarPorDesignacao(TipoUtilizador.DESIGNACAO_ADMINISTRADOR).orElseThrow(),
                 tipos.procurarPorDesignacao(TipoUtilizador.DESIGNACAO_ADULTO).orElseThrow());
@@ -273,7 +258,7 @@ public final class GestaoContasService {
     /** Cria o primeiro administrador apenas a partir de uma operação de preparação explícita. */
     public DadosConta criarPrimeiroAdministradorPersistido(String nome, String email, String nif, String palavraPasse) {
         return DatabaseConnection.inTransaction(() -> {
-            var tipoId = tipoAdministrador.getId();
+            Long tipoId = tipoAdministrador.getId();
             if (!new TipoUtilizadorDaoImpl().bloquearTipo(tipoId)) {
                 throw new IllegalStateException("O tipo de utilizador Administrador está indisponível.");
             }
@@ -287,13 +272,13 @@ public final class GestaoContasService {
 
     public DadosConta criarContaPersistida(Sessao sessao, String nome, String email,
                                            String nif, String palavraPasse, TipoUtilizador tipo) {
-        var id = exigirSessaoPersistida(sessao);
+        Long id = exigirSessaoPersistida(sessao);
         if ((!isTipoAdministrador(tipo) && !isTipoAdulto(tipo)) || !tipo.isAtivo()) {
             throw new IllegalArgumentException("Seleciona um tipo ativo: Adulto ou Administrador.");
         }
-        var controlado = isTipoAdministrador(tipo) ? tipoAdministrador : tipoAdulto;
+        TipoUtilizador controlado = isTipoAdministrador(tipo) ? tipoAdministrador : tipoAdulto;
         return DatabaseConnection.inTransaction(() -> {
-            var dao = new UtilizadorDaoImpl();
+            UtilizadorDaoImpl dao = new UtilizadorDaoImpl();
             bloquearContas(dao, id, id);
             exigirAdministradorGuardado(dao, id);
             return mapearDadosConta(authService.registarContaAdministrativaPersistida(
@@ -302,16 +287,21 @@ public final class GestaoContasService {
     }
 
     public DadosConta editarContaPersistida(Sessao sessao, Long id, String nome, String email, String nif) {
-        return atualizarContaPersistida(sessao, id, null, alvo -> {
+        Long administradorId = validarPedidoDeAlteracao(sessao, id, null);
+        UtilizadorDaoImpl utilizadores = new UtilizadorDaoImpl();
+        return DatabaseConnection.inTransaction(() -> {
+            UtilizadorDao.Conta conta = prepararAlteracao(utilizadores, administradorId, id);
+            Utilizador alvo = conta.utilizador();
             exigirContaAtiva(alvo);
-            var perfil = AuthService.validarDadosPerfil(nome, email, nif);
-            if (new UtilizadorDaoImpl().procurarPorEmail(perfil.getEmail())
-                    .filter(conta -> !alvo.getId().equals(conta.getId())).isPresent()) {
+            Utilizador perfil = AuthService.validarDadosPerfil(nome, email, nif);
+            Utilizador outraConta = utilizadores.procurarPorEmail(perfil.getEmail()).orElse(null);
+            if (outraConta != null && !alvo.getId().equals(outraConta.getId())) {
                 throw new IllegalStateException("Já existe uma conta registada com o e-mail indicado.");
             }
             alvo.setNome(perfil.getNome());
             alvo.setEmail(perfil.getEmail());
             alvo.setNif(perfil.getNif());
+            return guardarAlteracao(utilizadores, conta);
         });
     }
 
@@ -320,7 +310,12 @@ public final class GestaoContasService {
         if ((!paraAdulto && !isTipoAdministrador(destino)) || !destino.isAtivo()) {
             throw new IllegalArgumentException("Seleciona um tipo ativo: Adulto ou Administrador.");
         }
-        return atualizarContaPersistida(sessao, id, "O administrador não pode despromover a própria conta.", alvo -> {
+        String motivo = "O administrador não pode despromover a própria conta.";
+        Long administradorId = validarPedidoDeAlteracao(sessao, id, motivo);
+        UtilizadorDaoImpl utilizadores = new UtilizadorDaoImpl();
+        return DatabaseConnection.inTransaction(() -> {
+            UtilizadorDao.Conta conta = prepararAlteracao(utilizadores, administradorId, id);
+            Utilizador alvo = conta.utilizador();
             exigirContaAtiva(alvo);
             if (!isAdministrador(alvo) && !isAdulto(alvo)) {
                 throw new IllegalArgumentException("Não é permitido alterar o tipo de utilizador desta conta.");
@@ -332,57 +327,77 @@ public final class GestaoContasService {
                 alvo.setTipoUtilizador(tipoAdulto);
                 authService.garantirAgregadoPessoalPersistido(alvo);
             } else {
-                var pessoal = new ContasMySql().procurarIdAgregadoPessoal(alvo.getId());
-                boolean gerePartilhado = new MembroDaoImpl().listarPorUtilizador(alvo.getId()).stream()
-                        .anyMatch(m -> m.isAtivo() && m.getAgregado().isAtivo() && !Objects.equals(pessoal, m.getAgregado().getId())
-                                && PapelAgregado.GESTOR.equalsIgnoreCase(m.getPapelAgregado().getDesignacao()));
-                if (gerePartilhado) {
+                if (gereAgregadoPartilhado(alvo.getId())) {
                     throw new IllegalStateException("A conta ainda gere um agregado partilhado ativo.");
                 }
                 alvo.setTipoUtilizador(tipoAdministrador);
             }
+            return guardarAlteracao(utilizadores, conta);
         });
+    }
+
+    private boolean gereAgregadoPartilhado(Long utilizadorId) {
+        Long agregadoPessoalId = new ContasMySql().procurarIdAgregadoPessoal(utilizadorId);
+        for (Membro membro : new MembroDaoImpl().listarPorUtilizador(utilizadorId)) {
+            if (!membro.isAtivo() || !membro.getAgregado().isAtivo()) {
+                continue;
+            }
+            if (Objects.equals(agregadoPessoalId, membro.getAgregado().getId())) {
+                continue;
+            }
+            if (PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public DadosConta desativarContaPersistida(Sessao sessao, Long id) {
-        return atualizarContaPersistida(sessao, id, "O administrador não pode desativar a própria conta.", alvo -> {
+        String motivo = "O administrador não pode desativar a própria conta.";
+        Long administradorId = validarPedidoDeAlteracao(sessao, id, motivo);
+        UtilizadorDaoImpl utilizadores = new UtilizadorDaoImpl();
+        return DatabaseConnection.inTransaction(() -> {
+            UtilizadorDao.Conta conta = prepararAlteracao(utilizadores, administradorId, id);
+            Utilizador alvo = conta.utilizador();
             if (!alvo.isAtivo()) {
                 throw new IllegalStateException("A conta já se encontra inativa.");
             }
-            alvo.desativar();
-        });
-    }
-
-    public DadosConta reativarContaPersistida(Sessao sessao, Long id) {
-        return atualizarContaPersistida(sessao, id, null, alvo -> {
-            if (alvo.isAtivo()) {
-                throw new IllegalStateException("A conta já se encontra ativa.");
+            if (gereAgregadoPartilhado(id)) {
+                throw new IllegalStateException(
+                        "Não é possível desativar esta conta enquanto gerir um agregado partilhado ativo.");
             }
-            alvo.ativar();
+            alvo.desativar();
+            return guardarAlteracao(utilizadores, conta);
         });
     }
 
-    private DadosConta atualizarContaPersistida(Sessao sessao, Long id, String motivoProibirContaPropria,
-                                                Consumer<Utilizador> alterar) {
-        var ator = exigirSessaoPersistida(sessao);
+    private Long validarPedidoDeAlteracao(Sessao sessao, Long id, String motivoProibirContaPropria) {
+        Long administradorId = exigirSessaoPersistida(sessao);
         ValidacaoId.validarObrigatorio(id, "O identificador do utilizador é obrigatório.");
-        if (motivoProibirContaPropria != null && ator.equals(id)) {
+        if (motivoProibirContaPropria != null && administradorId.equals(id)) {
             throw new IllegalStateException(motivoProibirContaPropria);
         }
-        var dao = new UtilizadorDaoImpl();
-        return DatabaseConnection.inTransaction(() -> {
-            bloquearContas(dao, ator, id);
-            exigirAdministradorGuardado(dao, ator);
-            var estado = new ContasMySql().procurarParaEditar(id);
-            var alvo = estado.utilizador();
-            alterar.accept(alvo);
-            if (!dao.atualizar(alvo)) {
-                throw new DaoException("Não foi possível guardar a conta.");
-            }
-            boolean bloqueioAdministrativo = estado.bloqueioAdministrativo()
-                    || (alvo.isBloqueado() && estado.bloqueioTemporarioAte() == null);
-            return mapearDadosConta(alvo, bloqueioAdministrativo);
-        });
+        return administradorId;
+    }
+
+    // Dentro da transação, voltamos a confirmar as permissões depois de bloquear as duas contas.
+    private UtilizadorDao.Conta prepararAlteracao(UtilizadorDaoImpl utilizadores, Long administradorId, Long alvoId) {
+        bloquearContas(utilizadores, administradorId, alvoId);
+        exigirAdministradorGuardado(utilizadores, administradorId);
+        return new ContasMySql().procurarParaEditar(alvoId);
+    }
+
+    private DadosConta guardarAlteracao(UtilizadorDaoImpl utilizadores, UtilizadorDao.Conta conta) {
+        Utilizador alvo = conta.utilizador();
+        if (!utilizadores.atualizar(alvo)) {
+            throw new DaoException("Não foi possível guardar a conta.");
+        }
+        return mapearDadosConta(alvo, temBloqueioAdministrativo(conta));
+    }
+
+    private static boolean temBloqueioAdministrativo(UtilizadorDao.Conta conta) {
+        return conta.bloqueioAdministrativo()
+                || (conta.utilizador().isBloqueado() && conta.bloqueioTemporarioAte() == null);
     }
 
     private static void exigirContaAtiva(Utilizador alvo) {
@@ -400,24 +415,24 @@ public final class GestaoContasService {
     }
 
     private DadosConta alterarBloqueioPersistido(Sessao sessao, Long idUtilizador, boolean bloquear) {
-        var atorId = exigirSessaoPersistida(sessao);
+        Long atorId = exigirSessaoPersistida(sessao);
         ValidacaoId.validarObrigatorio(idUtilizador, "O identificador do utilizador é obrigatório.");
         if (bloquear && atorId.equals(idUtilizador)) {
             throw new IllegalStateException("O administrador não pode bloquear a própria conta.");
         }
-        var dao = new UtilizadorDaoImpl();
-        var dados = new ContasMySql();
+        UtilizadorDaoImpl dao = new UtilizadorDaoImpl();
+        ContasMySql dados = new ContasMySql();
         return DatabaseConnection.inTransaction(() -> {
             // O ator permanece ativo durante a operação. A ordem comum evita bloqueios cruzados.
             bloquearContas(dao, atorId, idUtilizador);
             exigirAdministradorGuardado(dao, atorId);
-            var atual = dados.procurarParaEditar(idUtilizador);
-            var alvo = atual.utilizador();
+            Conta atual = dados.procurarParaEditar(idUtilizador);
+            Utilizador alvo = atual.utilizador();
             if (!alvo.isAtivo()) {
                 throw new IllegalStateException("Não é possível alterar o bloqueio de uma conta inativa.");
             }
             if (bloquear) {
-                if (atual.bloqueioAdministrativo() || (alvo.isBloqueado() && atual.bloqueioTemporarioAte() == null)) {
+                if (temBloqueioAdministrativo(atual)) {
                     throw new IllegalStateException("A conta já se encontra sob bloqueio administrativo.");
                 }
                 alvo.bloquear(LocalDateTime.now());
@@ -443,7 +458,10 @@ public final class GestaoContasService {
     private static void bloquearContas(UtilizadorDaoImpl dao, long ator, long alvo) {
         long primeiro = Math.min(ator, alvo);
         long segundo = Math.max(ator, alvo);
-        if (!dao.bloquearParaAlterar(primeiro) || (segundo != primeiro && !dao.bloquearParaAlterar(segundo))) {
+        if (!dao.bloquearParaAlterar(primeiro)) {
+            throw new IllegalArgumentException(MENSAGEM_UTILIZADOR_NAO_ENCONTRADO);
+        }
+        if (segundo != primeiro && !dao.bloquearParaAlterar(segundo)) {
             throw new IllegalArgumentException(MENSAGEM_UTILIZADOR_NAO_ENCONTRADO);
         }
     }
@@ -532,15 +550,7 @@ public final class GestaoContasService {
         if (isAdministrador(alvo)) {
             validarMinimoAdministradoresAtivos(alvo);
         }
-        authService.aplicarAtivoAdministrativo(alvo, false);
-        return mapearDadosConta(alvo);
-    }
-
-    private DadosConta aplicarReativacao(Utilizador alvo) {
-        if (alvo.isAtivo()) {
-            throw new IllegalStateException("A conta já se encontra ativa.");
-        }
-        authService.aplicarAtivoAdministrativo(alvo, true);
+        authService.desativarContaAdministrativamente(alvo);
         return mapearDadosConta(alvo);
     }
 

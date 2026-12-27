@@ -1,37 +1,50 @@
 package com.gestaofinanceira.view;
 
-import com.gestaofinanceira.service.gerirconvites.GerirConvitesService;
-import com.gestaofinanceira.service.AvisosFinanceiros;
+import com.gestaofinanceira.controller.analise.IndicadorRubrica;
+import com.gestaofinanceira.controller.analise.Indicadores;
+import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
+import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.membro.Membro;
-import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
+import com.gestaofinanceira.model.movimentos.DespesaDividida;
+import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AgregadoService;
+import com.gestaofinanceira.service.AgregadoService.DetalheAgregado;
+import com.gestaofinanceira.service.AvisosFinanceiros;
 import com.gestaofinanceira.service.DespesaDivididaService;
+import com.gestaofinanceira.service.DespesaDivididaService.ParcelaPendente;
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService;
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.CaixaConvites;
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ConviteRecebido;
+import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.EntradaPendente;
 import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ResultadoEnvio;
-import javafx.scene.control.ComboBox;
+import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
+
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.function.Consumer;
+
+import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
 import javafx.scene.control.PasswordField;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TitledPane;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
-
-import java.text.NumberFormat;
-import java.time.YearMonth;
-import java.util.Locale;
-import java.util.List;
-import com.gestaofinanceira.controller.analise.Indicadores;
-import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
-import com.gestaofinanceira.model.convite.Convite;
-import com.gestaofinanceira.service.gerirconvites.GerirConvitesService.ConviteRecebido;
-import java.util.function.Consumer;
 
 import static com.gestaofinanceira.view.ControlosView.*;
 
 final class AgregadosController {
+    private static final DateTimeFormatter DATA_CONVITE = DateTimeFormatter.ofPattern("dd/MM/uuuu");
+    private static final String AVISO_DESATIVACAO_CRIANCA =
+            " A conta da criança será desativada definitivamente. O e-mail ficará reservado.";
     private String avisoConvite;
     private String avisoParcela;
     private final ContaController conta;
@@ -46,235 +59,343 @@ final class AgregadosController {
 
     void pedirSelecao(BorderPane vista, Consumer<String> navegar) {
         ((Label) vista.lookup("#page-subtitle")).setText("Seleciona primeiro o agregado partilhado.");
-        var corpo = (VBox) vista.lookup(".page-body");
+        VBox corpo = (VBox) vista.lookup(".page-body");
         if (corpo == null) corpo = (VBox) vista.getCenter();
         corpo.getChildren().setAll(botao("Escolher agregado", () -> navegar.accept("membros")));
     }
 
-    private record Grupo(AgregadoService.DetalheAgregado detalhe, Membro proprio, boolean escolhido) {
+    private record Grupo(DetalheAgregado detalhe, Membro proprio, boolean escolhido) {
         @Override public String toString() {
             return detalhe.getAgregado().getNome();
         }
     }
 
     private List<Grupo> lerGrupos(Membro anterior) {
-        var servico = conta.servicos().agregados();
-        var pessoal = conta.temPessoal() ? conta.membroPersistido().getAgregado().getId() : null;
-        var grupos = servico.listarAgregadosPersistidos().stream()
-                .filter(a -> !a.getId().equals(pessoal)).toList();
-        var id = conta.sessao().orElseThrow().getUtilizador().getId();
-        var resultado = new java.util.ArrayList<Grupo>();
-        for (var grupo : grupos) {
-            var detalhe = servico.consultarAgregadoPersistido(grupo.getId());
-            var proprio = detalhe.getMembrosAtivos().stream()
-                    .filter(m -> m.getUtilizador().getId().equals(id)).findFirst().orElseThrow();
-            boolean escolhido = grupos.size() == 1 || anterior != null && anterior.getId().equals(proprio.getId());
-            if (escolhido) conta.atualizarRecorrencias(grupo.getId());
+        AgregadoService servico = conta.servicos().agregados();
+        Long pessoal = null;
+        if (conta.temPessoal()) pessoal = conta.membroPersistido().getAgregado().getId();
+
+        List<DetalheAgregado> partilhados = servico.listarAgregadosPartilhadosPersistidos(pessoal);
+        Long utilizadorId = conta.sessao().orElseThrow().getUtilizador().getId();
+        List<Grupo> resultado = new ArrayList<>();
+        for (DetalheAgregado detalhe : partilhados) {
+            Membro proprio = procurarParticipacao(detalhe, utilizadorId);
+            boolean escolhido = partilhados.size() == 1;
+            if (!escolhido && anterior != null) {
+                escolhido = anterior.getId().equals(proprio.getId());
+            }
+            if (escolhido) conta.atualizarRecorrencias(detalhe.getAgregado().getId());
             resultado.add(new Grupo(detalhe, proprio, escolhido));
         }
         return resultado;
     }
 
+    private Membro procurarParticipacao(DetalheAgregado detalhe, Long utilizadorId) {
+        for (Membro membro : detalhe.getMembrosAtivos()) {
+            if (membro.getUtilizador().getId().equals(utilizadorId)) return membro;
+        }
+        throw new NoSuchElementException();
+    }
+
     void ligar(BorderPane vista, String ecra, Consumer<String> navegar) {
-        var corpo = (VBox) vista.getCenter();
-        var anterior = movimentos.partilhado();
+        VBox corpo = (VBox) vista.getCenter();
+        Membro anterior = movimentos.partilhado();
         movimentos.selecionarAgregado(null);
         carregarPagina(vista, () -> lerGrupos(anterior), grupos -> mostrarGrupos(vista, corpo, ecra, navegar, grupos));
     }
 
     private void mostrarGrupos(BorderPane vista, VBox corpo, String ecra, Consumer<String> navegar, List<Grupo> grupos) {
-        var estado = (Label) vista.lookup("#page-subtitle");
-        var barra = new FlowPane(10, 10);
+        if (ecra.equals("group")) {
+            mostrarVisaoGeral(vista, corpo, navegar, grupos);
+            return;
+        }
+        Label estado = (Label) vista.lookup("#page-subtitle");
+        FlowPane barra = new FlowPane(10, 10);
         corpo.getChildren().add(1, barra);
-        var servico = conta.servicos().agregados();
-        AgregadoService.DetalheAgregado atual = null;
+        AgregadoService servico = conta.servicos().agregados();
+        DetalheAgregado atual = null;
         if (!grupos.isEmpty()) {
-            var seletor = new ComboBox<Grupo>();
-            seletor.setId("group-selector");
-            seletor.setPromptText("Escolher agregado");
-            seletor.setAccessibleText("Agregado ativo");
-            seletor.setPrefWidth(240);
-            seletor.getStyleClass().add("soft-field");
-            seletor.getItems().setAll(grupos);
-            for (var grupo : grupos) {
-                if (grupo.escolhido()) {
-                    atual = grupo.detalhe();
-                    movimentos.selecionarAgregado(grupo.proprio());
-                    seletor.setValue(grupo);
-                    if (vista.lookup("#context-subtitle") instanceof Label titulo) {
-                        titulo.setText(atual.getAgregado().getNome());
-                    }
-                }
-            }
-            seletor.setOnAction(e -> {
-                if (seletor.getValue() == null) return;
-                movimentos.selecionarAgregado(seletor.getValue().proprio());
-                navegar.accept(ecra);
-            });
-            barra.getChildren().add(seletor);
+            atual = prepararSeletor(vista, barra, ecra, navegar, grupos);
         }
         if (conta.adulto()) {
-            var nome = new TextField();
-            nome.setId("group-name");
-            nome.setPromptText("Nome do novo agregado");
-            nome.getStyleClass().add("soft-field");
-            var criar = new Button("Criar agregado");
-            criar.setId("group-create");
-            criar.getStyleClass().add(grupos.isEmpty() ? "action-button" : "outline-button");
-            acao(criar, () -> {
-                var texto = nome.getText();
-                executarConta(vista, criar, estado, () -> servico.criarAgregadoPersistido(texto), resultado -> {
-                    movimentos.selecionarAgregado(resultado.getMembroGestor());
-                    navegar.accept("membros");
-                });
-            });
-            var formulario = new FlowPane(8, 8, nome, criar);
-            if (grupos.isEmpty()) {
-                barra.getChildren().add(formulario);
-            } else {
-                var novo = new javafx.scene.control.TitledPane("Criar outro agregado", formulario);
-                novo.setExpanded(false);
-                novo.setAnimated(false);
-                novo.getStyleClass().add("optional-section");
-                barra.getChildren().add(novo);
-            }
+            prepararCriacao(vista, barra, estado, servico, navegar, grupos.isEmpty());
         }
-        estado.setText(atual == null ? (grupos.isEmpty() ? "Sem agregado partilhado ativo." : "Escolhe um agregado.")
-                : atual.getAgregado().getNome() + " · " + YearMonth.now());
-        if (ecra.equals("membros")) {
-            membros(vista, estado, atual, servico, navegar);
-        } else if (atual == null) {
-            corpo.getChildren().remove(vista.lookup("#group-grid"));
-            corpo.getChildren().remove(vista.lookup(".responsive-actions"));
-            barra.getChildren().add(botao("Membros e convites", () -> navegar.accept("membros")));
+
+        if (atual != null) {
+            estado.setText(atual.getAgregado().getNome());
+        } else if (grupos.isEmpty()) {
+            estado.setText("Sem agregado partilhado ativo.");
         } else {
-            var grupo = atual.getAgregado();
-            var mes = new javafx.beans.property.SimpleObjectProperty<>(YearMonth.now());
-            var anterior = botao("‹", () -> mes.set(mes.get().minusMonths(1)));
-            var seguinte = botao("›", () -> mes.set(mes.get().plusMonths(1)));
-            anterior.setId("group-previous");
-            seguinte.setId("group-next");
-            anterior.setAccessibleText("Mês anterior");
-            seguinte.setAccessibleText("Mês seguinte");
-            var periodo = new Label();
-            periodo.setId("group-period");
-            periodo.setMinWidth(130);
-            periodo.setAlignment(javafx.geometry.Pos.CENTER);
-            var meses = new HBox(8, anterior, periodo, seguinte);
-            meses.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-            barra.getChildren().add(meses);
-            var formato = java.time.format.DateTimeFormatter.ofPattern("MMMM uuuu", Locale.forLanguageTag("pt-PT"));
-            Runnable atualizar = () -> {
-                periodo.setText(mes.get().format(formato));
-                estado.setText(grupo.getNome());
-                painel(vista, estado, grupo.getId(), mes.get(), navegar);
-            };
-            mes.addListener((o, antes, agora) -> atualizar.run());
-            atualizar.run();
+            estado.setText("Escolhe um agregado.");
         }
+        membros(vista, estado, atual, servico, navegar);
     }
 
-    private record Convites(GerirConvitesService servico,
-                            List<ConviteRecebido> recebidos, List<Convite> enviados) {}
+    private void mostrarVisaoGeral(BorderPane vista, VBox corpo, Consumer<String> navegar, List<Grupo> grupos) {
+        FlowPane filtros = (FlowPane) vista.lookup("#dashboard-filters");
+        DetalheAgregado atual = grupos.isEmpty() ? null : prepararSeletor(vista, filtros, "group", navegar, grupos);
+        if (atual != null) {
+            painel(vista, corpo, atual.getAgregado().getId(), navegar);
+            return;
+        }
 
-    private void membros(BorderPane vista, Label estado, AgregadoService.DetalheAgregado atual,
+        // Sem participação escolhida, nunca carregar os movimentos pessoais como alternativa.
+        corpo.getChildren().remove(vista.lookup("#dashboard-grid"));
+        filtros.getChildren().remove(vista.lookup("#dashboard-period"));
+        Label estado = mensagem(grupos.isEmpty() ? "Ainda não tens um agregado partilhado. Consulta os teus convites."
+                : "Escolhe um agregado para consultar a atividade e o orçamento.");
+        FlowPane acoes = new FlowPane(12, 8);
+        if (grupos.isEmpty() && conta.adulto()) {
+            prepararCriacao(vista, acoes, estado, conta.servicos().agregados(), navegar, true);
+        }
+        acoes.getChildren().add(botao("Membros e convites", () -> navegar.accept("membros")));
+        VBox escolha = new VBox(12, estado, acoes);
+        escolha.getStyleClass().add("card");
+        corpo.getChildren().add(escolha);
+    }
+
+    private DetalheAgregado prepararSeletor(BorderPane vista, FlowPane barra, String ecra,
+                                             Consumer<String> navegar, List<Grupo> grupos) {
+        ComboBox<Grupo> seletor = new ComboBox<>();
+        seletor.setId("group-selector");
+        seletor.setPromptText("Escolher agregado");
+        seletor.setAccessibleText("Agregado ativo");
+        seletor.setPrefWidth(240);
+        seletor.getStyleClass().add("soft-field");
+        seletor.getItems().setAll(grupos);
+
+        // A escolha inicial deve aparecer sem voltar a carregar o ecrã.
+        DetalheAgregado atual = null;
+        for (Grupo grupo : grupos) {
+            if (!grupo.escolhido()) continue;
+            atual = grupo.detalhe();
+            movimentos.selecionarAgregado(grupo.proprio());
+            seletor.setValue(grupo);
+            if (vista.lookup("#context-subtitle") instanceof Label titulo) {
+                titulo.setText(atual.getAgregado().getNome());
+            }
+        }
+        seletor.setOnAction(evento -> {
+            Grupo escolhido = seletor.getValue();
+            if (escolhido == null) return;
+            movimentos.selecionarAgregado(escolhido.proprio());
+            navegar.accept(ecra);
+        });
+        if (ecra.equals("group")) {
+            seletor.getStyleClass().add("dashboard-period");
+            barra.getChildren().add(0, seletor);
+        } else {
+            barra.getChildren().add(seletor);
+        }
+        return atual;
+    }
+
+    private void prepararCriacao(BorderPane vista, FlowPane barra, Label estado, AgregadoService servico,
+                                 Consumer<String> navegar, boolean primeiroAgregado) {
+        TextField nome = new TextField();
+        nome.setId("group-name");
+        nome.setPromptText("Nome do novo agregado");
+        nome.getStyleClass().add("soft-field");
+        Button criar = new Button("Criar agregado");
+        criar.setId("group-create");
+        criar.getStyleClass().add(primeiroAgregado ? "action-button" : "outline-button");
+        acao(criar, () -> {
+            String texto = nome.getText();
+            executarConta(vista, criar, estado, () -> servico.criarAgregadoPersistido(texto), resultado -> {
+                movimentos.selecionarAgregado(resultado.getMembroGestor());
+                navegar.accept("membros");
+            });
+        });
+
+        FlowPane formulario = new FlowPane(8, 8, nome, criar);
+        if (primeiroAgregado) {
+            barra.getChildren().add(formulario);
+            return;
+        }
+        TitledPane novo = new TitledPane("Criar outro agregado", formulario);
+        novo.setExpanded(false);
+        novo.setAnimated(false);
+        novo.getStyleClass().add("optional-section");
+        barra.getChildren().add(novo);
+    }
+
+    private record Convites(GerirConvitesService servico, CaixaConvites caixa) {}
+
+    private boolean souGestor(DetalheAgregado atual) {
+        if (atual == null) return false;
+        Long gestorId = atual.getGestorAtivo().getId();
+        return gestorId.equals(movimentos.partilhado().getId());
+    }
+
+    private void membros(BorderPane vista, Label estado, DetalheAgregado atual,
                          AgregadoService servico, Consumer<String> navegar) {
-        boolean gestor = atual != null && atual.getGestorAtivo().getId().equals(movimentos.partilhado().getId());
-        carregarPagina(vista, () -> {
-            var respostas = GerirConvitesService.paraMySql(conta.autenticacao());
-            var recebidos = respostas.consultarConvitesRecebidos();
-            var enviados = gestor ? respostas.listarConvitesEnviadosPendentesPersistidos(atual.getAgregado().getId())
-                    : List.<Convite>of();
-            return new Convites(respostas, recebidos, enviados);
+        Long gerido = souGestor(atual) ? atual.getAgregado().getId() : null;
+        carregarPagina(vista, true, () -> {
+            GerirConvitesService convites = GerirConvitesService.paraMySql(conta.autenticacao());
+            return new Convites(convites, convites.consultarCaixa(gerido));
         }, dados -> mostrarMembros(vista, estado, atual, servico, navegar, dados));
     }
 
-    private void mostrarMembros(BorderPane vista, Label estado, AgregadoService.DetalheAgregado atual,
-                                AgregadoService servico, Consumer<String> navegar, Convites caixa) {
-        var lista = (VBox) vista.lookup("#member-row-ryan").getParent();
-        var convites = (VBox) vista.lookup("#member-role").getParent().getParent().getParent();
-        var dados = (VBox) vista.lookup("#member-detail-title").getParent();
-        lista.getChildren().remove(1, lista.getChildren().size());
-        dados.getChildren().clear();
-        dados.getChildren().add(botao("Visão geral", () -> navegar.accept("group")));
-        dados.getChildren().add(botao("Propostas de orçamento", () -> navegar.accept("propostas")));
+    private static Label rotulo(String texto, String... classes) {
+        Label rotulo = new Label(texto);
+        rotulo.setWrapText(true);
+        rotulo.getStyleClass().addAll(classes);
+        return rotulo;
+    }
+
+    private static VBox linhaConvite(String classe, String nome, String detalhe) {
+        VBox linha = new VBox(6, rotulo(nome, "strong"), mensagem(detalhe));
+        linha.getStyleClass().addAll("data-row", classe);
+        return linha;
+    }
+
+    private void mostrarMembros(BorderPane vista, Label estado, DetalheAgregado atual,
+                                AgregadoService servico, Consumer<String> navegar, Convites dados) {
+        VBox lista = (VBox) vista.lookup("#members-active");
+        VBox painel = (VBox) vista.lookup("#members-invites");
+        VBox acoes = (VBox) vista.lookup("#members-actions");
+        GridPane formulario = (GridPane) painel.lookup("#invite-form");
+        Button enviar = (Button) painel.lookup(".action-button");
+        lista.getChildren().setAll(rotulo("Membros ativos", "section-title"));
+        painel.getChildren().clear();
+        acoes.getChildren().setAll(botao("Visão geral", () -> navegar.accept("group")));
+
+        // Uma resposta a um convite pode encerrar a sessão de uma criança.
         Runnable recarregar = () -> navegar.accept(conta.sessao().isPresent() ? "membros" : "entrar");
         if (atual != null) {
-            var proprio = movimentos.partilhado();
-            boolean gestor = atual.getGestorAtivo().getId().equals(proprio.getId());
-            var grupo = atual.getAgregado();
-            var recuperacao = new VBox(8);
-            dados.getChildren().add(recuperacao);
-            for (Membro membro : atual.getMembrosAtivos()) {
-                var linha = new FlowPane(8, 6);
-                linha.getStyleClass().add("data-row");
-                String nome = membro.getUtilizador().getNome();
-                String papel = membro.getPapelAgregado().getDesignacao();
-                boolean crianca = PapelAgregado.CRIANCA.equalsIgnoreCase(papel);
-                linha.getChildren().add(new Label(nome + " · " + (crianca ? "Criança" : papel)));
-                if (gestor && !membro.getId().equals(proprio.getId())) {
-                    if (crianca) {
-                        linha.getChildren().add(botao("Redefinir palavra-passe", () ->
-                                mostrarRecuperacao(vista, recuperacao, membro)));
-                    }
-                    String aviso = crianca ? " A conta da criança será desativada." : "";
-                    linha.getChildren().add(confirmar(vista, estado, "Remover", "Remover " + nome + " de " + grupo.getNome() + "?" + aviso,
-                            () -> servico.removerMembroPersistido(grupo.getId(), membro.getId()), recarregar));
-                }
-                lista.getChildren().add(linha);
-            }
-            if (gestor) {
-                dados.getChildren().add(confirmar(vista, estado, "Encerrar agregado", "Encerrar " + grupo.getNome() + "?",
-                        () -> servico.eliminarAgregadoPersistido(grupo.getId()), recarregar));
-            } else if (conta.adulto()) {
-                dados.getChildren().add(confirmar(vista, estado, "Sair do agregado", "Sair de " + grupo.getNome() + "?",
-                        () -> servico.sairDoAgregadoPersistido(grupo.getId()), recarregar));
-            }
+            mostrarParticipantes(vista, estado, lista, acoes, atual, servico, recarregar);
+        } else if (conta.adulto()) {
+            lista.getChildren().add(mensagem("Seleciona ou cria um agregado para consultar os membros."));
         } else {
-            lista.getChildren().add(mensagem(conta.adulto() ? "Seleciona ou cria um agregado para consultar os membros."
-                    : "Consulta os convites para entrar num agregado."));
+            lista.getChildren().add(mensagem("Consulta os convites para entrar num agregado."));
         }
-        var formulario = (GridPane) convites.getChildren().get(2);
-        var enviar = (Button) convites.getChildren().get(3);
-        convites.getChildren().remove(1, convites.getChildren().size());
+
+        mostrarRecebidos(vista, estado, painel, dados, recarregar);
+        if (conta.adulto()) {
+            mostrarEntradas(painel, dados.caixa(), true);
+            painel.getChildren().add(botao("Propostas de orçamento", () -> navegar.accept("propostas")));
+        }
+        if (souGestor(atual)) {
+            Long grupoId = atual.getAgregado().getId();
+            mostrarEnviados(vista, estado, painel, grupoId, dados, recarregar);
+            mostrarEntradas(painel, dados.caixa(), false);
+            painel.getChildren().add(rotulo("Convidar para " + atual.getAgregado().getNome(), "section-title"));
+            ligarEnvio(vista, estado, painel, formulario, enviar, grupoId, dados.servico(), recarregar);
+        }
+    }
+
+    private void mostrarParticipantes(BorderPane vista, Label estado, VBox lista, VBox dados,
+                                      DetalheAgregado atual, AgregadoService servico, Runnable recarregar) {
+        Membro proprio = movimentos.partilhado();
+        boolean gestor = souGestor(atual);
+        Agregado grupo = atual.getAgregado();
+        VBox recuperacao = new VBox(8);
+        for (Membro membro : atual.getMembrosAtivos()) {
+            String nome = membro.getUtilizador().getNome();
+            String papel = membro.getPapelAgregado().getDesignacao();
+            boolean crianca = PapelAgregado.CRIANCA.equalsIgnoreCase(papel);
+            boolean eu = membro.getId().equals(proprio.getId());
+            VBox linha = new VBox(6, rotulo(nome + (eu ? " (tu)" : ""), "strong"),
+                    rotulo((crianca ? "Criança" : papel) + " · Participação ativa", "small", "positive"));
+            linha.getStyleClass().addAll("data-row", "active-member");
+            if (gestor && !eu) {
+                FlowPane acoes = new FlowPane(16, 8);
+                String pergunta = "Remover " + nome + " de " + grupo.getNome() + "?";
+                if (crianca) {
+                    acoes.getChildren().add(botao("Redefinir palavra-passe", () ->
+                            mostrarRecuperacao(vista, recuperacao, membro)));
+                    pergunta += AVISO_DESATIVACAO_CRIANCA;
+                }
+                acoes.getChildren().add(confirmarPerigo(vista, estado, "Remover", pergunta,
+                        () -> servico.removerMembroPersistido(grupo.getId(), membro.getId()), recarregar));
+                linha.getChildren().add(acoes);
+            }
+            lista.getChildren().add(linha);
+        }
+        if (gestor) {
+            lista.getChildren().add(recuperacao);
+            dados.getChildren().add(confirmarPerigo(vista, estado, "Encerrar agregado",
+                    "Encerrar " + grupo.getNome() + "? Todos os membros perdem o acesso e os convites pendentes são cancelados.",
+                    () -> servico.eliminarAgregadoPersistido(grupo.getId()), recarregar));
+        } else if (conta.adulto()) {
+            dados.getChildren().add(confirmarPerigo(vista, estado, "Sair do agregado",
+                    "Sair de " + grupo.getNome() + "? Vais perder o acesso a este agregado.",
+                    () -> servico.sairDoAgregadoPersistido(grupo.getId()), recarregar));
+        }
+    }
+
+    private void mostrarRecebidos(BorderPane vista, Label estado, VBox painel, Convites dados, Runnable recarregar) {
+        painel.getChildren().add(rotulo("Convites recebidos", "section-title"));
+        if (dados.caixa().recebidos().isEmpty()) painel.getChildren().add(mensagem("Sem convites por responder."));
+        GerirConvitesService servico = dados.servico();
+        for (ConviteRecebido convite : dados.caixa().recebidos()) {
+            String grupo = convite.agregado();
+            VBox linha = linhaConvite("invite-received", grupo, "Por responder · " + DATA_CONVITE.format(convite.dataEnvio()));
+            String proximo = conta.adulto() ? "A entrada só fica concluída quando aceitares a proposta de orçamento."
+                    : "Ao aceitar, entras no agregado.";
+            linha.getChildren().add(mensagem(proximo));
+            Button aceitar = confirmar(vista, estado, "Aceitar", "Aceitar o convite para " + grupo + "? " + proximo,
+                    () -> servico.responderConvitePersistido(convite.id(), true), recarregar);
+            String pergunta = "Recusar o convite para " + grupo + "?";
+            if (!conta.adulto()) pergunta += AVISO_DESATIVACAO_CRIANCA;
+            Button recusar = confirmarPerigo(vista, estado, "Recusar", pergunta,
+                    () -> servico.responderConvitePersistido(convite.id(), false), recarregar);
+            linha.getChildren().add(new FlowPane(16, 8, aceitar, recusar));
+            painel.getChildren().add(linha);
+        }
+    }
+
+    private void mostrarEntradas(VBox painel, CaixaConvites caixa, boolean proprias) {
+        boolean mostrarTitulo = true;
+        for (EntradaPendente entrada : caixa.entradas()) {
+            if (entrada.propria() != proprias) continue;
+            if (mostrarTitulo) {
+                painel.getChildren().add(rotulo(proprias ? "A tua entrada" : "Entradas por concluir", "section-title"));
+                mostrarTitulo = false;
+            }
+            boolean pronta = entrada.temProposta();
+            String classe;
+            String instrucoes;
+            if (proprias) {
+                classe = pronta ? "entry-review-budget" : "entry-awaiting-budget";
+                instrucoes = pronta ? "Abre «Propostas de orçamento» para aceitar ou recusar a entrada."
+                        : "Aguarda que o gestor confirme um orçamento.";
+            } else {
+                classe = pronta ? "manager-awaiting-answer" : "manager-awaiting-budget";
+                instrucoes = pronta ? "A aguardar a resposta do convidado à proposta de orçamento."
+                        : "Confirma um orçamento para o convidado poder responder.";
+            }
+            VBox linha = linhaConvite(classe, proprias ? entrada.agregado() : entrada.nome(), "Convite aceite");
+            linha.getChildren().add(rotulo(instrucoes, "small", "warning"));
+            painel.getChildren().add(linha);
+        }
+    }
+
+    private void mostrarEnviados(BorderPane vista, Label estado, VBox painel, Long grupoId,
+                                 Convites dados, Runnable recarregar) {
+        painel.getChildren().add(rotulo("Convites enviados", "section-title"));
         if (avisoConvite != null) {
-            convites.getChildren().add(mensagem(avisoConvite));
+            painel.getChildren().add(mensagem(avisoConvite));
             avisoConvite = null;
         }
-        var respostas = caixa.servico();
-        var pendentes = caixa.recebidos();
-        if (pendentes.isEmpty()) convites.getChildren().add(mensagem("Sem convites recebidos por responder."));
-        for (var convite : pendentes) {
-            String grupo = convite.agregado();
-            convites.getChildren().add(mensagem(grupo + " · " + convite.dataEnvio()));
-            var acoes = new FlowPane(8, 6);
-            acoes.getChildren().addAll(
-                    confirmar(vista, estado, "Aceitar", "Aceitar o convite para " + grupo + "?",
-                            () -> respostas.responderConvitePersistido(convite.id(), true), recarregar),
-                    confirmar(vista, estado, "Recusar", "Recusar o convite para " + grupo + "?"
-                                    + (conta.adulto() ? "" : " A conta de criança será desativada."),
-                            () -> respostas.responderConvitePersistido(convite.id(), false), recarregar));
-            convites.getChildren().add(acoes);
-        }
-        if (atual != null && atual.getGestorAtivo().getId().equals(movimentos.partilhado().getId())) {
-            Long grupoId = atual.getAgregado().getId();
-            ligarEnvio(vista, estado, convites, formulario, enviar, grupoId, respostas, recarregar);
-            var enviados = caixa.enviados();
-            for (var convite : enviados) {
-                String email = convite.getEmail();
-                convites.getChildren().add(mensagem("Pendente · " + email + " · " + convite.getDataEnvio().toLocalDate()));
-                String aviso = respostas.isConviteCrianca(convite) ? " A conta da criança será desativada." : "";
-                var reenviar = new Button("Reenviar");
-                reenviar.getStyleClass().add("outline-button");
-                acao(reenviar, () -> executarConta(vista, reenviar, estado,
-                        () -> respostas.reenviarConvitePersistido(grupoId, convite.getId()),
-                        resultado -> concluirEnvio(resultado, recarregar)));
-                var acoes = new FlowPane(8, 6);
-                acoes.getChildren().addAll(reenviar, confirmar(vista, estado, "Cancelar convite",
-                        "Cancelar o convite para " + email + "?" + aviso,
-                        () -> respostas.cancelarConvitePersistido(convite.getId()), recarregar));
-                convites.getChildren().add(acoes);
-            }
+        if (dados.caixa().enviados().isEmpty()) painel.getChildren().add(mensagem("Sem convites a aguardar resposta."));
+        GerirConvitesService servico = dados.servico();
+        for (Convite convite : dados.caixa().enviados()) {
+            String email = convite.getEmail();
+            boolean crianca = servico.isConviteCrianca(convite);
+            VBox linha = linhaConvite("invite-sent", email, (crianca ? "Criança" : "Adulto")
+                    + " · A aguardar resposta · " + DATA_CONVITE.format(convite.getDataEnvio()));
+            Button reenviar = new Button("Reenviar");
+            reenviar.getStyleClass().add("outline-button");
+            acao(reenviar, () -> executarConta(vista, reenviar, estado,
+                    () -> servico.reenviarConvitePersistido(grupoId, convite.getId()),
+                    resultado -> concluirEnvio(resultado, recarregar)));
+            String pergunta = "Cancelar o convite para " + email + "?";
+            if (crianca) pergunta += AVISO_DESATIVACAO_CRIANCA;
+            Button cancelar = confirmarPerigo(vista, estado, "Cancelar convite", pergunta,
+                    () -> servico.cancelarConvitePersistido(convite.getId()), recarregar);
+            linha.getChildren().add(new FlowPane(16, 8, reenviar, cancelar));
+            painel.getChildren().add(linha);
         }
     }
 
@@ -282,18 +403,18 @@ final class AgregadosController {
     private void ligarEnvio(BorderPane vista, Label estado, VBox painel, GridPane formulario, Button enviar,
                             Long grupoId, GerirConvitesService servico,
                             Runnable recarregar) {
-        var papel = (ComboBox<String>) formulario.lookup("#member-role");
+        ComboBox<String> papel = (ComboBox<String>) formulario.lookup("#member-role");
         papel.getItems().setAll("Adulto", "Criança");
         papel.setValue("Adulto");
-        var email = (TextField) formulario.lookup(".text-field");
+        TextField email = (TextField) formulario.lookup(".text-field");
         email.setId("invite-email");
-        var nome = new TextField();
+        TextField nome = new TextField();
         nome.setPromptText("Nome da criança");
-        var senha = new PasswordField();
+        PasswordField senha = new PasswordField();
         senha.setPromptText("Palavra-passe inicial");
         nome.getStyleClass().add("soft-field");
         senha.getStyleClass().add("soft-field");
-        var dados = new VBox(8, nome, senha);
+        VBox dados = new VBox(8, nome, senha);
         dados.visibleProperty().bind(papel.valueProperty().isEqualTo("Criança"));
         dados.managedProperty().bind(dados.visibleProperty());
         painel.getChildren().addAll(formulario, dados, enviar);
@@ -302,10 +423,10 @@ final class AgregadosController {
             String nomeCrianca = nome.getText();
             String inicial = senha.getText();
             boolean crianca = dados.isVisible();
-            executarConta(vista, enviar, estado, () -> crianca
-                    ? servico.convidarCriancaPersistida(grupoId, nomeCrianca, destino, inicial)
-                    : servico.convidarAdultoPersistido(grupoId, destino),
-                    resultado -> concluirEnvio(resultado, recarregar));
+            executarConta(vista, enviar, estado, () -> {
+                if (crianca) return servico.convidarCriancaPersistida(grupoId, nomeCrianca, destino, inicial);
+                return servico.convidarAdultoPersistido(grupoId, destino);
+            }, resultado -> concluirEnvio(resultado, recarregar));
         });
     }
 
@@ -316,18 +437,18 @@ final class AgregadosController {
     }
 
     private void mostrarRecuperacao(BorderPane vista, VBox formulario, Membro membro) {
-        var crianca = membro.getUtilizador();
-        var nova = new PasswordField();
+        Utilizador crianca = membro.getUtilizador();
+        PasswordField nova = new PasswordField();
         nova.setId("child-password");
         nova.setPromptText("Nova palavra-passe");
         nova.getStyleClass().add("soft-field");
-        var confirmar = new PasswordField();
+        PasswordField confirmar = new PasswordField();
         confirmar.setId("child-password-confirm");
         confirmar.setPromptText("Confirmar palavra-passe");
         confirmar.getStyleClass().add("soft-field");
-        var estado = mensagem("");
+        Label estado = mensagem("");
         estado.setId("child-password-status");
-        var guardar = new Button("Guardar nova palavra-passe");
+        Button guardar = new Button("Guardar nova palavra-passe");
         guardar.setId("child-password-save");
         guardar.getStyleClass().add("action-button");
         acao(guardar, () -> {
@@ -349,124 +470,104 @@ final class AgregadosController {
                 formulario.getChildren().setAll(estado);
             });
         });
-        var cancelar = botao("Cancelar", () -> formulario.getChildren().clear());
+        Button cancelar = botao("Cancelar", () -> formulario.getChildren().clear());
         formulario.getChildren().setAll(mensagem("Redefinir a palavra-passe de " + crianca.getNome()),
                 nova, confirmar, new FlowPane(8, 6, guardar, cancelar), estado);
         nova.requestFocus();
     }
 
-    private record DadosGrupo(Indicadores totais, boolean comPlano, ConfiguracaoAlertas alertas,
-                              List<DespesaDivididaService.ParcelaPendente> parcelas) {}
+    private record DadosGrupo(MovimentosController.DadosPainel painel, List<ParcelaPendente> parcelas) {}
 
-    private void painel(BorderPane vista, Label estado, Long grupo, YearMonth mes, Consumer<String> navegar) {
-        var servico = new DespesaDivididaService(conta.autenticacao());
-        var pedido = movimentos.partilhado();
-        carregarPagina(vista, conta.usaPersistencia(), () -> {
-            var linhas = orcamentos.linhasPessoais();
-            var totais = movimentos.indicadores(mes, linhas);
-            boolean comPlano = linhas.stream().anyMatch(l -> l.getOrcamentoAnual().getAno() == mes.getYear());
-            return new DadosGrupo(totais, comPlano, movimentos.configuracaoAlertas(movimentos.membro()),
-                    servico.listarParcelasPendentes(grupo));
-        }, dados -> {
-            if (movimentos.partilhado() == pedido) mostrarPainel(vista, estado, grupo, navegar, servico, dados);
-        });
+    private void painel(BorderPane vista, VBox corpo, Long grupo, Consumer<String> navegar) {
+        DespesaDivididaService servico = new DespesaDivididaService(conta.autenticacao());
+        carregarPagina(vista, conta.usaPersistencia(),
+                () -> new DadosGrupo(movimentos.lerAnalise(orcamentos.linhasPessoais()),
+                        servico.listarParcelasPendentes(grupo)),
+                dados -> {
+                    mostrarParcelas(vista, corpo, grupo, navegar, servico, dados.parcelas());
+                    VBox plano = new VBox(12);
+                    plano.setId("group-budget");
+                    TitledPane rubricas = new TitledPane("Orçamento por categoria", plano);
+                    rubricas.setExpanded(false);
+                    rubricas.setAnimated(false);
+                    rubricas.getStyleClass().add("optional-section");
+                    corpo.getChildren().add(rubricas);
+                    movimentos.mostrarPainel(vista, navegar, dados.painel(), totais -> {
+                        mostrarRubricas(plano, totais, dados.painel().alertas());
+                        ((Button) vista.lookup("#go-budget")).setOnAction(e -> {
+                            orcamentos.selecionarAno(totais.inicio().getYear());
+                            navegar.accept("budget");
+                        });
+                    });
+                });
     }
 
     static void limitarRubricas(VBox linhas, FlowPane acoes) {
         int restantes = linhas.getChildren().size() - 3;
         if (restantes <= 0) return;
-        var extras = linhas.getChildren().subList(3, linhas.getChildren().size());
-        for (var linha : extras) {
+        List<Node> extras = linhas.getChildren().subList(3, linhas.getChildren().size());
+        for (Node linha : extras) {
             linha.setVisible(false);
             linha.managedProperty().bind(linha.visibleProperty());
         }
         String texto = "▾  Ver mais (" + restantes + ")";
-        var alternar = new Button(texto);
+        Button alternar = new Button(texto);
         alternar.setId("group-budget-more");
         alternar.getStyleClass().add("text-link");
         ControlosView.acao(alternar, () -> {
             boolean mostrar = !extras.get(0).isVisible();
-            extras.forEach(linha -> linha.setVisible(mostrar));
+            for (Node linha : extras) linha.setVisible(mostrar);
             alternar.setText(mostrar ? "▴  Ver menos" : texto);
         });
         acoes.getChildren().add(0, alternar);
     }
 
-    private void mostrarPainel(BorderPane vista, Label estado, Long grupo, Consumer<String> navegar,
-                               DespesaDivididaService servico, DadosGrupo dados) {
-        var totais = dados.totais();
-        var moeda = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-PT"));
-        var grelha = (GridPane) vista.lookup("#group-grid");
-        var valores = new String[]{moeda.format(totais.saldo()), totais.taxaPoupanca() == null ? "—"
-                : totais.taxaPoupanca().toPlainString().replace('.', ',') + "%",
-                dados.comPlano()
-                        ? moeda.format(totais.desvioGastos()) : "—"};
-        for (int i = 0; i < valores.length; i++) {
-            var bloco = grelha.getChildren().get(i);
-            ((Label) bloco.lookup(".metric-value")).setText(valores[i]);
-            if (i == 2) ((Label) bloco.lookup(".caption")).setText("Desvio dos gastos");
+    private void mostrarRubricas(VBox plano, Indicadores totais, ConfiguracaoAlertas alertas) {
+        VBox linhas = new VBox(12);
+        plano.getChildren().setAll(linhas);
+        for (IndicadorRubrica rubrica : totais.rubricas()) {
+            linhas.getChildren().add(movimentos.linhaExecucao(rubrica, alertas));
         }
-        ((Label) vista.lookup("#group-income")).setText(moeda.format(totais.ganhos()));
-        ((Label) vista.lookup("#group-expenses")).setText(moeda.format(totais.gastos()));
-        var plano = (VBox) vista.lookup("#group-budget");
-        int indiceAnterior = plano.lookup("#group-category") instanceof ComboBox<?> atual
-                ? atual.getSelectionModel().getSelectedIndex() : 0;
-        plano.getChildren().remove(1, plano.getChildren().size());
-        var linhas = new VBox(12);
-        plano.getChildren().add(linhas);
-        var filtro = new ComboBox<String>();
-        filtro.setId("group-category");
-        filtro.setAccessibleText("Categoria do orçamento comum");
-        filtro.getStyleClass().add("soft-field");
-        filtro.getItems().setAll("Todas as categorias", "↘ Gastos", "↗ Rendimentos");
-        filtro.getSelectionModel().select(indiceAnterior);
-        plano.getChildren().add(1, filtro);
-        var acoesPlano = new FlowPane(12, 8, botao("Abrir orçamento", () -> {
-            orcamentos.selecionarAno(totais.inicio().getYear());
-            navegar.accept("budget");
-        }));
-        Runnable filtrar = () -> {
-            linhas.getChildren().clear();
-            acoesPlano.getChildren().removeIf(n -> "group-budget-more".equals(n.getId()));
-            int indice = filtro.getSelectionModel().getSelectedIndex();
-            for (var rubrica : totais.rubricas()) {
-                if (indice != 0 && rubrica.rendimento() != (indice == 2)) continue;
-                var linha = movimentos.linhaExecucao(rubrica, dados.alertas());
-                var tipo = new Label(rubrica.rendimento() ? "↗ Rendimento" : "↘ Gasto");
-                tipo.getStyleClass().addAll("caption", rubrica.rendimento() ? "positive" : "negative");
-                linha.getChildren().add(0, tipo);
-                linhas.getChildren().add(linha);
-            }
-            if (linhas.getChildren().isEmpty()) linhas.getChildren().add(mensagem("Sem valores nesta seleção."));
-            limitarRubricas(linhas, acoesPlano);
-        };
-        filtro.setOnAction(e -> filtrar.run());
-        filtrar.run();
-        plano.getChildren().add(acoesPlano);
-        var despesas = (VBox) vista.lookup("#shared-expenses");
-        despesas.getChildren().remove(1, despesas.getChildren().size());
-        despesas.getChildren().add(mensagem("Parcelas pendentes de todos os meses."));
-        ((Button) vista.lookup("#go-registar-movimento")).setText("Registar movimento");
-        var parcelas = dados.parcelas();
-        if (avisoParcela != null) {
-            despesas.getChildren().add(mensagem(avisoParcela));
-            avisoParcela = null;
-        }
-        despesas.getChildren().add(botao("Atualizar parcelas", () -> navegar.accept("group")));
+        if (totais.rubricas().isEmpty()) linhas.getChildren().add(mensagem("Sem valores neste período."));
+        FlowPane acoes = new FlowPane(12, 8);
+        limitarRubricas(linhas, acoes);
+        if (!acoes.getChildren().isEmpty()) plano.getChildren().add(acoes);
+    }
+
+    private void mostrarParcelas(BorderPane vista, VBox corpo, Long grupo, Consumer<String> navegar,
+                                 DespesaDivididaService servico, List<ParcelaPendente> parcelas) {
+        if (parcelas.isEmpty() && avisoParcela == null) return;
+        Label titulo = new Label("Gastos partilhados");
+        titulo.getStyleClass().add("section-title");
+        Label estado = mensagem(avisoParcela == null ? "" : avisoParcela);
+        estado.managedProperty().bind(estado.textProperty().isNotEmpty());
+        avisoParcela = null;
+        Runnable atualizar = () -> navegar.accept("group");
+        FlowPane cabecalho = new FlowPane(12, 8, titulo, botao("Atualizar parcelas", atualizar));
+        VBox despesas = new VBox(12, cabecalho, estado);
+        despesas.setId("shared-expenses");
+        despesas.getStyleClass().add("card");
+        corpo.getChildren().add(despesas);
         if (parcelas.isEmpty()) despesas.getChildren().add(mensagem("Sem parcelas por responder."));
-        for (var parcela : parcelas) {
-            var descricao = parcela.descricao() + " · " + parcela.dataDocumento()
-                    + " · " + parcela.percentagem().stripTrailingZeros().toPlainString().replace('.', ',')
-                    + "% · " + moeda.format(parcela.valor());
+        for (ParcelaPendente parcela : parcelas) {
+            String percentagem = parcela.percentagem().stripTrailingZeros().toPlainString().replace('.', ',');
+            String descricao = parcela.descricao() + " · " + parcela.dataDocumento()
+                    + " · " + percentagem + "% · " + movimentos.moeda(parcela.valor());
             despesas.getChildren().add(mensagem(descricao));
-            var acoes = new FlowPane(8, 6);
-            for (boolean aceitar : new boolean[]{true, false}) {
-                if (!aceitar && !parcela.podeRecusar()) continue;
-                String acao = aceitar ? "Aceitar" : "Recusar";
-                acoes.getChildren().add(confirmar(vista, estado, acao, acao + " " + descricao + "?",
-                        () -> avisoParcela = AvisosFinanceiros.resposta(servico.responderParcela(grupo, parcela, aceitar)), () -> navegar.accept("group")));
+            FlowPane acoes = new FlowPane(8, 6);
+            acoes.getChildren().add(confirmar(vista, estado, "Aceitar", "Aceitar " + descricao + "?",
+                    () -> responderParcela(servico, grupo, parcela, true), atualizar));
+            if (parcela.podeRecusar()) {
+                acoes.getChildren().add(confirmarPerigo(vista, estado, "Recusar", "Recusar " + descricao + "?",
+                        () -> responderParcela(servico, grupo, parcela, false), atualizar));
             }
             despesas.getChildren().add(acoes);
         }
+    }
+
+    private void responderParcela(DespesaDivididaService servico, Long grupo, ParcelaPendente parcela,
+                                  boolean aceitar) {
+        DespesaDividida resposta = servico.responderParcela(grupo, parcela, aceitar);
+        avisoParcela = AvisosFinanceiros.resposta(resposta);
     }
 }

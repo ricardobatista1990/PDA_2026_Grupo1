@@ -1,14 +1,18 @@
 package com.gestaofinanceira.diagnostico;
 
-import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.config.IntegracoesConfig;
+import com.gestaofinanceira.config.IntegracoesConfig.EstadoLocal;
+import com.gestaofinanceira.dao.DaoException;
+import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.service.CatalogoNotificacoes;
 import com.gestaofinanceira.service.recuperarpassword.RecuperacaoPasswordService;
 
 import java.net.UnknownHostException;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,19 +50,19 @@ public final class VerificarBaseDados {
             convite = "Não foi possível consultar o modelo de convite.";
         }
         String chave = RecuperacaoPasswordService.temSegredoConfigurado()
-                ? "Chave HMAC configurada." : "RECUPERACAO_OTP_HMAC_SECRET em falta ou inválida.";
+                ? "Chave HMAC configurada." : "Chave de recuperação em falta ou inválida (ambiente ou recuperacao.key).";
         return verificarModeloRecuperacao() + " " + chave + " " + convite;
     }
 
     public static void main(String[] args) {
-        var local = IntegracoesConfig.verificar();
+        EstadoLocal local = IntegracoesConfig.verificar();
         System.out.println("Configuração local (sem envio ou consulta externa)");
         System.out.println("NIF configurado: " + (local.nifValido() ? "sim" : "não"));
         System.out.println("SMTP configurado: " + (local.smtpValido() ? "sim" : "não"));
         System.out.println("Destinatário de suporte configurado: " + (IntegracoesConfig.enderecoSuporte() != null ? "sim" : "não"));
         System.out.println("HMAC configurado: " + (RecuperacaoPasswordService.temSegredoConfigurado() ? "sim" : "não"));
         DriverManager.setLoginTimeout(TEMPO_LIMITE_SEGUNDOS);
-        try (var ligacao = DatabaseConnection.getConnection()) {
+        try (Connection ligacao = DatabaseConnection.getConnection()) {
             ligacao.setReadOnly(true);
             if (!ligacao.isValid(TEMPO_LIMITE_SEGUNDOS) || consultarNumero(ligacao, "SELECT 1") != 1) {
                 throw new IllegalStateException("A ligação JDBC não respondeu à verificação.");
@@ -131,8 +135,8 @@ public final class VerificarBaseDados {
 
     private static void verificarColuna(Connection ligacao, String tabela, String coluna,
                                        List<String> camposEmFalta) throws SQLException {
-        var dados = ligacao.getMetaData();
-        try (var resultado = dados.getColumns(ligacao.getCatalog(), ligacao.getSchema(), tabela, coluna)) {
+        DatabaseMetaData dados = ligacao.getMetaData();
+        try (ResultSet resultado = dados.getColumns(ligacao.getCatalog(), ligacao.getSchema(), tabela, coluna)) {
             while (resultado.next()) {
                 if (tabela.equalsIgnoreCase(resultado.getString("TABLE_NAME"))
                         && coluna.equalsIgnoreCase(resultado.getString("COLUMN_NAME"))) {
@@ -144,19 +148,19 @@ public final class VerificarBaseDados {
     }
 
     private static boolean existeCatalogo(Connection ligacao, String sql, String designacao) throws SQLException {
-        try (var consulta = ligacao.prepareStatement(sql)) {
+        try (PreparedStatement consulta = ligacao.prepareStatement(sql)) {
             consulta.setQueryTimeout(TEMPO_LIMITE_SEGUNDOS);
             consulta.setString(1, designacao);
-            try (var resultado = consulta.executeQuery()) {
+            try (ResultSet resultado = consulta.executeQuery()) {
                 return resultado.next() && resultado.getLong(1) > 0;
             }
         }
     }
 
     private static long consultarNumero(Connection ligacao, String sql) throws SQLException {
-        try (var consulta = ligacao.prepareStatement(sql)) {
+        try (PreparedStatement consulta = ligacao.prepareStatement(sql)) {
             consulta.setQueryTimeout(TEMPO_LIMITE_SEGUNDOS);
-            try (var resultado = consulta.executeQuery()) {
+            try (ResultSet resultado = consulta.executeQuery()) {
                 if (!resultado.next()) {
                     throw new SQLException("A consulta de diagnóstico não devolveu resultado.");
                 }

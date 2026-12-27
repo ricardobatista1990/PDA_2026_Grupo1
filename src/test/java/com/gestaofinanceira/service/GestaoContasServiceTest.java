@@ -1,15 +1,5 @@
 package com.gestaofinanceira.service;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.gestaofinanceira.model.ValidacaoId;
 import com.gestaofinanceira.model.agregado.Agregado;
 import com.gestaofinanceira.model.agregado.PapelAgregado;
@@ -17,6 +7,7 @@ import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -29,8 +20,19 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GestaoContasServiceTest {
 
@@ -117,7 +119,7 @@ class GestaoContasServiceTest {
                 () -> servico.criarPrimeiroAdministrador("Admin Dois", "admin2@gestao.pt", null, PASSE));
 
         Utilizador adminUm = authService.procurarPorEmail(EMAIL_ADMIN).orElseThrow();
-        authService.aplicarAtivoAdministrativo(adminUm, false);
+        authService.desativarContaAdministrativamente(adminUm);
         assertFalse(adminUm.isAtivo());
 
         assertThrows(IllegalStateException.class,
@@ -168,17 +170,17 @@ class GestaoContasServiceTest {
                 () -> servico.criarConta(sessaoAdulto, "Joao", "joao@gestao.pt", null, PASSE, tipoAdulto));
         authService.terminarSessao();
 
-        // Ator inativo
+        // Ator bloqueado
         Sessao sessaoAdmin2 = authService.iniciarSessao(EMAIL_ADMIN, PASSE);
         Utilizador admin = sessaoAdmin2.getUtilizador();
-        authService.aplicarAtivoAdministrativo(admin, false);
+        authService.aplicarBloqueioAdministrativo(admin, true);
         assertThrows(SecurityException.class,
                 () -> servico.desativarConta(sessaoAdmin2, "maria@gestao.pt"));
-        authService.aplicarAtivoAdministrativo(admin, true);
+        authService.aplicarBloqueioAdministrativo(admin, false);
 
-        // Ator bloqueado
+        // Ator inativo
         Sessao sessaoAdmin3 = authService.iniciarSessao(EMAIL_ADMIN, PASSE);
-        authService.aplicarBloqueioAdministrativo(admin, true);
+        authService.desativarContaAdministrativamente(admin);
         assertThrows(SecurityException.class,
                 () -> servico.desativarConta(sessaoAdmin3, "maria@gestao.pt"));
     }
@@ -363,7 +365,7 @@ class GestaoContasServiceTest {
 
     private long contarAgregadosIndividuais(String nomeAgregado) {
         return authService.listarAgregados().stream()
-                .filter(a -> nomeAgregado.equals(a.getNome())).count();
+                .filter(agregado -> nomeAgregado.equals(agregado.getNome())).count();
     }
 
     @Test
@@ -385,7 +387,7 @@ class GestaoContasServiceTest {
         assertEquals(LocalDateTime.now(relogio), agregado.getDataCriacao());
 
         List<Membro> doRui = authService.listarMembros().stream()
-                .filter(m -> m.getAgregado() == agregado).toList();
+                .filter(membroDaLista -> membroDaLista.getAgregado() == agregado).toList();
         assertEquals(1, doRui.size());
         Membro membro = doRui.get(0);
         assertEquals("rui@gestao.pt", membro.getUtilizador().getEmail());
@@ -434,7 +436,7 @@ class GestaoContasServiceTest {
         assertEquals(membrosAntes, authService.listarMembros().size());
         assertEquals(1, contarAgregadosIndividuais("Agregado de Ana"));
         Membro membroAna = authService.listarMembros().stream()
-                .filter(m -> m.getAgregado() == agregado).findFirst().orElseThrow();
+                .filter(membro -> membro.getAgregado() == agregado).findFirst().orElseThrow();
         assertEquals(TipoUtilizador.DESIGNACAO_ADMINISTRADOR,
                 membroAna.getUtilizador().getTipoUtilizador().getDesignacao());
     }
@@ -449,7 +451,7 @@ class GestaoContasServiceTest {
         // 1. Via criarConta(..., tipoAdulto)
         servico.criarConta(sessao, "Eva", "eva@gestao.pt", null, PASSE, tipoAdulto);
         Membro membroEva = authService.listarMembros().stream()
-                .filter(m -> "eva@gestao.pt".equals(m.getUtilizador().getEmail()))
+                .filter(membro -> "eva@gestao.pt".equals(membro.getUtilizador().getEmail()))
                 .findFirst().orElseThrow();
         assertTrue(membroEva instanceof MembroGerido);
         assertThrows(IllegalStateException.class, () -> membroEva.setPapelAgregado(outroPapel));
@@ -463,7 +465,7 @@ class GestaoContasServiceTest {
         servico.criarConta(sessao, "Rui", "rui@gestao.pt", null, PASSE, tipoAdministrador);
         servico.alterarTipoUtilizador(sessao, "rui@gestao.pt", tipoAdulto);
         Membro membroRui = authService.listarMembros().stream()
-                .filter(m -> "rui@gestao.pt".equals(m.getUtilizador().getEmail()))
+                .filter(membroDaLista -> "rui@gestao.pt".equals(membroDaLista.getUtilizador().getEmail()))
                 .findFirst().orElseThrow();
         assertTrue(membroRui instanceof MembroGerido);
         assertThrows(IllegalStateException.class, () -> membroRui.setPapelAgregado(outroPapel));
@@ -500,7 +502,7 @@ class GestaoContasServiceTest {
         servico.alterarTipoUtilizador(sessao, "bia@gestao.pt", tipoAdministrador);
 
         MembroGerido membroBia = (MembroGerido) authService.listarMembros().stream()
-                .filter(m -> "bia@gestao.pt".equals(m.getUtilizador().getEmail()))
+                .filter(membro -> "bia@gestao.pt".equals(membro.getUtilizador().getEmail()))
                 .findFirst().orElseThrow();
         assertTrue(membroBia.getAgregado().isAtivo());
         membroBia.registarSaidaInterno(
@@ -521,10 +523,10 @@ class GestaoContasServiceTest {
                 membroBia.getUtilizador().getTipoUtilizador().getDesignacao());
     }
 
-    // ---------- 7. desativarConta / reativarConta ----------
+    // ---------- 7. desativarConta ----------
 
     @Test
-    void desativarEReativarContaPreservaAgregadoEImpedeAutoDesativacao() {
+    void desativacaoDefinitivaPreservaAgregadoEImpedeAutoDesativacao() {
         Sessao sessao = bootstrapEIniciarSessaoAdmin();
         servico.criarConta(sessao, "Tiago", "tiago@gestao.pt", null, PASSE, tipoAdulto);
 
@@ -533,9 +535,6 @@ class GestaoContasServiceTest {
 
         // Auto-desativação proibida
         assertThrows(IllegalStateException.class, () -> servico.desativarConta(sessao, EMAIL_ADMIN));
-
-        // Reativar conta já ativa rejeitado
-        assertThrows(IllegalStateException.class, () -> servico.reativarConta(sessao, "tiago@gestao.pt"));
 
         // Desativação lógica não toca em agregados nem membros
         GestaoContasService.DadosConta desativada = servico.desativarConta(sessao, "tiago@gestao.pt");
@@ -546,16 +545,14 @@ class GestaoContasServiceTest {
         // Repetir desativação rejeitado
         assertThrows(IllegalStateException.class, () -> servico.desativarConta(sessao, "tiago@gestao.pt"));
 
-        // Login impedido enquanto inativa
+        // Nem o desbloqueio nem um segundo registo podem devolver acesso.
+        assertThrows(IllegalStateException.class, () -> servico.desbloquearConta(sessao, "tiago@gestao.pt"));
+        IllegalStateException duplicado = assertThrows(IllegalStateException.class, () ->
+                servico.criarConta(sessao, "Outra pessoa", "tiago@gestao.pt", null, PASSE, tipoAdulto));
+        assertTrue(duplicado.getMessage().contains("e-mail"));
         authService.terminarSessao();
         assertThrows(IllegalStateException.class, () -> authService.iniciarSessao("tiago@gestao.pt", PASSE));
-
-        // Reativar permite login novamente
-        Sessao novaSessaoAdmin = authService.iniciarSessao(EMAIL_ADMIN, PASSE);
-        GestaoContasService.DadosConta reativada = servico.reativarConta(novaSessaoAdmin, "tiago@gestao.pt");
-        assertTrue(reativada.isAtivo());
-        authService.terminarSessao();
-        assertTrue(authService.iniciarSessao("tiago@gestao.pt", PASSE).isAtiva());
+        assertFalse(authService.temSessaoAtiva());
     }
 
     // ---------- 8. bloquearConta / desbloquearConta ----------
@@ -671,7 +668,7 @@ class GestaoContasServiceTest {
         assertEquals("Diogo Silva", editEmail.getNome());
         assertEquals(42L, editEmail.getId());
 
-        // Sobrecargas por ID para as 6 operações
+        // Sobrecargas por ID
         GestaoContasService.DadosConta porIdEdit = servico.editarConta(
                 sessao, 42L, "Diogo M. Silva", "diogo.m@gestao.pt", "987654321");
         assertEquals("diogo.m@gestao.pt", porIdEdit.getEmail());
@@ -689,8 +686,7 @@ class GestaoContasServiceTest {
         GestaoContasService.DadosConta porIdDesat = servico.desativarConta(sessao, 42L);
         assertFalse(porIdDesat.isAtivo());
 
-        GestaoContasService.DadosConta porIdReat = servico.reativarConta(sessao, 42L);
-        assertTrue(porIdReat.isAtivo());
+        assertThrows(IllegalStateException.class, () -> servico.desbloquearConta(sessao, 42L));
 
         // ValidacaoId para null, <= 0, acima de INT UNSIGNED e ID inexistente
         assertThrows(IllegalArgumentException.class, () -> servico.desativarConta(sessao, (Long) null));

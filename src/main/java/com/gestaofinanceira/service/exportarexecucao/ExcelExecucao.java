@@ -1,13 +1,16 @@
 package com.gestaofinanceira.service.exportarexecucao;
 
+import com.gestaofinanceira.controller.analise.IndicadorRubrica;
 import com.gestaofinanceira.controller.analise.Indicadores;
-import org.apache.poi.ss.usermodel.*;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 /** Usa os mesmos indicadores da análise e do CSV. As células monetárias são numéricas. */
 final class ExcelExecucao {
@@ -22,25 +25,25 @@ final class ExcelExecucao {
         dinheiro = livro.createCellStyle();
         dinheiro.setDataFormat(livro.createDataFormat().getFormat("#,##0.00;[Red]-#,##0.00;0.00"));
         titulo = livro.createCellStyle();
-        var fonte = livro.createFont();
+        Font fonte = livro.createFont();
         fonte.setBold(true);
         fonte.setColor(IndexedColors.WHITE.getIndex());
         titulo.setFont(fonte);
         titulo.setFillForegroundColor(IndexedColors.TEAL.getIndex());
         titulo.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-        orcamento = folha(livro, "Orçamento", "Previsto (€)");
+        orcamento = folha(livro, "Orçamento", "Orçamentado (€)");
         execucao = folha(livro, "Execução", "Real (€)");
-        desvios = folha(livro, "Desvios", "Previsto (€)", "Real (€)", "Desvio (€)");
+        desvios = folha(livro, "Desvios", "Orçamentado (€)", "Real (€)", "Desvio (€)");
     }
 
     static void escrever(ResultadoExecucao resultado, Path destino) throws IOException {
-        try (var livro = new XSSFWorkbook()) {
-            var excel = new ExcelExecucao(livro);
+        try (XSSFWorkbook livro = new XSSFWorkbook()) {
+            ExcelExecucao excel = new ExcelExecucao(livro);
             if (resultado.getMeses().size() != 1) {
                 excel.periodo(String.valueOf(resultado.getAno()), resultado.getTotaisDoAno());
             }
-            for (var mes : resultado.getMeses()) excel.periodo(mes.inicio().toString(), mes);
-            try (var saida = Files.newOutputStream(destino)) {
+            for (Indicadores mes : resultado.getMeses()) excel.periodo(mes.inicio().toString(), mes);
+            try (OutputStream saida = Files.newOutputStream(destino)) {
                 livro.write(saida);
             }
         }
@@ -49,7 +52,7 @@ final class ExcelExecucao {
     private Sheet folha(Workbook livro, String nome, String... valores) {
         Sheet folha = livro.createSheet(nome);
         Row topo = folha.createRow(0);
-        String[] comuns = {"Período", "Tipo", "Rubrica"};
+        String[] comuns = {"Período", "Tipo", "Categoria"};
         for (int i = 0; i < comuns.length + valores.length; i++) {
             Cell celula = topo.createCell(i);
             celula.setCellValue(i < 3 ? comuns[i] : valores[i - 3]);
@@ -61,7 +64,7 @@ final class ExcelExecucao {
     }
 
     private void periodo(String periodo, Indicadores dados) {
-        for (var item : ExportarExecucaoService.ordenar(dados.rubricas())) {
+        for (IndicadorRubrica item : ExportarExecucaoService.ordenar(dados.rubricas())) {
             escreverLinha(periodo, item.rendimento() ? "Rendimento" : "Gasto",
                     item.rubrica() == null ? "" : item.rubrica().getNome(),
                     item.orcamentado(), item.real(), item.desvio());
@@ -84,7 +87,7 @@ final class ExcelExecucao {
         registo.createCell(1).setCellValue(tipo);
         registo.createCell(2).setCellValue(nome);
         for (int i = 0; i < valores.length; i++) {
-            var celula = registo.createCell(3 + i);
+            Cell celula = registo.createCell(3 + i);
             celula.setCellValue(valores[i].doubleValue());
             celula.setCellStyle(dinheiro);
         }

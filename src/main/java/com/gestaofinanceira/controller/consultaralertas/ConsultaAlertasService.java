@@ -1,5 +1,9 @@
 package com.gestaofinanceira.controller.consultaralertas;
 
+import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -8,10 +12,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-
-import com.gestaofinanceira.model.utilizador.Utilizador;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.Sessao;
 
 /**
  * Consulta e detalhe de alertas (D19 / PK4).
@@ -107,8 +107,8 @@ public class ConsultaAlertasService {
         public AlertaLinha {
             Objects.requireNonNull(membroId, "O membro do alerta e obrigatorio.");
             Objects.requireNonNull(agregadoId, "O agregado do alerta e obrigatorio.");
-            Objects.requireNonNull(rubricaNome, "A rubrica do alerta e obrigatoria.");
-            Objects.requireNonNull(valorPrevisto, "O valor previsto e obrigatorio.");
+            Objects.requireNonNull(rubricaNome, "A categoria do alerta é obrigatória.");
+            Objects.requireNonNull(valorPrevisto, "O valor orçamentado é obrigatório.");
             Objects.requireNonNull(valorGasto, "O valor gasto e obrigatorio.");
             Objects.requireNonNull(percentagem, "A percentagem e obrigatoria.");
             Objects.requireNonNull(estado, "O estado do alerta e obrigatorio.");
@@ -128,16 +128,16 @@ public class ConsultaAlertasService {
 
         this.participacoes = List.copyOf(Objects.requireNonNull(participacoes, "As participacoes sao obrigatorias."));
         Set<Long> ids = new HashSet<>();
-        for (ParticipacaoConfiavel p : this.participacoes) {
-            if (!ids.add(p.membroId())) {
-                throw new IllegalArgumentException("Participacao duplicada para o membro " + p.membroId() + ".");
+        for (ParticipacaoConfiavel participacao : this.participacoes) {
+            if (!ids.add(participacao.membroId())) {
+                throw new IllegalArgumentException("Participacao duplicada para o membro " + participacao.membroId() + ".");
             }
         }
         this.alertas = List.copyOf(Objects.requireNonNull(alertas, "Os alertas sao obrigatorios."));
-        for (AlertaLinha a : this.alertas) {
-            ParticipacaoConfiavel dona = procurarPorMembro(a.membroId());
-            if (dona == null || !dona.agregadoId().equals(a.agregadoId())) {
-                throw new IllegalArgumentException("O alerta da rubrica \"" + a.rubricaNome()
+        for (AlertaLinha alerta : this.alertas) {
+            ParticipacaoConfiavel dona = procurarPorMembro(alerta.membroId());
+            if (dona == null || !dona.agregadoId().equals(alerta.agregadoId())) {
+                throw new IllegalArgumentException("O alerta da categoria \"" + alerta.rubricaNome()
                         + "\" nao corresponde a nenhuma participacao carregada.");
             }
         }
@@ -147,9 +147,9 @@ public class ConsultaAlertasService {
     public List<MembroOpcao> listarParticipacoesDoUtilizador(Sessao sessao) {
         Utilizador utilizador = exigirUtilizadorDaSessao(sessao);
         List<MembroOpcao> resultado = new ArrayList<>();
-        for (ParticipacaoConfiavel p : participacoes) {
-            if (p.ativa() && pertenceA(p, utilizador)) {
-                resultado.add(new MembroOpcao(p.membroId(), p.agregadoId(), p.utilizadorId(), p.rotulo()));
+        for (ParticipacaoConfiavel participacao : participacoes) {
+            if (participacao.ativa() && pertenceA(participacao, utilizador)) {
+                resultado.add(new MembroOpcao(participacao.membroId(), participacao.agregadoId(), participacao.utilizadorId(), participacao.rotulo()));
             }
         }
         return List.copyOf(resultado);
@@ -162,18 +162,18 @@ public class ConsultaAlertasService {
 
     /** Limiares da participação pedida, com a mesma validação de acesso da consulta. */
     public Limiares obterLimiares(Sessao sessao, MembroOpcao pedido) {
-        ParticipacaoConfiavel p = resolverParticipacao(sessao, pedido);
-        return new Limiares(p.limiarAviso(), p.limiarExcesso());
+        ParticipacaoConfiavel participacao = resolverParticipacao(sessao, pedido);
+        return new Limiares(participacao.limiarAviso(), participacao.limiarExcesso());
     }
 
     public List<AlertaLinha> consultarAlertas(Sessao sessao, MembroOpcao pedido, int ano, String filtroEstado) {
-        ParticipacaoConfiavel p = resolverParticipacao(sessao, pedido);
+        ParticipacaoConfiavel participacao = resolverParticipacao(sessao, pedido);
         validarAno(ano);
         String filtro = normalizarFiltro(filtroEstado);
         List<AlertaLinha> resultado = new ArrayList<>();
-        for (AlertaLinha a : alertas) {
-            if (mesmoContexto(p, a, ano) && ("Todos".equals(filtro) || filtro.equalsIgnoreCase(a.estado()))) {
-                resultado.add(a);
+        for (AlertaLinha alerta : alertas) {
+            if (mesmoContexto(participacao, alerta, ano) && ("Todos".equals(filtro) || filtro.equalsIgnoreCase(alerta.estado()))) {
+                resultado.add(alerta);
             }
         }
         return List.copyOf(resultado);
@@ -181,12 +181,12 @@ public class ConsultaAlertasService {
 
     /** Detalhe de um alerta concreto, com a mesma validação de participação da consulta. */
     public Optional<AlertaLinha> obterDetalhe(Sessao sessao, MembroOpcao pedido, int ano, String rubricaNome) {
-        ParticipacaoConfiavel p = resolverParticipacao(sessao, pedido);
+        ParticipacaoConfiavel participacao = resolverParticipacao(sessao, pedido);
         validarAno(ano);
-        Objects.requireNonNull(rubricaNome, "A rubrica e obrigatoria.");
-        for (AlertaLinha a : alertas) {
-            if (mesmoContexto(p, a, ano) && rubricaNome.equals(a.rubricaNome())) {
-                return Optional.of(a);
+        Objects.requireNonNull(rubricaNome, "A categoria é obrigatória.");
+        for (AlertaLinha alerta : alertas) {
+            if (mesmoContexto(participacao, alerta, ano) && rubricaNome.equals(alerta.rubricaNome())) {
+                return Optional.of(alerta);
             }
         }
         return Optional.empty();
@@ -237,9 +237,9 @@ public class ConsultaAlertasService {
     }
 
     /** O id e o e-mail da conta têm de coincidir com os da participação. */
-    private static boolean pertenceA(ParticipacaoConfiavel p, Utilizador utilizador) {
-        return p.utilizadorId().equals(utilizador.getId())
-                && normalizarEmail(p.utilizadorEmail()).equals(normalizarEmail(utilizador.getEmail()));
+    private static boolean pertenceA(ParticipacaoConfiavel participacao, Utilizador utilizador) {
+        return participacao.utilizadorId().equals(utilizador.getId())
+                && normalizarEmail(participacao.utilizadorEmail()).equals(normalizarEmail(utilizador.getEmail()));
     }
 
     private static String normalizarEmail(String email) {
@@ -247,9 +247,9 @@ public class ConsultaAlertasService {
     }
 
     private ParticipacaoConfiavel procurarPorMembro(Long membroId) {
-        for (ParticipacaoConfiavel p : participacoes) {
-            if (p.membroId().equals(membroId)) {
-                return p;
+        for (ParticipacaoConfiavel participacao : participacoes) {
+            if (participacao.membroId().equals(membroId)) {
+                return participacao;
             }
         }
         return null;
@@ -257,8 +257,8 @@ public class ConsultaAlertasService {
 
     // ------------------------------------------------------------------ validação
 
-    private static boolean mesmoContexto(ParticipacaoConfiavel p, AlertaLinha a, int ano) {
-        return p.membroId().equals(a.membroId()) && p.agregadoId().equals(a.agregadoId()) && a.ano() == ano;
+    private static boolean mesmoContexto(ParticipacaoConfiavel participacao, AlertaLinha alerta, int ano) {
+        return participacao.membroId().equals(alerta.membroId()) && participacao.agregadoId().equals(alerta.agregadoId()) && alerta.ano() == ano;
     }
 
     private static void validarAno(int ano) {

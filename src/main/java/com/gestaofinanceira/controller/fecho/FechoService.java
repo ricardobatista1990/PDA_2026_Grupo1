@@ -8,25 +8,25 @@ import com.gestaofinanceira.controller.movimentos.DespesaRecorrenteService;
 import com.gestaofinanceira.controller.orcamento.OrcamentoService;
 import com.gestaofinanceira.dao.DaoException;
 import com.gestaofinanceira.dao.DatabaseConnection;
-import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
 import com.gestaofinanceira.dao.agregado.AgregadoDaoImpl;
 import com.gestaofinanceira.dao.alertas.ConfiguracaoAlertasDaoImpl;
 import com.gestaofinanceira.dao.fechomensal.FechoMensalDaoImpl;
+import com.gestaofinanceira.dao.justificacaoemotivo.JustificacaoDaoImpl;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
 import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
-import com.gestaofinanceira.model.agregado.PapelAgregado;
-import com.gestaofinanceira.model.membro.Membro;
-import com.gestaofinanceira.service.AuthService;
-import com.gestaofinanceira.service.Sessao;
 import com.gestaofinanceira.model.agregado.Agregado;
+import com.gestaofinanceira.model.agregado.PapelAgregado;
 import com.gestaofinanceira.model.alertas.ConfiguracaoAlertas;
 import com.gestaofinanceira.model.fechomensal.FechoMensal;
 import com.gestaofinanceira.model.justificacaoemotivo.Justificacao;
+import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.Sessao;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -34,7 +34,6 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * Fecho do mês e fecho do ano (cartão D21, UC34, UC35, RN-10, M20).
@@ -44,7 +43,7 @@ import java.util.Optional;
  *   <li>Um só fecho por agregado, ano e mês (UNIQUE no SQL). Fechar um mês já fechado é
  *       recusado: assim os automatismos nunca correm duas vezes.</li>
  *   <li>Um mês reaberto ({@code dataReabertura}) volta a ser fechado no <b>mesmo</b> registo.</li>
- *   <li>Não se fecha um mês que ainda não começou.</li>
+ *   <li>Só se fecha um período depois de terminar o seu último mês.</li>
  *   <li>Enquanto o mês está fechado, os seus movimentos não se alteram ({@link #podeAlterar}).</li>
  *   <li>O fecho do ano ({@code OrcamentoAnual.dataFecho}) exige os 12 meses fechados e depois
  *       bloqueia tudo desse ano, incluindo reabrir meses (RN-10).</li>
@@ -107,21 +106,32 @@ public class FechoService {
         this.autenticacao = autenticacao;
     }
 
+    /** Primeiro dia em que o gestor pode fechar o mês (dezembro para o fecho anual). */
+    public static LocalDate dataMinimaFecho(YearMonth ultimoMes) {
+        return ultimoMes.plusMonths(1).atDay(1);
+    }
+
+    private static void exigirMesTerminado(Agregado agregado, YearMonth mes, LocalDateTime agora) {
+        exigir(agregado, mes, agora);
+        if (agora.toLocalDate().isBefore(dataMinimaFecho(mes))) {
+            throw new IllegalStateException("Só podes fechar um mês depois de ele terminar.");
+        }
+    }
+
     /** Fecha o mês e guarda também as associações e as ocorrências que ficaram visíveis. */
     public ResultadoFechoMes fecharMes(Long agregadoId, YearMonth mes, LocalDateTime agora) {
         return DatabaseConnection.inTransaction(() -> {
             Membro gestor = bloquearAgregadoEValidarGestor(agregadoId);
             Agregado agregado = gestor.getAgregado();
+            exigirMesTerminado(agregado, mes, agora);
             List<OrcamentoAnual> anuais = orcamentoDao.listarPorAgregado(agregadoId);
-            List<Movimento> movimentos = movimentoDao.listarPorAgregado(agregadoId);
+            List<Movimento> movimentos = movimentoDao.listarPorAgregadoEPeriodo(agregadoId, mes.atDay(1), mes.atEndOfMonth());
             List<Justificacao> gravadas = new ArrayList<>();
             for (Movimento movimento : movimentos) {
-                if (YearMonth.from(movimento.getDataDocumento()).equals(mes)) {
-                    gravadas.addAll(justificacaoDao.listarPorMovimento(movimento.getId()));
-                }
+                gravadas.addAll(justificacaoDao.listarPorMovimento(movimento.getId()));
             }
-            var configuracoes = configuracaoDao.procurarPorMembro(gestor.getId()).stream().toList();
-            var configuracao = new AlertaService().configuracaoDoMembro(gestor, configuracoes);
+            List<ConfiguracaoAlertas> configuracoes = configuracaoDao.procurarPorMembro(gestor.getId()).stream().toList();
+            ConfiguracaoAlertas configuracao = new AlertaService().configuracaoDoMembro(gestor, configuracoes);
             ResultadoFechoMes resultado = fecharMes(agregado, mes, agora, fechoDao.listarPorAgregado(agregadoId),
                     anuais, movimentos, lerLinhas(anuais), configuracao, gravadas);
             if (resultado.novo()) {
@@ -234,7 +244,7 @@ public class FechoService {
 
     /**
      * Fecha o mês: cria (ou volta a fechar) o {@link FechoMensal}, liga-lhe os movimentos do mês,
-     * torna visíveis as despesas recorrentes vencidas até hoje e prepara o relatório e os excessos
+     * torna visíveis as despesas recorrentes desse mês e prepara o relatório e os excessos
      * por justificar.
      */
     public ResultadoFechoMes fecharMes(Agregado agregado, YearMonth mes, LocalDateTime agora,
@@ -242,27 +252,25 @@ public class FechoService {
             List<Movimento> movimentos, List<LinhaOrcamento> linhas,
             ConfiguracaoAlertas configuracao, List<Justificacao> justificacoesGravadas) {
         // 1) Validar tudo (nada muda se falhar)
-        exigir(agregado, mes, agora);
+        exigirMesTerminado(agregado, mes, agora);
         if (configuracao == null) {
             throw new IllegalArgumentException("A configuração dos alertas é obrigatória.");
-        }
-        if (mes.isAfter(YearMonth.from(agora))) {
-            throw new IllegalStateException("Não se pode fechar um mês que ainda não começou.");
         }
         exigirAnoAberto(agregado, mes.getYear(), orcamentosDoAgregado);
         FechoMensal existente = procurarFecho(agregado, mes, fechos);
         if (existente != null && existente.isBloqueado()) {
             throw new IllegalStateException("O mês " + texto(mes) + " já está fechado.");
         }
-        List<Movimento> doAgregado = doAgregado(agregado, movimentos);
+        List<Movimento> doMes = doAgregado(agregado, movimentos);
+        doMes.removeIf(movimento -> !mes.equals(YearMonth.from(movimento.getDataDocumento())));
 
-        // A sessão pode ter ficado aberta durante o vencimento de uma mensalidade.
-        List<Movimento> visiveis = recorrentes.tornarVisiveisAte(agora.toLocalDate(), doAgregado);
+        // A sessão pode ter ficado aberta na viragem do mês. Não alterar outros períodos.
+        List<Movimento> visiveis = recorrentes.tornarVisiveisAte(mes.atEndOfMonth(), doMes);
         Indicadores relatorio;
         List<Movimento> excessos;
         try {
-            relatorio = analise.doMes(agregado, mes, doAgregado, linhas);
-            excessos = justificacoes.excessosPorJustificar(agregado, mes, doAgregado, linhas,
+            relatorio = analise.doMes(agregado, mes, doMes, linhas);
+            excessos = justificacoes.excessosPorJustificar(agregado, mes, doMes, linhas,
                     configuracao, justificacoesGravadas);
         } catch (RuntimeException erro) {
             for (Movimento movimento : visiveis) movimento.setVisivel(false);
@@ -279,11 +287,10 @@ public class FechoService {
             fecho.setDatas(agora, null);          // volta a fechar o mesmo registo
         }
         List<Movimento> associados = new ArrayList<>();
-        for (Movimento m : doAgregado) {
-            if (Boolean.TRUE.equals(m.isAtivo()) && YearMonth.from(m.getDataDocumento()).equals(mes)
-                    && m.getFechoMensal() == null) {
-                m.setFechoMensal(fecho);
-                associados.add(m);
+        for (Movimento movimentoDaLista : doMes) {
+            if (Boolean.TRUE.equals(movimentoDaLista.isAtivo()) && movimentoDaLista.getFechoMensal() == null) {
+                movimentoDaLista.setFechoMensal(fecho);
+                associados.add(movimentoDaLista);
             }
         }
 
@@ -315,38 +322,11 @@ public class FechoService {
         if (agregado == null || dataDocumento == null) {
             throw new IllegalArgumentException("O agregado e a data são obrigatórios.");
         }
-        return bloqueio(agregado, dataDocumento, false, fechos, orcamentosDoAgregado).isEmpty();
-    }
-
-    public enum AcaoFecho { REABRIR_MES, CONTACTAR_GESTOR, ANO_IRREVERSIVEL }
-
-    public record BloqueioPeriodo(LocalDate data, boolean origem, AcaoFecho acao) {}
-
-    /** Consulta pontual para a revisão. A gravação volta a validar os dois períodos na sua transação. */
-    public Optional<BloqueioPeriodo> consultarBloqueio(Long agregadoId, LocalDate original, LocalDate destino) {
-        if (destino == null) throw new IllegalArgumentException("Indica a data do documento.");
-        return DatabaseConnection.inTransaction(() -> {
-            var membro = bloquearAgregadoEValidarParticipacao(agregadoId);
-            var grupo = membro.getAgregado();
-            var meses = fechoDao.listarPorAgregado(agregadoId);
-            var anos = orcamentoDao.listarPorAgregado(agregadoId);
-            var impedimento = original == null ? Optional.<BloqueioPeriodo>empty()
-                    : bloqueio(grupo, original, true, meses, anos);
-            if (impedimento.isEmpty()) impedimento = bloqueio(grupo, destino, false, meses, anos);
-            boolean gestor = PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao());
-            return impedimento.map(b -> !gestor && b.acao() == AcaoFecho.REABRIR_MES
-                    ? new BloqueioPeriodo(b.data(), b.origem(), AcaoFecho.CONTACTAR_GESTOR) : b);
-        });
-    }
-
-    private Optional<BloqueioPeriodo> bloqueio(Agregado grupo, LocalDate data, boolean origem,
-                                               List<FechoMensal> meses, List<OrcamentoAnual> anos) {
-        if (anoFechado(grupo, data.getYear(), anos)) {
-            return Optional.of(new BloqueioPeriodo(data, origem, AcaoFecho.ANO_IRREVERSIVEL));
+        if (anoFechado(agregado, dataDocumento.getYear(), orcamentosDoAgregado)) {
+            return false;
         }
-        var fecho = procurarFecho(grupo, YearMonth.from(data), meses);
-        if (fecho == null || !fecho.isBloqueado()) return Optional.empty();
-        return Optional.of(new BloqueioPeriodo(data, origem, AcaoFecho.REABRIR_MES));
+        FechoMensal fecho = procurarFecho(agregado, YearMonth.from(dataDocumento), fechos);
+        return fecho == null || !fecho.isBloqueado();
     }
 
     // ------------------------------------------------------------------ arranque da aplicação
@@ -376,7 +356,7 @@ public class FechoService {
 
     /**
      * Ao abrir a aplicação com o fecho em atraso (AUTO-04, RF-REC-03): mostra as despesas
-     * recorrentes até ao dia atual. Não fecha meses: isso é sempre o Gestor que faz.
+     * recorrentes até ao dia atual nos meses abertos. O fecho continua a ser manual.
      */
     public List<Movimento> tornarVisiveisNoArranque(Agregado agregado, LocalDate hoje, List<Movimento> movimentos) {
         if (agregado == null || hoje == null) {
@@ -417,11 +397,15 @@ public class FechoService {
         if (orcamento.isFechado()) {
             throw new IllegalStateException("O ano " + orcamento.getAno() + " já está fechado.");
         }
+        // Versões anteriores permitiam fechar dezembro antes de o ano terminar.
+        if (agora.toLocalDate().isBefore(dataMinimaFecho(YearMonth.of(orcamento.getAno(), 12)))) {
+            throw new IllegalStateException("Só podes fechar um ano depois de ele terminar.");
+        }
         if (agora.isBefore(orcamento.getDataConfirmacao())) {
             throw new IllegalArgumentException("A data de fecho não pode ser anterior à de confirmação.");
         }
         Agregado agregado = orcamento.getAgregado();
-        var faltam = mesesPorFecharNoAno(agregado, orcamento.getAno(), fechos);
+        List<YearMonth> faltam = mesesPorFecharNoAno(agregado, orcamento.getAno(), fechos);
         if (!faltam.isEmpty()) {
             throw new IllegalStateException("Faltam fechar " + faltam.size() + " mês(es), a começar em "
                     + texto(faltam.get(0)) + ".");
@@ -461,10 +445,10 @@ public class FechoService {
         if (fechos == null) {
             return null;
         }
-        for (FechoMensal f : fechos) {
-            if (f != null && mesmo(f.getAgregado(), agregado)
-                    && f.getAno() == mes.getYear() && f.getMes() == mes.getMonthValue()) {
-                return f;
+        for (FechoMensal fechoMensal : fechos) {
+            if (fechoMensal != null && mesmo(fechoMensal.getAgregado(), agregado)
+                    && fechoMensal.getAno() == mes.getYear() && fechoMensal.getMes() == mes.getMonthValue()) {
+                return fechoMensal;
             }
         }
         return null;
@@ -474,17 +458,17 @@ public class FechoService {
         if (orcamentosDoAgregado == null) {
             return null;
         }
-        for (OrcamentoAnual o : orcamentosDoAgregado) {
-            if (o != null && o.getAno() == ano && mesmo(o.getAgregado(), agregado)) {
-                return o;   // conta mesmo eliminado: o SQL tem UNIQUE (agregado, ano)
+        for (OrcamentoAnual orcamento : orcamentosDoAgregado) {
+            if (orcamento != null && orcamento.getAno() == ano && mesmo(orcamento.getAgregado(), agregado)) {
+                return orcamento;   // conta mesmo eliminado: o SQL tem UNIQUE (agregado, ano)
             }
         }
         return null;
     }
 
     private boolean anoFechado(Agregado agregado, int ano, List<OrcamentoAnual> orcamentosDoAgregado) {
-        OrcamentoAnual o = procurarOrcamento(agregado, ano, orcamentosDoAgregado);
-        return o != null && o.isAtivo() && o.isFechado();
+        OrcamentoAnual orcamento = procurarOrcamento(agregado, ano, orcamentosDoAgregado);
+        return orcamento != null && orcamento.isAtivo() && orcamento.isFechado();
     }
 
     private void exigirAnoAberto(Agregado agregado, int ano, List<OrcamentoAnual> orcamentosDoAgregado) {
@@ -496,9 +480,9 @@ public class FechoService {
     private static List<Movimento> doAgregado(Agregado agregado, List<Movimento> movimentos) {
         List<Movimento> lista = new ArrayList<>();
         if (movimentos != null) {
-            for (Movimento m : movimentos) {
-                if (m != null && mesmo(m.getAgregado(), agregado)) {
-                    lista.add(m);
+            for (Movimento movimento : movimentos) {
+                if (movimento != null && mesmo(movimento.getAgregado(), agregado)) {
+                    lista.add(movimento);
                 }
             }
         }

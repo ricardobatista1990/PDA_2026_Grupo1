@@ -1,9 +1,9 @@
 package com.gestaofinanceira.service.exportarexecucao;
 
-import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.controller.analise.AnaliseService;
 import com.gestaofinanceira.controller.analise.IndicadorRubrica;
 import com.gestaofinanceira.controller.analise.Indicadores;
+import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.membro.MembroDaoImpl;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
 import com.gestaofinanceira.dao.orcamento.LinhaOrcamentoDaoImpl;
@@ -152,7 +152,7 @@ public class ExportarExecucaoService {
 
         StringBuilder csv = new StringBuilder(CelulaExecucaoCsv.BOM_UTF8);
         csv.append(LinhaExecucaoCsv.cabecalho());
-        var meses = new ArrayList<Indicadores>();
+        ArrayList<Indicadores> meses = new ArrayList<Indicadores>();
         int escritas = 0;
         if (!detalheMensal) {
             for (IndicadorRubrica indicador : ordenar(doAno.rubricas())) {
@@ -249,11 +249,11 @@ public class ExportarExecucaoService {
         return ordenados;
     }
 
-    private static boolean vemAntes(IndicadorRubrica a, IndicadorRubrica b, Collator portugues) {
-        if (a.rendimento() != b.rendimento()) {
-            return a.rendimento();
+    private static boolean vemAntes(IndicadorRubrica indicadorA, IndicadorRubrica indicadorB, Collator portugues) {
+        if (indicadorA.rendimento() != indicadorB.rendimento()) {
+            return indicadorA.rendimento();
         }
-        return portugues.compare(nome(a), nome(b)) < 0;
+        return portugues.compare(nome(indicadorA), nome(indicadorB)) < 0;
     }
 
     private static String nome(IndicadorRubrica indicador) {

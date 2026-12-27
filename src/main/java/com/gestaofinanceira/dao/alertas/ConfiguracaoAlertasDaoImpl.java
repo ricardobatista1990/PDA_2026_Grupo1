@@ -17,39 +17,39 @@ public class ConfiguracaoAlertasDaoImpl implements ConfiguracaoAlertasDao {
     private final MembroDao membroDao = new MembroDaoImpl();
 
     @Override
-    public ConfiguracaoAlertas inserir(ConfiguracaoAlertas c) {
+    public ConfiguracaoAlertas inserir(ConfiguracaoAlertas configuracao) {
         String sql = "INSERT INTO configuracao_alertas (membro_id, limiar_aviso, limiar_excesso, ativo) VALUES (?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setLong(1, c.getMembro().getId());
-            ps.setInt(2, c.getLimiarAviso());
-            ps.setInt(3, c.getLimiarExcesso());
-            ps.setBoolean(4, c.isAtivo());
-            if (ps.executeUpdate() != 1) {
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setLong(1, configuracao.getMembro().getId());
+            instrucao.setInt(2, configuracao.getLimiarAviso());
+            instrucao.setInt(3, configuracao.getLimiarExcesso());
+            instrucao.setBoolean(4, configuracao.isAtivo());
+            if (instrucao.executeUpdate() != 1) {
                 throw new DaoException("Não foi possível inserir a configuração de alertas.");
             }
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (!rs.next()) {
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (!resultado.next()) {
                     throw new DaoException("O MySQL não devolveu o ID da configuração de alertas.");
                 }
-                c.setId(rs.getLong(1));
+                configuracao.setId(resultado.getLong(1));
             }
-            return c;
+            return configuracao;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir ConfiguracaoAlertas", e);
         }
     }
 
     @Override
-    public boolean atualizar(ConfiguracaoAlertas c) {
+    public boolean atualizar(ConfiguracaoAlertas configuracao) {
         String sql = "UPDATE configuracao_alertas SET limiar_aviso = ?, limiar_excesso = ?, ativo = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, c.getLimiarAviso());
-            ps.setInt(2, c.getLimiarExcesso());
-            ps.setBoolean(3, c.isAtivo());
-            ps.setLong(4, c.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setInt(1, configuracao.getLimiarAviso());
+            instrucao.setInt(2, configuracao.getLimiarExcesso());
+            instrucao.setBoolean(3, configuracao.isAtivo());
+            instrucao.setLong(4, configuracao.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar ConfiguracaoAlertas", e);
         }
@@ -58,11 +58,11 @@ public class ConfiguracaoAlertasDaoImpl implements ConfiguracaoAlertasDao {
     @Override
     public Optional<ConfiguracaoAlertas> procurarPorId(Long id) {
         String sql = "SELECT id, membro_id, limiar_aviso, limiar_excesso, ativo FROM configuracao_alertas WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar ConfiguracaoAlertas por ID", e);
@@ -71,12 +71,22 @@ public class ConfiguracaoAlertasDaoImpl implements ConfiguracaoAlertasDao {
 
     @Override
     public Optional<ConfiguracaoAlertas> procurarPorMembro(Long membroId) {
+        return lerConfiguracao(membroId, null);
+    }
+
+    /** Reutiliza o membro do painel. Os limiares são sempre lidos da base de dados. */
+    public Optional<ConfiguracaoAlertas> lerParaPainel(Membro membro) {
+        return lerConfiguracao(membro.getId(), membro);
+    }
+
+    private Optional<ConfiguracaoAlertas> lerConfiguracao(Long membroId, Membro membro) {
         String sql = "SELECT id, membro_id, limiar_aviso, limiar_excesso, ativo FROM configuracao_alertas WHERE membro_id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, membroId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, membroId);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                if (!resultado.next()) return Optional.empty();
+                return Optional.of(membro == null ? mapear(resultado) : mapear(resultado, membro));
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar ConfiguracaoAlertas por Membro", e);
@@ -87,10 +97,10 @@ public class ConfiguracaoAlertasDaoImpl implements ConfiguracaoAlertasDao {
     public List<ConfiguracaoAlertas> listarTodos() {
         String sql = "SELECT id, membro_id, limiar_aviso, limiar_excesso, ativo FROM configuracao_alertas ORDER BY id";
         List<ConfiguracaoAlertas> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar ConfiguracaoAlertas", e);
@@ -100,24 +110,28 @@ public class ConfiguracaoAlertasDaoImpl implements ConfiguracaoAlertasDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "UPDATE configuracao_alertas SET ativo = FALSE WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao desativar ConfiguracaoAlertas", e);
         }
     }
 
-    private ConfiguracaoAlertas mapear(ResultSet rs) throws SQLException {
-        Membro membro = membroDao.procurarPorId(rs.getLong("membro_id"))
+    private ConfiguracaoAlertas mapear(ResultSet resultado) throws SQLException {
+        Membro membro = membroDao.procurarPorId(resultado.getLong("membro_id"))
                 .orElseThrow(() -> new DaoException("Membro não encontrado"));
+        return mapear(resultado, membro);
+    }
+
+    private ConfiguracaoAlertas mapear(ResultSet resultado, Membro membro) throws SQLException {
         return new ConfiguracaoAlertas(
-                rs.getLong("id"),
+                resultado.getLong("id"),
                 membro,
-                rs.getInt("limiar_aviso"),
-                rs.getInt("limiar_excesso"),
-                rs.getBoolean("ativo")
+                resultado.getInt("limiar_aviso"),
+                resultado.getInt("limiar_excesso"),
+                resultado.getBoolean("ativo")
         );
     }
 }

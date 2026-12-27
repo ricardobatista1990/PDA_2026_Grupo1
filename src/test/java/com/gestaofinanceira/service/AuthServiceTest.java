@@ -1,23 +1,25 @@
 package com.gestaofinanceira.service;
 
+import com.gestaofinanceira.model.agregado.PapelAgregado;
+import com.gestaofinanceira.model.membro.EstadoParticipacao;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
+import com.gestaofinanceira.model.utilizador.Utilizador;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import com.gestaofinanceira.model.agregado.PapelAgregado;
-import com.gestaofinanceira.model.membro.EstadoParticipacao;
-import com.gestaofinanceira.model.utilizador.TipoUtilizador;
-import com.gestaofinanceira.model.utilizador.Utilizador;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 
 class AuthServiceTest {
 
@@ -38,10 +40,10 @@ class AuthServiceTest {
         servico = new AuthService(tipoAdulto, papelGestor, estadoAtivo, relogio);
     }
 
-    private static void assertAdultoAtivo(Utilizador u) {
-        assertEquals(TipoUtilizador.DESIGNACAO_ADULTO, u.getTipoUtilizador().getDesignacao());
-        assertEquals("Adulto", u.getTipoUtilizador().getDescricao());
-        assertTrue(u.getTipoUtilizador().isAtivo());
+    private static void assertAdultoAtivo(Utilizador utilizador) {
+        assertEquals(TipoUtilizador.DESIGNACAO_ADULTO, utilizador.getTipoUtilizador().getDesignacao());
+        assertEquals("Adulto", utilizador.getTipoUtilizador().getDescricao());
+        assertTrue(utilizador.getTipoUtilizador().isAtivo());
     }
 
     // ---------- 1. Mutação das referências originais ----------
@@ -56,16 +58,16 @@ class AuthServiceTest {
 
         AuthService.ResultadoRegisto depois = servico.registarConta("Rui Costa", "rui@x.pt", PASSE);
 
-        for (Utilizador u : new Utilizador[] {
+        for (Utilizador utilizador : new Utilizador[] {
                 antes.getUtilizador(), depois.getUtilizador(),
                 servico.procurarPorEmail("ana@x.pt").orElseThrow(),
                 servico.procurarPorEmail("rui@x.pt").orElseThrow()}) {
-            assertAdultoAtivo(u);
-            assertNotEquals(TipoUtilizador.DESIGNACAO_ADMINISTRADOR, u.getTipoUtilizador().getDesignacao());
+            assertAdultoAtivo(utilizador);
+            assertNotEquals(TipoUtilizador.DESIGNACAO_ADMINISTRADOR, utilizador.getTipoUtilizador().getDesignacao());
         }
         servico.listarUtilizadores().forEach(AuthServiceTest::assertAdultoAtivo);
 
-        var sessao = servico.iniciarSessao("ana@x.pt", PASSE);
+        Sessao sessao = servico.iniciarSessao("ana@x.pt", PASSE);
         assertAdultoAtivo(sessao.getUtilizador());
         assertEquals(TipoUtilizador.DESIGNACAO_ADULTO,
                 sessao.getUtilizador().getTipoUtilizador().getDesignacao());
@@ -80,28 +82,28 @@ class AuthServiceTest {
         estadoAtivo.setDescricao("Outro");
 
         // Se o catálogo interno partilhasse as referências, validarCatalogo falharia.
-        AuthService.ResultadoRegisto r = servico.registarConta("Ana Silva", "ana@x.pt", PASSE);
-        assertAdultoAtivo(r.getUtilizador());
-        assertSame(r.getUtilizador(), r.getMembro().getUtilizador());
+        AuthService.ResultadoRegisto resultadoRegisto = servico.registarConta("Ana Silva", "ana@x.pt", PASSE);
+        assertAdultoAtivo(resultadoRegisto.getUtilizador());
+        assertSame(resultadoRegisto.getUtilizador(), resultadoRegisto.getMembro().getUtilizador());
     }
 
     // ---------- 2. Fluxo autorizado do catálogo ----------
 
     @Test
     void desativarCatalogoPorFluxoAutorizadoInvalidaSessaoEBloqueiaAcessos() {
-        AuthService.ResultadoRegisto r = servico.registarConta("Ana Silva", "ana@x.pt", PASSE);
+        AuthService.ResultadoRegisto resultadoRegisto = servico.registarConta("Ana Silva", "ana@x.pt", PASSE);
         servico.iniciarSessao("ana@x.pt", PASSE);
         assertTrue(servico.temSessaoAtiva());
 
         TipoUtilizador novo = new TipoUtilizador(1L, TipoUtilizador.DESIGNACAO_ADULTO, "Adulto", false);
         servico.atualizarCatalogoTipoAdulto(novo);
 
-        assertFalse(r.getUtilizador().getTipoUtilizador().isAtivo());
+        assertFalse(resultadoRegisto.getUtilizador().getTipoUtilizador().isAtivo());
         assertFalse(servico.temSessaoAtiva());
         assertThrows(IllegalStateException.class, () -> servico.iniciarSessao("ana@x.pt", PASSE));
         assertThrows(IllegalStateException.class, () -> servico.registarConta("Rui Costa", "rui@x.pt", PASSE));
         assertThrows(SecurityException.class, () -> servico.editarPerfil(
-                r.getUtilizador(), PASSE, "Ana Nova", "ana@x.pt", null, null));
+                resultadoRegisto.getUtilizador(), PASSE, "Ana Nova", "ana@x.pt", null, null));
     }
 
     @Test
@@ -117,17 +119,17 @@ class AuthServiceTest {
 
     @Test
     void contaRegistadaProtegeTipoEstadoBloqueioEPerfil() {
-        Utilizador u = servico.registarConta("Ana Silva", "ana@x.pt", "123456789", PASSE).getUtilizador();
+        Utilizador utilizador = servico.registarConta("Ana Silva", "ana@x.pt", "123456789", PASSE).getUtilizador();
 
         assertThrows(UnsupportedOperationException.class,
-                () -> u.getTipoUtilizador().setDesignacao("Administrador"));
-        assertThrows(IllegalStateException.class, u::desativar);
-        assertThrows(IllegalStateException.class, () -> u.setAtivo(false));
-        assertThrows(IllegalStateException.class, u::desbloquear);
-        assertThrows(IllegalStateException.class, () -> u.setBloqueado(false));
-        assertThrows(SecurityException.class, () -> u.setNome("Outro"));
-        assertThrows(SecurityException.class, () -> u.setNif("987654321"));
-        assertThrows(SecurityException.class, () -> u.setEmail("outro@x.pt"));
+                () -> utilizador.getTipoUtilizador().setDesignacao("Administrador"));
+        assertThrows(IllegalStateException.class, utilizador::desativar);
+        assertThrows(IllegalStateException.class, () -> utilizador.setAtivo(false));
+        assertThrows(IllegalStateException.class, utilizador::desbloquear);
+        assertThrows(IllegalStateException.class, () -> utilizador.setBloqueado(false));
+        assertThrows(SecurityException.class, () -> utilizador.setNome("Outro"));
+        assertThrows(SecurityException.class, () -> utilizador.setNif("987654321"));
+        assertThrows(SecurityException.class, () -> utilizador.setEmail("outro@x.pt"));
     }
 
     @Test
@@ -135,12 +137,12 @@ class AuthServiceTest {
         servico.registarConta("Ana Silva", "ana@x.pt", PASSE);
 
         assertThrows(IllegalStateException.class, () -> servico.terminarSessao());
-        var sessao = servico.iniciarSessao(" ANA@x.pt ", PASSE);
+        Sessao sessao = servico.iniciarSessao(" ANA@x.pt ", PASSE);
         assertTrue(sessao.isAtiva());
         assertTrue(servico.temSessaoAtiva());
         assertThrows(IllegalStateException.class, () -> servico.iniciarSessao("ana@x.pt", PASSE));
 
-        var encerrada = servico.terminarSessao();
+        Sessao encerrada = servico.terminarSessao();
         assertSame(sessao, encerrada);
         assertFalse(encerrada.isAtiva());
         assertFalse(servico.temSessaoAtiva());
@@ -164,8 +166,8 @@ class AuthServiceTest {
 
     @Test
     void bloqueioAdministrativoNaoExpira() {
-        Utilizador u = servico.registarConta("Ana Silva", "ana@x.pt", PASSE).getUtilizador();
-        u.bloquear();
+        Utilizador utilizador = servico.registarConta("Ana Silva", "ana@x.pt", PASSE).getUtilizador();
+        utilizador.bloquear();
 
         relogio.avancar(Duration.ofDays(2));
         assertThrows(IllegalStateException.class, () -> servico.iniciarSessao("ana@x.pt", PASSE));
@@ -173,14 +175,14 @@ class AuthServiceTest {
 
     @Test
     void editarPerfilExigePalavraPasseCorreta() {
-        Utilizador u = servico.registarConta("Ana Silva", "ana@x.pt", PASSE).getUtilizador();
+        Utilizador utilizador = servico.registarConta("Ana Silva", "ana@x.pt", PASSE).getUtilizador();
 
         assertThrows(SecurityException.class, () -> servico.editarPerfil(
-                u, "errada123", "Ana Nova", "ana@x.pt", null, null));
-        assertEquals("Ana Silva", u.getNome());
+                utilizador, "errada123", "Ana Nova", "ana@x.pt", null, null));
+        assertEquals("Ana Silva", utilizador.getNome());
 
-        servico.editarPerfil(u, PASSE, "Ana Nova", "nova@x.pt", null, null);
-        assertEquals("Ana Nova", u.getNome());
+        servico.editarPerfil(utilizador, PASSE, "Ana Nova", "nova@x.pt", null, null);
+        assertEquals("Ana Nova", utilizador.getNome());
         assertTrue(servico.existeEmail("nova@x.pt"));
         assertFalse(servico.existeEmail("ana@x.pt"));
     }

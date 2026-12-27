@@ -12,31 +12,31 @@ import java.util.Optional;
 public class PapelAgregadoDaoImpl implements PapelAgregadoDao {
 
     @Override
-    public PapelAgregado inserir(PapelAgregado p) {
+    public PapelAgregado inserir(PapelAgregado papelAgregado) {
         String sql = "INSERT INTO papel_agregado (designacao, descricao) VALUES (?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, p.getDesignacao());
-            ps.setString(2, p.getDescricao());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) p.setId(rs.getLong(1));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setString(1, papelAgregado.getDesignacao());
+            instrucao.setString(2, papelAgregado.getDescricao());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (resultado.next()) papelAgregado.setId(resultado.getLong(1));
             }
-            return p;
+            return papelAgregado;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir PapelAgregado", e);
         }
     }
 
     @Override
-    public boolean atualizar(PapelAgregado p) {
+    public boolean atualizar(PapelAgregado papelAgregado) {
         String sql = "UPDATE papel_agregado SET designacao = ?, descricao = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, p.getDesignacao());
-            ps.setString(2, p.getDescricao());
-            ps.setLong(3, p.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, papelAgregado.getDesignacao());
+            instrucao.setString(2, papelAgregado.getDescricao());
+            instrucao.setLong(3, papelAgregado.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar PapelAgregado", e);
         }
@@ -45,11 +45,11 @@ public class PapelAgregadoDaoImpl implements PapelAgregadoDao {
     @Override
     public Optional<PapelAgregado> procurarPorId(Long id) {
         String sql = "SELECT id, designacao, descricao FROM papel_agregado WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar PapelAgregado por ID", e);
@@ -59,11 +59,11 @@ public class PapelAgregadoDaoImpl implements PapelAgregadoDao {
     @Override
     public Optional<PapelAgregado> procurarPorDesignacao(String designacao) {
         String sql = "SELECT id, designacao, descricao FROM papel_agregado WHERE designacao = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, designacao);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, designacao);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar PapelAgregado por designação", e);
@@ -74,10 +74,10 @@ public class PapelAgregadoDaoImpl implements PapelAgregadoDao {
     public List<PapelAgregado> listarTodos() {
         String sql = "SELECT id, designacao, descricao FROM papel_agregado ORDER BY id";
         List<PapelAgregado> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar PapelAgregado", e);
@@ -87,20 +87,20 @@ public class PapelAgregadoDaoImpl implements PapelAgregadoDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "DELETE FROM papel_agregado WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao eliminar PapelAgregado", e);
         }
     }
 
-    private PapelAgregado mapear(ResultSet rs) throws SQLException {
+    private PapelAgregado mapear(ResultSet resultado) throws SQLException {
         return new PapelAgregado(
-                rs.getLong("id"),
-                rs.getString("designacao"),
-                rs.getString("descricao")
+                resultado.getLong("id"),
+                resultado.getString("designacao"),
+                resultado.getString("descricao")
         );
     }
 }

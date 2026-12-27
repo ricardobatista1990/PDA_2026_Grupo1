@@ -12,31 +12,31 @@ import java.util.Optional;
 public class TipoRubricaDaoImpl implements TipoRubricaDao {
 
     @Override
-    public TipoRubrica inserir(TipoRubrica t) {
+    public TipoRubrica inserir(TipoRubrica tipoRubrica) {
         String sql = "INSERT INTO tipo_rubrica (designacao, descricao) VALUES (?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, designacaoParaSql(t.getDesignacao()));
-            ps.setString(2, t.getDescricao());
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) t.setId(rs.getLong(1));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instrucao.setString(1, designacaoParaSql(tipoRubrica.getDesignacao()));
+            instrucao.setString(2, tipoRubrica.getDescricao());
+            instrucao.executeUpdate();
+            try (ResultSet resultado = instrucao.getGeneratedKeys()) {
+                if (resultado.next()) tipoRubrica.setId(resultado.getLong(1));
             }
-            return t;
+            return tipoRubrica;
         } catch (SQLException e) {
             throw new DaoException("Erro ao inserir TipoRubrica", e);
         }
     }
 
     @Override
-    public boolean atualizar(TipoRubrica t) {
+    public boolean atualizar(TipoRubrica tipoRubrica) {
         String sql = "UPDATE tipo_rubrica SET designacao = ?, descricao = ? WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, designacaoParaSql(t.getDesignacao()));
-            ps.setString(2, t.getDescricao());
-            ps.setLong(3, t.getId());
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, designacaoParaSql(tipoRubrica.getDesignacao()));
+            instrucao.setString(2, tipoRubrica.getDescricao());
+            instrucao.setLong(3, tipoRubrica.getId());
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao atualizar TipoRubrica", e);
         }
@@ -45,11 +45,11 @@ public class TipoRubricaDaoImpl implements TipoRubricaDao {
     @Override
     public Optional<TipoRubrica> procurarPorId(Long id) {
         String sql = "SELECT id, designacao, descricao FROM tipo_rubrica WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar TipoRubrica por ID", e);
@@ -61,12 +61,12 @@ public class TipoRubricaDaoImpl implements TipoRubricaDao {
         // O SQL guarda 'Despesa' ou 'Rendimento', enquanto o modelo normaliza 'Despesa' -> 'Gasto'
         String termoSql = TipoRubrica.GASTO.equalsIgnoreCase(designacao) ? "Despesa" : designacao;
         String sql = "SELECT id, designacao, descricao FROM tipo_rubrica WHERE designacao = ? OR designacao = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, designacao);
-            ps.setString(2, termoSql);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapear(rs)) : Optional.empty();
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setString(1, designacao);
+            instrucao.setString(2, termoSql);
+            try (ResultSet resultado = instrucao.executeQuery()) {
+                return resultado.next() ? Optional.of(mapear(resultado)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new DaoException("Erro ao procurar TipoRubrica por designação", e);
@@ -77,10 +77,10 @@ public class TipoRubricaDaoImpl implements TipoRubricaDao {
     public List<TipoRubrica> listarTodos() {
         String sql = "SELECT id, designacao, descricao FROM tipo_rubrica ORDER BY id";
         List<TipoRubrica> lista = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) lista.add(mapear(rs));
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql);
+             ResultSet resultado = instrucao.executeQuery()) {
+            while (resultado.next()) lista.add(mapear(resultado));
             return lista;
         } catch (SQLException e) {
             throw new DaoException("Erro ao listar TipoRubrica", e);
@@ -90,10 +90,10 @@ public class TipoRubricaDaoImpl implements TipoRubricaDao {
     @Override
     public boolean eliminar(Long id) {
         String sql = "DELETE FROM tipo_rubrica WHERE id = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection ligacao = DatabaseConnection.getConnection();
+             PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
+            instrucao.setLong(1, id);
+            return instrucao.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DaoException("Erro ao eliminar TipoRubrica", e);
         }
@@ -104,11 +104,11 @@ public class TipoRubricaDaoImpl implements TipoRubricaDao {
         return TipoRubrica.GASTO.equalsIgnoreCase(designacao) ? "Despesa" : designacao;
     }
 
-    private TipoRubrica mapear(ResultSet rs) throws SQLException {
+    private TipoRubrica mapear(ResultSet resultado) throws SQLException {
         return new TipoRubrica(
-                rs.getLong("id"),
-                rs.getString("designacao"),
-                rs.getString("descricao")
+                resultado.getLong("id"),
+                resultado.getString("designacao"),
+                resultado.getString("descricao")
         );
     }
 }

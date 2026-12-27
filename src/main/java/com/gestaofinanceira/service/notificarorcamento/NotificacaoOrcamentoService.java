@@ -1,12 +1,11 @@
 package com.gestaofinanceira.service.notificarorcamento;
 
-import com.gestaofinanceira.service.NotificacaoService;
-import com.gestaofinanceira.service.CatalogoNotificacoes;
-import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.notificacao.TemplateNotificacao;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+import com.gestaofinanceira.service.CatalogoNotificacoes;
+import com.gestaofinanceira.service.NotificacaoService;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -18,11 +17,11 @@ import java.util.Map;
  * Notificar os membros do orçamento anual (PK2 · UC08).
  * <p>
  * Incluído no UC07 (definir/confirmar), UC15 (editar) e UC16 (eliminar): o sistema avisa
- * <b>todos</b> os membros do agregado. Cada situação usa o seu template (tabela
+ * os destinatários elegíveis do agregado. Cada situação usa o seu template (tabela
  * {@code template_notificacao}, ligada a {@code tipo_notificacao} — M12).
  * <p>
  * Marcadores que os templates podem usar: {@code {nome}}, {@code {agregado}} e {@code {ano}}.
- * O envio é feito pelo {@link NotificacaoService} (nesta fase, sem SMTP).
+ * O envio é feito pelo {@link NotificacaoService}.
  */
 public class NotificacaoOrcamentoService {
 
@@ -57,12 +56,19 @@ public class NotificacaoOrcamentoService {
     /** Liga os três eventos aos templates que a equipa identificou no catálogo. */
     public static NotificacaoOrcamentoService comTemplatesGuardados(NotificacaoService notificacoes,
             String assuntoDefinicao, String assuntoEdicao, String assuntoEliminacao) {
-        var catalogo = new CatalogoNotificacoes();
+        List<TemplateNotificacao> ativos = new CatalogoNotificacoes().listarAtivos(CatalogoNotificacoes.TIPO_ORCAMENTO);
+        return comTemplatesGuardados(notificacoes, ativos, assuntoDefinicao, assuntoEdicao, assuntoEliminacao);
+    }
+
+    /** Seleciona os modelos já lidos, sem precisar de manter uma ligação aberta durante o envio. */
+    public static NotificacaoOrcamentoService comTemplatesGuardados(NotificacaoService notificacoes,
+            List<TemplateNotificacao> ativos, String assuntoDefinicao, String assuntoEdicao, String assuntoEliminacao) {
         String tipo = CatalogoNotificacoes.TIPO_ORCAMENTO;
-        var definicao = catalogo.exigirTemplate(tipo, assuntoDefinicao);
-        var edicao = catalogo.exigirTemplate(tipo, assuntoEdicao);
-        var eliminacao = catalogo.exigirTemplate(tipo, assuntoEliminacao);
-        if (definicao.getId().equals(edicao.getId()) || definicao.getId().equals(eliminacao.getId())
+        TemplateNotificacao definicao = CatalogoNotificacoes.exigirTemplate(ativos, tipo, assuntoDefinicao);
+        TemplateNotificacao edicao = CatalogoNotificacoes.exigirTemplate(ativos, tipo, assuntoEdicao);
+        TemplateNotificacao eliminacao = CatalogoNotificacoes.exigirTemplate(ativos, tipo, assuntoEliminacao);
+        if (definicao.getId() == null || edicao.getId() == null || eliminacao.getId() == null
+                || definicao.getId().equals(edicao.getId()) || definicao.getId().equals(eliminacao.getId())
                 || edicao.getId().equals(eliminacao.getId())) {
             throw new IllegalArgumentException("É necessário um template distinto para cada evento do orçamento.");
         }
@@ -85,12 +91,8 @@ public class NotificacaoOrcamentoService {
     }
 
     /**
-     * Quem recebe: os membros <b>deste agregado</b> que ainda lá estão, com conta ativa. Cada e-mail recebe
-     * só uma mensagem.
-     * <p>
-     * "Ainda lá estão" quer dizer estado de participação <b>Pendente</b> ou <b>Ativa</b> e sem data de saída.
-     * Os estados <b>Saiu</b> e <b>Removido</b>, um estado em falta ou desconhecido, ficam sempre de fora,
-     * mesmo que a data de saída ainda não tenha sido registada.
+     * Avisa os adultos ativos do agregado e os que já aceitaram o convite e aguardam o orçamento.
+     * Cada endereço recebe apenas uma mensagem.
      */
     public static List<Membro> destinatarios(OrcamentoAnual orcamento, List<Membro> membros) {
         if (orcamento == null || membros == null) {
@@ -99,9 +101,11 @@ public class NotificacaoOrcamentoService {
         List<Membro> resultado = new ArrayList<>();
         List<String> emailsJaIncluidos = new ArrayList<>();
         for (Membro membro : membros) {
-            if (membro == null || !participacaoEmCurso(membro) || !mesmo(membro.getAgregado(), orcamento.getAgregado())) {
+            if (membro == null || !mesmo(membro.getAgregado(), orcamento.getAgregado())) {
                 continue;
             }
+            boolean adultoAtivo = membro.isAtivo() && membro.isAdultoNoAgregado();
+            if (!adultoAtivo && !membro.aguardaPropostaOrcamento()) continue;
             Utilizador utilizador = membro.getUtilizador();
             if (utilizador == null || !utilizador.isAtivo() || utilizador.getEmail() == null) {
                 continue;
@@ -127,20 +131,6 @@ public class NotificacaoOrcamentoService {
             enviados.add(notificacaoService.enviarEmail(utilizador.getEmail(), template, valores));
         }
         return enviados;
-    }
-
-    /** Pendente ou Ativa, sem data de saída. Qualquer outro estado (Saiu, Removido, nulo) fica de fora. */
-    private static boolean participacaoEmCurso(Membro membro) {
-        if (membro.getDataSaida() != null) {
-            return false;
-        }
-        EstadoParticipacao estado = membro.getEstadoParticipacao();
-        if (estado == null || estado.getDesignacao() == null) {
-            return false;
-        }
-        String designacao = estado.getDesignacao().trim();
-        return EstadoParticipacao.DESIGNACAO_ATIVA.equalsIgnoreCase(designacao)
-                || EstadoParticipacao.DESIGNACAO_PENDENTE.equalsIgnoreCase(designacao);
     }
 
     private static void validarTemplate(TemplateNotificacao template, String situacao) {

@@ -5,15 +5,17 @@ import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.text.PDFTextStripper;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,16 +27,22 @@ class OrcamentoPdfTest {
 
     @Test
     void gravaApenasOPlanoEscolhidoComOuSemReparticao(@TempDir Path pasta) throws Exception {
-        var linha = new LinhaOrcamento(plano, new Rubrica("Alimentação", tipo), new BigDecimal("1000.00"));
-        var anterior = new OrcamentoAnual(casa, 2025);
-        var outra = new LinhaOrcamento(anterior, new Rubrica("Transportes", tipo), BigDecimal.TEN);
+        LinhaOrcamento linha = new LinhaOrcamento(plano, new Rubrica("Alimentação", tipo), new BigDecimal("1000.00"));
+        OrcamentoAnual anterior = new OrcamentoAnual(casa, 2025);
+        LinhaOrcamento outra = new LinhaOrcamento(anterior, new Rubrica("Transportes", tipo), BigDecimal.TEN);
         for (boolean mensal : List.of(false, true)) {
-            var pdf = servico.gerarPdf(plano, List.of(outra, linha), mensal);
-            var ficheiro = servico.guardarPdf(pdf, pasta.resolve("plano.pdf"));
-            try (var documento = Loader.loadPDF(ficheiro.toFile())) {
+            byte[] pdf = servico.gerarPdf(plano, List.of(outra, linha), mensal);
+            Path ficheiro = servico.guardarPdf(pdf, pasta.resolve("plano.pdf"));
+            try (PDDocument documento = Loader.loadPDF(ficheiro.toFile())) {
                 String texto = new PDFTextStripper().getText(documento);
                 assertTrue(texto.contains("Orçamento de 2026"));
+                assertTrue(texto.contains("Categoria"));
+                assertTrue(texto.contains("Tipo"));
+                assertTrue(texto.contains("Orçamentado (€)"));
+                assertFalse(texto.contains("Previsão"));
+                assertEquals(mensal, texto.contains("repartição mensal"));
                 assertTrue(texto.contains("Alimentação"));
+                assertTrue(texto.contains("Gasto"));
                 assertTrue(texto.contains("1000,00 €"));
                 assertFalse(texto.contains("Transportes"));
                 assertEquals(mensal, texto.contains("Jan"));
@@ -43,41 +51,35 @@ class OrcamentoPdfTest {
                 assertEquals(mensal, texto.contains("83,33"));
             }
         }
-        assertThrows(IllegalArgumentException.class, () -> servico.gerarPdf(plano, List.of(outra), true));
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> servico.gerarPdf(plano, List.of(outra), true));
+        assertEquals("Sem categorias para exportar.", erro.getMessage());
         assertTrue(servico.exportarOrcamentos(List.of(plano), List.of(outra, linha), false)
                 .endsWith("2026;Rascunho;Alimentação;Gasto;1000,00\r\n"));
     }
 
     @Test
-    void cabecalhoSegueEstadoETotaisDoPlano() throws Exception {
-        var entrada = new TipoRubrica(2L, "Rendimento", "Entradas");
-        var linhas = List.of(new LinhaOrcamento(plano, new Rubrica("Salário", entrada), BigDecimal.valueOf(800)),
-                new LinhaOrcamento(plano, new Rubrica("Casa", tipo), BigDecimal.valueOf(350)));
-        for (String estado : List.of("Rascunho", "Confirmado", "Fechado")) {
-            if (estado.equals("Confirmado")) plano.confirmar();
-            if (estado.equals("Fechado")) plano.fecharAno();
-            try (var pdf = Loader.loadPDF(servico.gerarPdf(plano, linhas, false))) {
-                var texto = new PDFTextStripper().getText(pdf);
-                assertTrue(texto.contains("margem."));
-                assertTrue(texto.contains(estado));
-                var normalizado = texto.replaceAll("\\s+", " ");
-                assertTrue(normalizado.contains("Rendimentos anuais 800,00 €"), texto);
-                assertTrue(normalizado.contains("Gastos anuais 350,00 €"), texto);
-                assertTrue(normalizado.contains("Saldo anual 450,00 €"), texto);
-            }
+    void csvMantemAOrdemDasColunasComESemMeses() {
+        LinhaOrcamento linha = new LinhaOrcamento(plano, new Rubrica("Outras despesas", tipo), BigDecimal.TEN);
+        for (boolean mensal : List.of(false, true)) {
+            String csv = servico.exportarOrcamentos(List.of(plano), List.of(linha), mensal);
+            String meses = mensal ? ";Jan;Fev;Mar;Abr;Mai;Jun;Jul;Ago;Set;Out;Nov;Dez" : "";
+            assertEquals("\uFEFFAno;Estado;Categoria;Tipo;Orçamentado" + meses, csv.lines().findFirst().orElseThrow());
+            assertTrue(csv.contains("2026;Rascunho;Outras despesas;Gasto;10,00"));
         }
     }
 
     @Test
     void paginaSemPerderRubricasNemValoresGrandes() throws Exception {
-        var linhas = new ArrayList<LinhaOrcamento>();
+        ArrayList<LinhaOrcamento> linhas = new ArrayList<LinhaOrcamento>();
         for (int i = 0; i < 21; i++) {
-            var rubrica = new Rubrica("Rubrica " + i + " " + "W".repeat(80), tipo);
+            Rubrica rubrica = new Rubrica("Rubrica " + i + " " + "W".repeat(80), tipo);
             linhas.add(new LinhaOrcamento(plano, rubrica, LinhaOrcamento.VALOR_MAXIMO));
         }
-        try (var documento = Loader.loadPDF(servico.gerarPdf(plano, linhas, true))) {
+        try (PDDocument documento = Loader.loadPDF(servico.gerarPdf(plano, linhas, true))) {
             assertTrue(documento.getNumberOfPages() > 1);
             String texto = new PDFTextStripper().getText(documento);
+            assertEquals(documento.getNumberOfPages(), texto.split("Orçamentado", -1).length - 1);
             assertEquals(21, texto.split("9999999999,99 €", -1).length - 1);
             assertTrue(texto.contains("Rubrica 20"));
             assertTrue(texto.contains("Página " + documento.getNumberOfPages()));

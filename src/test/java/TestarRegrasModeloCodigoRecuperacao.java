@@ -1,5 +1,6 @@
 import com.gestaofinanceira.model.utilizador.CodigoRecuperacao;
 import com.gestaofinanceira.model.utilizador.Utilizador;
+
 import java.time.LocalDateTime;
 
 /** Testes unitários das regras de validade e das transições de estado do código. Não usa a BD. */

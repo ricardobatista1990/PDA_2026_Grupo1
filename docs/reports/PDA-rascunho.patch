@@ -1,0 +1,990 @@
+diff --git a/src/main/java/com/gestaofinanceira/controller/orcamento/OrcamentoService.java b/src/main/java/com/gestaofinanceira/controller/orcamento/OrcamentoService.java
+index 1ff1bf9..87a454f 100644
+--- a/src/main/java/com/gestaofinanceira/controller/orcamento/OrcamentoService.java
++++ b/src/main/java/com/gestaofinanceira/controller/orcamento/OrcamentoService.java
+@@ -24,4 +24,5 @@ import com.gestaofinanceira.service.Sessao;
+ import java.math.BigDecimal;
+ import java.util.ArrayList;
++import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+@@ -102,4 +103,105 @@ public final class OrcamentoService {
+     }
+
++    /** Cópia independente das linhas mutáveis do editor. Uma nova linha ainda não tem ID. */
++    public record ValorLinha(Long linhaId, Long rubricaId, BigDecimal valor, BigDecimal percentagem) {
++        private static ValorLinha de(LinhaOrcamento linha) {
++            return new ValorLinha(linha.getId(), linha.getRubrica().getId(),
++                    linha.getValorPrevisto(), linha.getPercentagemRendimento());
++        }
++    }
++
++    public static List<ValorLinha> valores(List<LinhaOrcamento> linhas) {
++        return linhas.stream().map(ValorLinha::de).toList();
++    }
++
++    private enum AcaoEdicao { GUARDAR, CONFIRMAR, DESATIVAR }
++
++    /** Grava as diferenças do rascunho e, se pedido, confirma o plano na mesma transação. */
++    public OrcamentoAnual guardarEdicao(Long agregadoId, Long orcamentoId, List<ValorLinha> originais,
++                                         List<ValorLinha> finais, boolean confirmar) {
++        return concluirEdicao(agregadoId, orcamentoId, originais, finais,
++                confirmar ? AcaoEdicao.CONFIRMAR : AcaoEdicao.GUARDAR);
++    }
++
++    /** Conserva as alterações pendentes para quando o gestor voltar a ativar o rascunho. */
++    public OrcamentoAnual desativarEdicao(Long agregadoId, Long orcamentoId, List<ValorLinha> originais,
++                                          List<ValorLinha> finais) {
++        return concluirEdicao(agregadoId, orcamentoId, originais, finais, AcaoEdicao.DESATIVAR);
++    }
++
++    private OrcamentoAnual concluirEdicao(Long agregadoId, Long orcamentoId, List<ValorLinha> originais,
++                                          List<ValorLinha> finais, AcaoEdicao acao) {
++        exigirAutenticacao();
++        Map<Long, ValorLinha> aoAbrir = porCategoria(originais);
++        Map<Long, ValorLinha> pretendidas = porCategoria(finais);
++        return DatabaseConnection.inTransaction(() -> {
++            // Bloquear primeiro para ler as linhas já com as alterações da transação anterior.
++            bloquearAgregado(Objects.requireNonNull(agregadoId, "Indica o agregado."));
++            OrcamentoAnual plano = carregarOrcamento(orcamentoId, true);
++            if (!agregadoId.equals(plano.getAgregado().getId())) {
++                throw new SecurityException("O orçamento não pertence ao agregado selecionado.");
++            }
++            exigirEmPreparacao(plano);
++            if (plano.isFechado()) throw new IllegalStateException("O orçamento já foi fechado.");
++
++            List<Rubrica> catalogo = rubricaDao.listarTodos();
++            List<LinhaOrcamento> atuais = linhaDao.listarPorOrcamentos(List.of(plano), catalogo).get(orcamentoId);
++            if (!aoAbrir.equals(porCategoria(valores(atuais)))) {
++                throw new IllegalStateException("O orçamento foi alterado noutra sessão. "
++                        + "As tuas alterações não foram guardadas. Revê os valores antes de continuar.");
++            }
++            List<LinhaOrcamento> resultado = aplicarEdicao(plano, atuais, pretendidas, catalogo);
++            if (acao == AcaoEdicao.CONFIRMAR) confirmarOrcamento(plano, resultado);
++            if (acao == AcaoEdicao.DESATIVAR) eliminarOrcamento(plano);
++            if (acao != AcaoEdicao.GUARDAR && !orcamentoDao.atualizar(plano)) {
++                throw new DaoException("O orçamento deixou de existir.");
++            }
++            return plano;
++        });
++    }
++
++    private static Map<Long, ValorLinha> porCategoria(List<ValorLinha> linhas) {
++        Map<Long, ValorLinha> categorias = new LinkedHashMap<>();
++        for (ValorLinha linha : linhas) {
++            if (linha.rubricaId() == null || linha.valor() == null) {
++                throw new IllegalArgumentException("Indica a categoria e o valor anual.");
++            }
++            if (categorias.put(linha.rubricaId(), linha) != null) {
++                throw new IllegalArgumentException("Uma categoria só pode aparecer uma vez no orçamento.");
++            }
++        }
++        return categorias;
++    }
++
++    private List<LinhaOrcamento> aplicarEdicao(OrcamentoAnual plano, List<LinhaOrcamento> atuais,
++            Map<Long, ValorLinha> pretendidas, List<Rubrica> catalogo) {
++        List<LinhaOrcamento> resultado = new ArrayList<>();
++        for (LinhaOrcamento linha : atuais) {
++            ValorLinha nova = pretendidas.remove(linha.getRubrica().getId());
++            if (nova == null) {
++                if (!linhaDao.eliminar(linha.getId())) throw new DaoException("A linha deixou de existir.");
++                continue;
++            }
++            if (nova.linhaId() != null && !nova.linhaId().equals(linha.getId())) {
++                throw new IllegalArgumentException("A linha não corresponde à categoria do orçamento.");
++            }
++            // Retirar e repor a mesma categoria no editor conserva a identidade da linha.
++            ValorLinha anterior = ValorLinha.de(linha);
++            linha.setValorPrevisto(nova.valor());
++            linha.setPercentagemRendimento(nova.percentagem());
++            if (!anterior.equals(ValorLinha.de(linha)) && !linhaDao.atualizar(linha)) {
++                throw new DaoException("A linha deixou de existir.");
++            }
++            resultado.add(linha);
++        }
++        for (ValorLinha nova : pretendidas.values()) {
++            if (nova.linhaId() != null) throw new IllegalArgumentException("A linha não pertence ao orçamento.");
++            Rubrica rubrica = catalogo.stream().filter(r -> nova.rubricaId().equals(r.getId())).findFirst()
++                    .orElseThrow(() -> new IllegalArgumentException("A categoria já não existe."));
++            resultado.add(linhaDao.inserir(new LinhaOrcamento(plano, rubrica, nova.valor(), nova.percentagem())));
++        }
++        return resultado;
++    }
++
+     public List<OrcamentoAnual> consultarOrcamentos(Long agregadoId) {
+         return DatabaseConnection.inTransaction(() -> {
+diff --git a/src/main/java/com/gestaofinanceira/controller/orcamento/RascunhoOrcamento.java b/src/main/java/com/gestaofinanceira/controller/orcamento/RascunhoOrcamento.java
+new file mode 100644
+index 0000000..c15af45
+--- /dev/null
++++ b/src/main/java/com/gestaofinanceira/controller/orcamento/RascunhoOrcamento.java
+@@ -0,0 +1,83 @@
++package com.gestaofinanceira.controller.orcamento;
++
++import com.gestaofinanceira.controller.orcamento.OrcamentoService.ValorLinha;
++import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
++import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
++import com.gestaofinanceira.model.rubrica.Rubrica;
++
++import java.math.BigDecimal;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++
++/** Edição de uma única abertura. Substituir uma linha nunca modifica a que foi lida. */
++public final class RascunhoOrcamento {
++    private final OrcamentoAnual plano;
++    private final Map<Rubrica, LinhaOrcamento> iniciais = new LinkedHashMap<>();
++    private final Map<Rubrica, LinhaOrcamento> atuais = new LinkedHashMap<>();
++    private final List<ValorLinha> originais;
++
++    public RascunhoOrcamento(OrcamentoAnual plano, List<LinhaOrcamento> linhas) {
++        this.plano = plano;
++        exigirEdicao();
++        originais = OrcamentoService.valores(linhas);
++        for (LinhaOrcamento linha : linhas) iniciais.put(linha.getRubrica(), linha);
++        atuais.putAll(iniciais);
++    }
++
++    public List<ValorLinha> originais() {
++        return originais;
++    }
++
++    public List<LinhaOrcamento> linhas() {
++        return List.copyOf(atuais.values());
++    }
++
++    public LinhaOrcamento linha(Rubrica rubrica) {
++        return atuais.get(rubrica);
++    }
++
++    public void definir(Rubrica rubrica, BigDecimal valor) {
++        substituir(rubrica, valor, null);
++    }
++
++    public void importar(List<LinhaOrcamento> novas) {
++        for (LinhaOrcamento nova : novas) {
++            if (!atuais.containsKey(nova.getRubrica())) {
++                substituir(nova.getRubrica(), nova.getValorPrevisto(), nova.getPercentagemRendimento());
++            }
++        }
++    }
++
++    private void exigirEdicao() {
++        if (!plano.isEditavel() || plano.isConfirmado()) {
++            throw new IllegalStateException("O orçamento já não permite edição.");
++        }
++    }
++
++    private void substituir(Rubrica rubrica, BigDecimal valor, BigDecimal percentagem) {
++        exigirEdicao();
++        // Retirar e voltar a incluir a categoria conserva a identidade e a percentagem originais.
++        LinhaOrcamento base = atuais.getOrDefault(rubrica, iniciais.get(rubrica));
++        LinhaOrcamento nova = base == null
++                ? new LinhaOrcamento(plano, rubrica, valor, percentagem)
++                : new LinhaOrcamento(base.getId(), plano, rubrica, valor, base.getPercentagemRendimento());
++        atuais.put(rubrica, nova);
++    }
++
++    public void retirar(Rubrica rubrica) {
++        exigirEdicao();
++        atuais.remove(rubrica);
++    }
++
++    public boolean alterado() {
++        if (!iniciais.keySet().equals(atuais.keySet())) return true;
++        for (LinhaOrcamento antes : iniciais.values()) {
++            LinhaOrcamento agora = atuais.get(antes.getRubrica());
++            if (!antes.getValorPrevisto().equals(agora.getValorPrevisto())
++                    || !Objects.equals(antes.getPercentagemRendimento(), agora.getPercentagemRendimento())) return true;
++        }
++        return false;
++    }
++}
+diff --git a/src/main/java/com/gestaofinanceira/service/AvisosFinanceiros.java b/src/main/java/com/gestaofinanceira/service/AvisosFinanceiros.java
+index a4f5565..8b621bc 100644
+--- a/src/main/java/com/gestaofinanceira/service/AvisosFinanceiros.java
++++ b/src/main/java/com/gestaofinanceira/service/AvisosFinanceiros.java
+@@ -13,4 +13,5 @@ import com.gestaofinanceira.model.utilizador.Utilizador;
+ import com.gestaofinanceira.service.notificarorcamento.NotificacaoOrcamentoService;
+
++import java.util.ArrayList;
+ import java.util.List;
+ import java.util.Map;
+@@ -48,20 +49,36 @@ public final class AvisosFinanceiros {
+
+     public static String orcamento(OrcamentoAnual plano, Evento evento) {
++        // Nunca enviar correio enquanto a transação do plano ainda puder ser revertida.
++        if (DatabaseConnection.emTransacao() || evento == null) return AVISO;
++        String texto = switch (evento) {
++            case DEFINICAO -> "Orçamento confirmado";
++            case EDICAO -> "Orçamento alterado";
++            case ELIMINACAO -> "Orçamento desativado";
++        };
++        // Se a escrita dos avisos falhar, os destinatários e modelos já lidos permitem tentar o e-mail.
++        List<Membro> destinos = new ArrayList<>();
++        List<TemplateNotificacao> modelos = new ArrayList<>();
++        boolean falhou = false;
+         try {
+-            List<Membro> membros = DatabaseConnection.inTransaction(() ->
+-                    new MembroDaoImpl().listarPorAgregado(plano.getAgregado().getId()));
+-            List<Membro> destinos = NotificacaoOrcamentoService.destinatarios(plano, membros);
+-            String texto = switch (evento) {
+-                case DEFINICAO -> "Orçamento confirmado";
+-                case EDICAO -> "Orçamento alterado";
+-                case ELIMINACAO -> "Orçamento desativado";
+-            };
+-            boolean gravado = guardar(destinos.stream().map(membroDaLista -> membroDaLista.getUtilizador()).toList(),
+-                    texto + " · " + plano.getAgregado().getNome() + " · " + plano.getAno());
+-            NotificacaoService smtp = NotificacaoService.paraSmtp();
+-            NotificacaoOrcamentoService servico = DatabaseConnection.inTransaction(() ->
+-                    NotificacaoOrcamentoService.comTemplatesGuardados(smtp,
+-                            "Orçamento confirmado", "Orçamento alterado", "Orçamento desativado"));
+-            boolean falhou = !gravado;
++            DatabaseConnection.inTransaction(() -> {
++                List<Membro> membros = new MembroDaoImpl().listarPorAgregado(plano.getAgregado().getId());
++                destinos.addAll(NotificacaoOrcamentoService.destinatarios(plano, membros));
++                if (destinos.isEmpty()) return null;
++                modelos.addAll(modelosOrcamento());
++                String mensagem = texto + " · " + plano.getAgregado().getNome() + " · " + plano.getAno();
++                AvisoDao avisos = new AvisoDao();
++                for (Membro membro : destinos) avisos.guardar(membro.getUtilizador().getId(), mensagem);
++                return null;
++            });
++        } catch (RuntimeException erro) {
++            falhou = true;
++        }
++        if (destinos.isEmpty()) return falhou ? AVISO : null;
++        if (modelos.isEmpty()) return AVISO;
++
++        try {
++            NotificacaoOrcamentoService servico = NotificacaoOrcamentoService.comTemplatesGuardados(
++                    NotificacaoService.paraSmtp(), modelos,
++                    "Orçamento confirmado", "Orçamento alterado", "Orçamento desativado");
+             for (Membro membro : destinos) {
+                 try {
+@@ -81,4 +98,13 @@ public final class AvisosFinanceiros {
+     }
+
++    private static List<TemplateNotificacao> modelosOrcamento() {
++        try {
++            return new CatalogoNotificacoes().listarAtivos(CatalogoNotificacoes.TIPO_ORCAMENTO);
++        } catch (RuntimeException erro) {
++            // A falta de modelos é assinalada após guardar os avisos internos.
++            return List.of();
++        }
++    }
++
+     public static String divisao(Movimento movimento) {
+         try {
+diff --git a/src/main/java/com/gestaofinanceira/service/CatalogoNotificacoes.java b/src/main/java/com/gestaofinanceira/service/CatalogoNotificacoes.java
+index c390f4e..4e26973 100644
+--- a/src/main/java/com/gestaofinanceira/service/CatalogoNotificacoes.java
++++ b/src/main/java/com/gestaofinanceira/service/CatalogoNotificacoes.java
+@@ -43,11 +43,24 @@ public final class CatalogoNotificacoes {
+     /** Para eventos de um mesmo tipo, distingue os templates pelo assunto definido pela equipa. */
+     public TemplateNotificacao exigirTemplate(String tipo, String assunto) {
++        String procurado = normalizarAssunto(assunto);
++        return selecionar(listarAtivos(tipo), tipo, procurado);
++    }
++
++    /** Reutiliza a mesma leitura do catálogo ao selecionar vários assuntos. */
++    public static TemplateNotificacao exigirTemplate(List<TemplateNotificacao> ativos, String tipo, String assunto) {
++        return selecionar(ativos, tipo, normalizarAssunto(assunto));
++    }
++
++    private static String normalizarAssunto(String assunto) {
+         if (assunto == null || assunto.isBlank()) {
+             throw new IllegalArgumentException("Indica o assunto do template.");
+         }
+-        String assuntoProcurado = assunto.strip();
++        return assunto.strip();
++    }
++
++    private static TemplateNotificacao selecionar(List<TemplateNotificacao> ativos, String tipo, String assuntoProcurado) {
+         List<TemplateNotificacao> encontrados = new ArrayList<>();
+-        for (TemplateNotificacao template : listarAtivos(tipo)) {
+-            if (assuntoProcurado.equals(template.getAssunto())) {
++        for (TemplateNotificacao template : ativos) {
++            if (template.isAtivo() && assuntoProcurado.equals(template.getAssunto())) {
+                 encontrados.add(template);
+             }
+diff --git a/src/main/java/com/gestaofinanceira/service/notificarorcamento/NotificacaoOrcamentoService.java b/src/main/java/com/gestaofinanceira/service/notificarorcamento/NotificacaoOrcamentoService.java
+index 405b0f9..09a1475 100644
+--- a/src/main/java/com/gestaofinanceira/service/notificarorcamento/NotificacaoOrcamentoService.java
++++ b/src/main/java/com/gestaofinanceira/service/notificarorcamento/NotificacaoOrcamentoService.java
+@@ -18,9 +18,9 @@ import java.util.Map;
+  * <p>
+  * Incluído no UC07 (definir/confirmar), UC15 (editar) e UC16 (eliminar): o sistema avisa
+- * <b>todos</b> os membros do agregado. Cada situação usa o seu template (tabela
++ * os destinatários elegíveis do agregado. Cada situação usa o seu template (tabela
+  * {@code template_notificacao}, ligada a {@code tipo_notificacao} — M12).
+  * <p>
+  * Marcadores que os templates podem usar: {@code {nome}}, {@code {agregado}} e {@code {ano}}.
+- * O envio é feito pelo {@link NotificacaoService} (nesta fase, sem SMTP).
++ * O envio é feito pelo {@link NotificacaoService}.
+  */
+ public class NotificacaoOrcamentoService {
+@@ -57,10 +57,17 @@ public class NotificacaoOrcamentoService {
+     public static NotificacaoOrcamentoService comTemplatesGuardados(NotificacaoService notificacoes,
+             String assuntoDefinicao, String assuntoEdicao, String assuntoEliminacao) {
+-        CatalogoNotificacoes catalogo = new CatalogoNotificacoes();
++        List<TemplateNotificacao> ativos = new CatalogoNotificacoes().listarAtivos(CatalogoNotificacoes.TIPO_ORCAMENTO);
++        return comTemplatesGuardados(notificacoes, ativos, assuntoDefinicao, assuntoEdicao, assuntoEliminacao);
++    }
++
++    /** Seleciona os modelos já lidos, sem precisar de manter uma ligação aberta durante o envio. */
++    public static NotificacaoOrcamentoService comTemplatesGuardados(NotificacaoService notificacoes,
++            List<TemplateNotificacao> ativos, String assuntoDefinicao, String assuntoEdicao, String assuntoEliminacao) {
+         String tipo = CatalogoNotificacoes.TIPO_ORCAMENTO;
+-        TemplateNotificacao definicao = catalogo.exigirTemplate(tipo, assuntoDefinicao);
+-        TemplateNotificacao edicao = catalogo.exigirTemplate(tipo, assuntoEdicao);
+-        TemplateNotificacao eliminacao = catalogo.exigirTemplate(tipo, assuntoEliminacao);
+-        if (definicao.getId().equals(edicao.getId()) || definicao.getId().equals(eliminacao.getId())
++        TemplateNotificacao definicao = CatalogoNotificacoes.exigirTemplate(ativos, tipo, assuntoDefinicao);
++        TemplateNotificacao edicao = CatalogoNotificacoes.exigirTemplate(ativos, tipo, assuntoEdicao);
++        TemplateNotificacao eliminacao = CatalogoNotificacoes.exigirTemplate(ativos, tipo, assuntoEliminacao);
++        if (definicao.getId() == null || edicao.getId() == null || eliminacao.getId() == null
++                || definicao.getId().equals(edicao.getId()) || definicao.getId().equals(eliminacao.getId())
+                 || edicao.getId().equals(eliminacao.getId())) {
+             throw new IllegalArgumentException("É necessário um template distinto para cada evento do orçamento.");
+diff --git a/src/main/java/com/gestaofinanceira/view/AplicacaoPda.java b/src/main/java/com/gestaofinanceira/view/AplicacaoPda.java
+index 6c109c7..0058fbe 100644
+--- a/src/main/java/com/gestaofinanceira/view/AplicacaoPda.java
++++ b/src/main/java/com/gestaofinanceira/view/AplicacaoPda.java
+@@ -168,4 +168,10 @@ public final class AplicacaoPda extends Application {
+                 layoutResponsivo.atualizarAltura(vistaAtiva, novaAltura.doubleValue()));
+         janela.setScene(cena);
++        janela.setOnCloseRequest(evento -> {
++            if ("orcamento-detalhe".equals(ecraAtivo)) {
++                evento.consume();
++                orcamentos.antesDeSair(vistaAtiva, janela::hide);
++            }
++        });
+         janela.show();
+         if (mac) {
+@@ -921,4 +927,8 @@ public final class AplicacaoPda extends Application {
+
+     void navegar(String destino, Scene cena) {
++        orcamentos.antesDeSair(vistaAtiva, () -> mudarEcra(destino, cena));
++    }
++
++    private void mudarEcra(String destino, Scene cena) {
+         BorderPane vistaAnterior = vistaAtiva;
+         String ecraAnterior = ecraAtivo;
+@@ -927,4 +937,5 @@ public final class AplicacaoPda extends Application {
+         try {
+             mostrarEcra(destino, cena);
++            if (vistaAtiva.lookup(".page-header") instanceof VBox cabecalho) orcamentos.mostrarAviso(cabecalho);
+         } catch (DaoException | SecurityException erro) {
+             // Evita deixar os controlos do ecrã anterior ligados a outro agregado.
+diff --git a/src/main/java/com/gestaofinanceira/view/CamposOrcamento.java b/src/main/java/com/gestaofinanceira/view/CamposOrcamento.java
+new file mode 100644
+index 0000000..2e8847a
+--- /dev/null
++++ b/src/main/java/com/gestaofinanceira/view/CamposOrcamento.java
+@@ -0,0 +1,160 @@
++package com.gestaofinanceira.view;
++
++import com.gestaofinanceira.controller.orcamento.RascunhoOrcamento;
++import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
++import com.gestaofinanceira.model.rubrica.Rubrica;
++import com.gestaofinanceira.model.rubrica.TipoRubrica;
++
++import java.math.BigDecimal;
++import java.util.ArrayList;
++import java.util.List;
++
++import javafx.scene.control.Button;
++import javafx.scene.control.ComboBox;
++import javafx.scene.control.Label;
++import javafx.scene.control.TextField;
++import javafx.scene.layout.BorderPane;
++import javafx.scene.layout.VBox;
++
++/** Os controlos só trabalham com o rascunho local. Não há consultas ao mudar de campo. */
++final class CamposOrcamento {
++    private final RascunhoOrcamento rascunho;
++    private final Label estado;
++    private final Runnable atualizar, situacao;
++    private final List<Rubrica> catalogo = new ArrayList<>();
++    private final ComboBox<String> tipo = new ComboBox<>();
++    private final ComboBox<Rubrica> categorias = new ComboBox<>();
++    private final TextField valor = new TextField();
++    private final Button retirar = ControlosView.botao("Retirar categoria", this::retirar);
++    private Rubrica selecionada;
++    private boolean aSelecionar;
++
++    CamposOrcamento(RascunhoOrcamento rascunho, List<Rubrica> ativas, Label estado, Runnable atualizar, Runnable situacao) {
++        this.rascunho = rascunho;
++        this.estado = estado;
++        this.atualizar = atualizar;
++        this.situacao = situacao;
++        // As categorias inativas já usadas permanecem disponíveis no respetivo plano.
++        for (LinhaOrcamento linha : rascunho.linhas()) catalogo.add(linha.getRubrica());
++        for (Rubrica rubrica : ativas) if (!catalogo.contains(rubrica)) catalogo.add(rubrica);
++    }
++
++    void montar(BorderPane vista, VBox editor) {
++        tipo.setId("budget-line-type");
++        tipo.setPromptText("Tipo");
++        tipo.setAccessibleText("Tipo");
++        tipo.getItems().addAll(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO);
++        tipo.getStyleClass().add("soft-field");
++        tipo.setMaxWidth(Double.MAX_VALUE);
++        categorias.setId("budget-line-rubric");
++        categorias.setAccessibleText("Categoria");
++        categorias.getStyleClass().add("soft-field");
++        categorias.setMaxWidth(Double.MAX_VALUE);
++        categorias.setDisable(true);
++        MovimentosController.prepararRubricas(categorias, "Categoria");
++        valor.setId("budget-line-value");
++        valor.setPromptText("0,00");
++        valor.getStyleClass().add("soft-field");
++        retirar.setId("budget-line-remove");
++        retirar.managedProperty().bind(retirar.visibleProperty());
++        Label rotulo = new Label("Valor anual (€)");
++        rotulo.setLabelFor(valor);
++        editor.getChildren().addAll(tipo, categorias, rotulo, valor,
++                ControlosView.mensagem("O resumo atualiza ao sair do campo ou ao premir Enter."), retirar);
++        ValidacaoCampos.configurarCampoNumerico(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, false);
++        valor.setOnAction(e -> aplicar());
++        valor.focusedProperty().addListener((obs, antes, foco) -> {
++            if (!foco) aplicar();
++        });
++        valor.textProperty().addListener((obs, antes, agora) -> situacao.run());
++        tipo.valueProperty().addListener((obs, antes, agora) -> mudarTipo(antes, agora));
++        categorias.valueProperty().addListener((obs, antes, agora) -> mudarCategoria(agora));
++        mostrarValor();
++        if (!rascunho.linhas().isEmpty()) {
++            Rubrica primeira = rascunho.linhas().get(0).getRubrica();
++            tipo.setValue(primeira.getTipoRubrica().getDesignacao());
++            categorias.setValue(primeira);
++        }
++        if (catalogo.isEmpty()) estado.setText("O catálogo não tem categorias ativas.");
++    }
++
++    private void mudarTipo(String antes, String agora) {
++        if (aSelecionar) return;
++        aSelecionar = true;
++        try {
++            if (!aplicar()) {
++                tipo.setValue(antes);
++                return;
++            }
++            selecionada = null;
++            categorias.setValue(null);
++            categorias.getItems().setAll(catalogo.stream()
++                    .filter(r -> r.getTipoRubrica().getDesignacao().equals(agora)).toList());
++            categorias.setDisable(categorias.getItems().isEmpty());
++            mostrarValor();
++        } finally {
++            aSelecionar = false;
++        }
++    }
++
++    private void mudarCategoria(Rubrica nova) {
++        if (aSelecionar) return;
++        // A ComboBox já mudou. O montante que falta aplicar ainda pertence à seleção anterior.
++        if (!aplicar()) {
++            aSelecionar = true;
++            try {
++                categorias.setValue(selecionada);
++            } finally {
++                aSelecionar = false;
++            }
++            return;
++        }
++        selecionada = nova;
++        mostrarValor();
++    }
++
++    private String valorAtual() {
++        LinhaOrcamento linha = rascunho.linha(selecionada);
++        return linha == null ? "" : linha.getValorPrevisto().toPlainString().replace('.', ',');
++    }
++
++    void mostrarValor() {
++        valor.setDisable(selecionada == null);
++        valor.setText(valorAtual());
++        valor.getStyleClass().remove("input-invalid");
++        retirar.setVisible(rascunho.linha(selecionada) != null);
++        situacao.run();
++    }
++
++    boolean pendente() {
++        return selecionada != null && !valorAtual().equals(valor.getText());
++    }
++
++    boolean temValor() {
++        return selecionada != null && !valor.getText().isBlank();
++    }
++
++    boolean aplicar() {
++        if (!pendente()) return true;
++        String texto = valor.getText();
++        try {
++            if (texto.isBlank()) throw new IllegalArgumentException("Indica o valor ou escolhe «Retirar categoria».");
++            if (texto.endsWith(",")) throw new IllegalArgumentException("Completa as casas decimais ou retira a vírgula.");
++            rascunho.definir(selecionada, new BigDecimal(texto.replace(',', '.')));
++        } catch (IllegalArgumentException | IllegalStateException erro) {
++            ControlosView.erro(estado, erro.getMessage());
++            return false;
++        }
++        estado.setText("");
++        mostrarValor();
++        atualizar.run();
++        return true;
++    }
++
++    private void retirar() {
++        rascunho.retirar(selecionada);
++        estado.setText("");
++        mostrarValor();
++        atualizar.run();
++    }
++}
+diff --git a/src/main/java/com/gestaofinanceira/view/OrcamentosController.java b/src/main/java/com/gestaofinanceira/view/OrcamentosController.java
+index 11770c5..1efbda9 100644
+--- a/src/main/java/com/gestaofinanceira/view/OrcamentosController.java
++++ b/src/main/java/com/gestaofinanceira/view/OrcamentosController.java
+@@ -6,4 +6,5 @@ import com.gestaofinanceira.controller.orcamento.OrcamentoService.OrcamentoDoAno
+ import com.gestaofinanceira.controller.orcamento.OrcamentoService.OrcamentosComLinhas;
+ import com.gestaofinanceira.controller.orcamento.PropostaOrcamentoService;
++import com.gestaofinanceira.controller.orcamento.RascunhoOrcamento;
+ import com.gestaofinanceira.controller.orcamento.ResumoOrcamento;
+ import com.gestaofinanceira.dao.DaoException;
+@@ -40,5 +41,4 @@ import javafx.scene.control.Label;
+ import javafx.scene.control.ScrollPane;
+ import javafx.scene.control.Separator;
+-import javafx.scene.control.TextField;
+ import javafx.scene.layout.BorderPane;
+ import javafx.scene.layout.FlowPane;
+@@ -213,5 +213,5 @@ final class OrcamentosController {
+     }
+
+-    private record DadosPlano(OrcamentoAnual plano, List<LinhaOrcamento> linhas, boolean podeImportar,
++    private record DadosPlano(OrcamentoAnual plano, List<LinhaOrcamento> linhas, OrcamentoAnual anterior,
+                               List<Rubrica> rubricasAtivas) {}
+     private record DadosResumo(DadosPlano dados, List<OrcamentoAnual> planos, YearMonth periodo) {}
+@@ -222,7 +222,7 @@ final class OrcamentosController {
+                     periodo.getYear(), gerir ? ConsultaAno.GESTAO : ConsultaAno.DETALHE);
+             OrcamentoAnual plano = dados.orcamento();
+-            boolean podeImportar = gerir && plano != null && plano.isEditavel() && !plano.isConfirmado()
+-                    && planoDoAno(dados.ativos(), plano.getAno() - 1) != null;
+-            return new DadosPlano(plano, dados.linhas(), podeImportar, dados.rubricasAtivas());
++            OrcamentoAnual anterior = gerir && plano != null && plano.isEditavel() && !plano.isConfirmado()
++                    ? planoDoAno(dados.ativos(), plano.getAno() - 1) : null;
++            return new DadosPlano(plano, dados.linhas(), anterior, dados.rubricasAtivas());
+         }
+         OrcamentoAnual plano = gerir ? planoParaGestao() : planoDoAno(planosPessoais(), periodo.getYear());
+@@ -233,5 +233,5 @@ final class OrcamentosController {
+         }
+         List<Rubrica> rubricasAtivas = editar ? movimentos.catalogo().listar(false) : List.of();
+-        return new DadosPlano(plano, linhasDoAno, false, rubricasAtivas);
++        return new DadosPlano(plano, linhasDoAno, null, rubricasAtivas);
+     }
+
+@@ -270,5 +270,5 @@ final class OrcamentosController {
+         }
+         YearMonth referencia = plano == null ? pedido : pedido.withYear(plano.getAno());
+-        DadosPlano dados = new DadosPlano(plano, linhasDoAno, false, List.of());
++        DadosPlano dados = new DadosPlano(plano, linhasDoAno, null, List.of());
+         return new DadosResumo(dados, List.copyOf(planos), referencia);
+     }
+@@ -434,5 +434,4 @@ final class OrcamentosController {
+             if (!editar) {
+                 if (!gerir) resumo.getChildren().add(ControlosView.mensagem("Só o gestor do agregado pode alterar o orçamento."));
+-                mostrarAviso(resumo);
+                 return;
+             }
+@@ -450,5 +449,4 @@ final class OrcamentosController {
+         exportar.getStyleClass().setAll("button", "outline-button");
+         if (!gerir) estado.setText("Só o gestor do agregado pode alterar o orçamento.");
+-        mostrarAviso(editor);
+         if (plano == null) {
+             resumo.getChildren().setAll(titulo("Orçamento anual"), ControlosView.mensagem("Sem orçamento para este ano."));
+@@ -463,15 +461,8 @@ final class OrcamentosController {
+                     ControlosView.mensagem("Este orçamento está desativado."));
+             if (gerir && !plano.isConfirmado()) {
+-                editor.getChildren().add(acaoRascunho(vista, plano, estado, navegar));
++                editor.getChildren().add(reativarRascunho(vista, plano, estado, navegar));
+             }
+             return;
+         }
+-        if (dados.podeImportar()) {
+-            Button copiar = ControlosView.confirmar(vista, estado, "Importar de " + (plano.getAno() - 1),
+-                    "Adicionar as categorias em falta do ano anterior? Os valores existentes serão mantidos.",
+-                    () -> movimentos.servicos().propostas.guardarPropostaPeloAnoAnterior(plano.getId()),
+-                    () -> navegar.accept("orcamento-detalhe"));
+-            editor.getChildren().add(copiar);
+-        }
+         new EditorOrcamento(vista, dados, estado, navegar).montar(editor);
+     }
+@@ -532,55 +523,35 @@ final class OrcamentosController {
+     }
+
+-    private Button acaoRascunho(BorderPane vista, OrcamentoAnual plano, Label estado, Consumer<String> navegar) {
+-        boolean desativar = plano.isAtivo();
+-        String texto = desativar ? "Desativar rascunho" : "Reativar rascunho";
+-        String pergunta = desativar ? "Desativar o orçamento de " + plano.getAno()
+-                + "? As linhas ficam guardadas e podes reativar o rascunho neste ecrã."
+-                : "Reativar o orçamento de " + plano.getAno() + " com as linhas guardadas?";
+-        Button botao = ControlosView.confirmar(vista, estado, texto, pergunta, () -> {
++    private Button reativarRascunho(BorderPane vista, OrcamentoAnual plano, Label estado, Consumer<String> navegar) {
++        String pergunta = "Reativar o orçamento de " + plano.getAno() + " com as linhas guardadas?";
++        Button botao = ControlosView.confirmar(vista, estado, "Reativar rascunho", pergunta, () -> {
+             if (movimentos.usaPersistencia()) {
+-                if (desativar) orcamentosPersistidos().eliminarOrcamentoGuardado(plano.getId());
+-                else orcamentosPersistidos().reativarOrcamentoGuardado(plano.getId());
+-                avisoOrcamento = AvisosFinanceiros.orcamento(plano, desativar ? Evento.ELIMINACAO : Evento.EDICAO);
++                orcamentosPersistidos().reativarOrcamentoGuardado(plano.getId());
++                avisoOrcamento = AvisosFinanceiros.orcamento(plano, Evento.EDICAO);
+             } else {
+-                if (desativar) orcamentos.eliminarOrcamento(plano);
+-                else orcamentos.reativarRascunho(plano);
++                orcamentos.reativarRascunho(plano);
+             }
+         }, () -> navegar.accept("orcamento-detalhe"));
+-        botao.setId(desativar ? "budget-deactivate" : "budget-reactivate");
++        botao.setId("budget-reactivate");
+         return botao;
+     }
+
+-    private void mostrarAviso(VBox editor) {
++    void mostrarAviso(VBox painel) {
+         if (avisoOrcamento == null) return;
+         Label aviso = ControlosView.mensagem(avisoOrcamento);
+         aviso.setId("budget-mail-status");
+-        editor.getChildren().add(aviso);
++        painel.getChildren().add(aviso);
+         avisoOrcamento = null;
+     }
+
+-    private void gravarPlano(BorderPane vista, Label estado, OrcamentoAnual plano, Evento evento,
+-                             Runnable gravar, Runnable atualizar) {
+-        ControlosView.executarConta(vista, null, estado, () -> {
+-            gravar.run();
+-            return AvisosFinanceiros.orcamento(plano, evento);
+-        }, aviso -> {
+-            avisoOrcamento = aviso;
+-            atualizar.run();
+-        });
+-    }
+-
+-    private LinhaOrcamento linhaDaRubrica(List<LinhaOrcamento> linhas, Rubrica rubrica) {
+-        if (rubrica == null) return null;
+-        for (LinhaOrcamento linha : linhas) {
+-            if (linha.getRubrica() == rubrica || rubrica.getId() != null
+-                    && rubrica.getId().equals(linha.getRubrica().getId())) {
+-                return linha;
+-            }
++    /** O editor pertence à vista que o criou. Não atravessa uma mudança de conta ou agregado. */
++    void antesDeSair(BorderPane vista, Runnable destino) {
++        if (vista != null && vista.getProperties().get(EditorOrcamento.class) instanceof EditorOrcamento editor) {
++            if (!vista.isDisabled() && editor.campos.aplicar()) editor.guardarEdicao(Evento.EDICAO, destino);
++        } else {
++            destino.run();
+         }
+-        return null;
+     }
+
+-    /** Os botões de edição partilham a seleção e os dados deste ecrã. */
+     private final class EditorOrcamento {
+         private final BorderPane vista;
+@@ -588,13 +559,9 @@ final class OrcamentosController {
+         private final Consumer<String> navegar;
+         private final OrcamentoAnual plano;
+-        private final List<LinhaOrcamento> linhasDoAno;
+-        private final List<Rubrica> rubricasAtivas;
+-
+-        private final ComboBox<String> tipo = new ComboBox<>();
+-        private final ComboBox<Rubrica> rubricas = new ComboBox<>();
+-        private final TextField campoValorAnual = new TextField();
+-        private final Button adicionar;
+-        private final Button alterar;
+-        private final Button retirar;
++        private final OrcamentoAnual anterior;
++        private final RascunhoOrcamento rascunho;
++        private final CamposOrcamento campos;
++        private final Button confirmar;
++        private final Label situacao = ControlosView.mensagem("");
+
+         EditorOrcamento(BorderPane vista, DadosPlano dados, Label estado, Consumer<String> navegar) {
+@@ -603,168 +570,127 @@ final class OrcamentosController {
+             this.navegar = navegar;
+             plano = dados.plano();
+-            linhasDoAno = dados.linhas();
+-            rubricasAtivas = dados.rubricasAtivas();
+-            adicionar = botao("Adicionar categoria", "outline-button", () -> guardar(estado, this::adicionarRubrica));
+-            alterar = botao("Alterar valor anual", "outline-button", () -> guardar(estado, this::alterarValor));
+-            retirar = botao("Retirar categoria", "outline-button", () -> guardar(estado, this::retirarRubrica));
++            anterior = dados.anterior();
++            rascunho = new RascunhoOrcamento(plano, dados.linhas());
++            campos = new CamposOrcamento(rascunho, dados.rubricasAtivas(), estado, this::atualizar, this::situacao);
++            confirmar = botao("Confirmar orçamento", "action-button", this::confirmarPlano);
+         }
+
+         void montar(VBox editor) {
+-            prepararCampos();
+-            ligarSelecao();
+-            mostrarBotoes(editor);
+-            ValidacaoCampos.configurarCampoNumerico(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, true);
+-            if (!linhasDoAno.isEmpty()) {
+-                Rubrica primeira = linhasDoAno.get(0).getRubrica();
+-                tipo.setValue(primeira.getTipoRubrica().getDesignacao());
+-                rubricas.setValue(primeira);
+-            }
+-            if (rubricasAtivas.isEmpty()) {
+-                estado.setText("O catálogo não tem categorias ativas.");
++            vista.getProperties().put(EditorOrcamento.class, this);
++            estado.setId("budget-draft-error");
++            situacao.setId("budget-draft-status");
++            editor.getChildren().add(situacao);
++            if (anterior != null) {
++                Button importar = ControlosView.botao("Importar de " + anterior.getAno(), this::importar);
++                importar.setId("budget-import");
++                editor.getChildren().add(importar);
+             }
++            campos.montar(vista, editor);
++            confirmar.setId("budget-confirm");
++            Button desativar = botao("Desativar rascunho", "text-link", this::desativar);
++            desativar.getStyleClass().add("danger-title");
++            desativar.setId("budget-deactivate");
++            Button descartar = botao("Descartar alterações locais", "text-link", this::descartar);
++            descartar.setId("budget-discard");
++            descartar.visibleProperty().bind(estado.textProperty().isNotEmpty().and(vista.disabledProperty().not()));
++            descartar.managedProperty().bind(descartar.visibleProperty());
++            editor.getChildren().addAll(new Separator(),
++                    ControlosView.mensagem("Ao sair, guardas o rascunho. Confirmar bloqueia a edição."),
++                    new FlowPane(12, 8, confirmar, desativar), descartar);
++            situacao();
++        }
++
++        private void situacao() {
++            boolean pendente = campos.pendente() || rascunho.alterado();
++            situacao.setText(pendente ? "Alterações por guardar · só nesta janela" : "Rascunho sem alterações pendentes");
++            boolean vazio = rascunho.linhas().isEmpty() && !campos.temValor();
++            confirmar.setDisable(vazio);
++            botao(vista, "go-orcamento-exportar").setDisable(vazio);
+         }
+
+-        private void prepararCampos() {
+-            tipo.setId("budget-line-type");
+-            tipo.setPromptText("Tipo");
+-            tipo.getItems().addAll(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO);
+-            tipo.getStyleClass().add("soft-field");
+-            tipo.setMaxWidth(Double.MAX_VALUE);
+-            campoValorAnual.setId("budget-line-value");
+-            campoValorAnual.setPromptText("0,00");
+-            campoValorAnual.getStyleClass().add("soft-field");
+-            rubricas.setId("budget-line-rubric");
+-            rubricas.getStyleClass().add("soft-field");
+-            rubricas.setMaxWidth(Double.MAX_VALUE);
+-            MovimentosController.prepararRubricas(rubricas, "Categoria");
+-            adicionar.setDisable(true);
+-            alterar.setDisable(true);
+-            retirar.setDisable(true);
+-            rubricas.setDisable(true);
+-        }
+-
+-        private void ligarSelecao() {
+-            List<Rubrica> catalogo = catalogoParaEdicao();
+-            rubricas.valueProperty().addListener((campo, anterior, rubrica) -> selecionarRubrica(rubrica));
+-            tipo.valueProperty().addListener((campo, anterior, atual) -> {
+-                rubricas.setValue(null);
+-                campoValorAnual.clear();
+-                rubricas.getItems().clear();
+-                for (Rubrica rubrica : catalogo) {
+-                    if (rubrica.getTipoRubrica().getDesignacao().equals(atual)) {
+-                        rubricas.getItems().add(rubrica);
+-                    }
+-                }
+-                rubricas.setDisable(rubricas.getItems().isEmpty());
+-            });
++        private void atualizar() {
++            List<LinhaOrcamento> atuais = rascunho.linhas();
++            preencherResumo((VBox) vista.lookup("#budget-detail-summary"), atuais,
++                    "Resumo anual · " + plano.getAno(), estadoPlano(plano), "Saldo orçamentado");
++            VBox tabela = (VBox) vista.lookup("#budget-detail-table #budget-execution");
++            tabela.getChildren().clear();
++            mostrarTabela(tabela, atuais, true);
++            situacao();
++        }
++
++        private void importar() {
++            if (!campos.aplicar() || !confirmar(vista, "Adicionar ao rascunho as categorias em falta de "
++                    + anterior.getAno() + "? Os valores já definidos serão mantidos.")) return;
++            List<LinhaOrcamento> existentes = rascunho.linhas();
++            ControlosView.executarConta(vista, null, estado, () ->
++                    movimentos.servicos().propostas.gerarPeloAnoAnterior(plano, existentes, consultarLinhas(anterior)),
++                    novas -> {
++                        rascunho.importar(novas);
++                        campos.mostrarValor();
++                        atualizar();
++                    });
+         }
+
+-        private List<Rubrica> catalogoParaEdicao() {
+-            // Uma rubrica desativada continua disponível no plano que já a utilizava.
+-            List<Rubrica> catalogo = new ArrayList<>();
+-            for (LinhaOrcamento linha : linhasDoAno) {
+-                catalogo.add(linha.getRubrica());
+-            }
+-            for (Rubrica rubrica : rubricasAtivas) {
+-                if (linhaDaRubrica(linhasDoAno, rubrica) == null) {
+-                    catalogo.add(rubrica);
+-                }
++        private void confirmarPlano() {
++            if (!campos.aplicar()) return;
++            ResumoOrcamento totais = orcamentos.calcularResumo(rascunho.linhas());
++            if (confirmar(vista, "Confirmar o orçamento de " + plano.getAno() + " e bloquear a edição?\n\n"
++                    + "Rendimentos  " + moeda(totais.totalRendimentos()) + "\nGastos  " + moeda(totais.totalGastos())
++                    + "\nSaldo orçamentado  " + moeda(totais.saldoPrevisto()))) {
++                guardarEdicao(Evento.DEFINICAO, this::reabrirDetalhe);
+             }
+-            return catalogo;
+         }
+
+-        private void selecionarRubrica(Rubrica rubrica) {
+-            LinhaOrcamento linha = linhaDaRubrica(linhasDoAno, rubrica);
+-            adicionar.setDisable(rubrica == null || linha != null);
+-            alterar.setDisable(linha == null);
+-            retirar.setDisable(linha == null);
+-            campoValorAnual.setText(linha == null ? "" : linha.getValorPrevisto().toPlainString().replace('.', ','));
++        private void desativar() {
++            if (campos.aplicar() && confirmar(vista, "Guardar as alterações e desativar o orçamento de "
++                    + plano.getAno() + "? Poderás reativar o rascunho com estes valores.")) {
++                guardarEdicao(Evento.ELIMINACAO, this::reabrirDetalhe);
++            }
+         }
+
+-        private void mostrarBotoes(VBox editor) {
+-            Button confirmar = botao("Confirmar orçamento", "action-button",
+-                    () -> guardar(estado, this::confirmarOrcamento));
+-            confirmar.setId("budget-confirm");
+-            confirmar.setDisable(linhasDoAno.isEmpty());
+-            adicionar.visibleProperty().bind(alterar.disableProperty());
+-            adicionar.managedProperty().bind(adicionar.visibleProperty());
+-            for (Button botao : List.of(alterar, retirar)) {
+-                botao.visibleProperty().bind(botao.disableProperty().not());
+-                botao.managedProperty().bind(botao.visibleProperty());
++        private void descartar() {
++            if (confirmar(vista, "Descartar as alterações locais e voltar à versão guardada?")) {
++                concluir(this::reabrirDetalhe);
+             }
+-            Button desativar = acaoRascunho(vista, plano, estado, navegar);
+-            desativar.getStyleClass().setAll("button", "text-link", "danger-title");
+-            FlowPane edicao = new FlowPane(8, 8, adicionar, alterar, retirar);
+-            edicao.managedProperty().bind(adicionar.visibleProperty().or(alterar.visibleProperty()).or(retirar.visibleProperty()));
+-            FlowPane planoAcoes = new FlowPane(12, 8, confirmar, desativar);
+-            editor.getChildren().addAll(ControlosView.mensagem("Escolhe o tipo e a categoria para definir o valor anual."),
+-                    tipo, rubricas, new Label("Valor anual (€)"), campoValorAnual, edicao, new Separator(),
+-                    ControlosView.mensagem("Revê o resumo anual antes de confirmar o orçamento."), planoAcoes);
+         }
+
+-        private void atualizar() {
++        private void reabrirDetalhe() {
+             navegar.accept("orcamento-detalhe");
+         }
+
+-        private void adicionarRubrica() {
+-            Rubrica rubrica = rubricas.getValue();
+-            if (rubrica == null) {
+-                throw new IllegalArgumentException("Seleciona uma categoria.");
+-            }
+-            BigDecimal valor = valorAnual(campoValorAnual);
+-            if (movimentos.usaPersistencia()) {
+-                gravarPlano(vista, estado, plano, Evento.EDICAO,
+-                        () -> orcamentosPersistidos().adicionarLinha(plano.getId(), rubrica.getId(), valor),
+-                        this::atualizar);
++        private void guardarEdicao(Evento evento, Runnable destino) {
++            if (evento == Evento.EDICAO && !rascunho.alterado()) {
++                destino.run();
+                 return;
+             }
+-            linhas.add(orcamentos.adicionarLinha(plano, linhasDoAno, rubrica, valor));
+-            atualizar();
+-        }
+-
+-        private LinhaOrcamento linhaSelecionada() {
+-            LinhaOrcamento linha = linhaDaRubrica(linhasDoAno, rubricas.getValue());
+-            if (linha == null) {
+-                throw new IllegalArgumentException("Seleciona uma categoria do orçamento.");
+-            }
+-            return linha;
+-        }
+-
+-        private void alterarValor() {
+-            LinhaOrcamento linha = linhaSelecionada();
+-            BigDecimal valor = valorAnual(campoValorAnual);
+-            if (movimentos.usaPersistencia()) {
+-                gravarPlano(vista, estado, plano, Evento.EDICAO,
+-                        () -> orcamentosPersistidos().alterarValor(plano.getId(), linha.getId(), valor),
+-                        this::atualizar);
++            List<LinhaOrcamento> atuais = rascunho.linhas();
++            if (!movimentos.usaPersistencia()) {
++                guardar(estado, () -> {
++                    if (evento == Evento.DEFINICAO) orcamentos.confirmarOrcamento(plano, atuais);
++                    if (evento == Evento.ELIMINACAO) orcamentos.eliminarOrcamento(plano);
++                    linhas.removeIf(linha -> linha.getOrcamentoAnual() == plano);
++                    linhas.addAll(atuais);
++                    concluir(destino);
++                });
+                 return;
+             }
+-            orcamentos.alterarValor(plano, linhasDoAno, linha, valor);
+-            atualizar();
+-        }
+
+-        private void retirarRubrica() {
+-            LinhaOrcamento linha = linhaSelecionada();
+-            if (movimentos.usaPersistencia()) {
+-                gravarPlano(vista, estado, plano, Evento.EDICAO,
+-                        () -> orcamentosPersistidos().removerLinha(plano.getId(), linha.getId()), this::atualizar);
+-                return;
+-            }
+-            orcamentos.removerLinha(plano, linhasDoAno, linha);
+-            linhas.removeIf(existente -> existente == linha);
+-            atualizar();
++            var finais = OrcamentoService.valores(atuais);
++            Long grupo = plano.getAgregado().getId();
++            OrcamentoService servico = orcamentosPersistidos();
++            ControlosView.executarConta(vista, null, estado, () -> {
++                OrcamentoAnual guardado = evento == Evento.ELIMINACAO
++                        ? servico.desativarEdicao(grupo, plano.getId(), rascunho.originais(), finais)
++                        : servico.guardarEdicao(grupo, plano.getId(), rascunho.originais(), finais, evento == Evento.DEFINICAO);
++                return AvisosFinanceiros.orcamento(guardado, evento);
++            }, aviso -> {
++                avisoOrcamento = aviso;
++                concluir(destino);
++            });
+         }
+
+-        private void confirmarOrcamento() {
+-            if (!confirmar(vista, "Confirmar os valores anuais deste orçamento?")) {
+-                return;
+-            }
+-            if (movimentos.usaPersistencia()) {
+-                gravarPlano(vista, estado, plano, Evento.DEFINICAO,
+-                        () -> orcamentosPersistidos().confirmarOrcamento(plano.getId()), this::atualizar);
+-                return;
+-            }
+-            orcamentos.confirmarOrcamento(plano, linhasDoAno);
+-            atualizar();
++        private void concluir(Runnable destino) {
++            vista.getProperties().remove(EditorOrcamento.class);
++            destino.run();
+         }
+     }
+@@ -866,8 +792,4 @@ final class OrcamentosController {
+     }
+
+-    private BigDecimal valorAnual(TextField campo) {
+-        return new BigDecimal(campo.getText().replace(',', '.'));
+-    }
+-
+     String estadoPlano(OrcamentoAnual plano) {
+         if (plano.isFechado()) {

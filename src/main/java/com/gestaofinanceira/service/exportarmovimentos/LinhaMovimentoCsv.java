@@ -12,7 +12,7 @@ import com.gestaofinanceira.model.rubrica.TipoRubrica;
 final class LinhaMovimentoCsv {
 
     static final String[] COLUNAS = {
-            "Data documento", "Tipo", "Rubrica", "Descrição", "Nome comercial",
+            "Data documento", "Tipo", "Categoria", "Descrição", "Nome comercial",
             "Fornecedor", "NIF fornecedor", "Autor", "Necessário", "Valor"
     };
 

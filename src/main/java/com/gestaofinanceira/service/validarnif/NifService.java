@@ -93,7 +93,7 @@ public class NifService {
         novo.validarPelaApi();
         try {
             novo.validar();
-        } catch (ValidacaoException e) {
+        } catch (ValidacaoException erroValidacao) {
             return null; // resposta da API fora dos limites do modelo/SQL: continua manual
         }
         fornecedores.add(novo);
@@ -125,8 +125,8 @@ public class NifService {
         Fornecedor candidato = new Fornecedor(limpo, denominacao.trim(), cae.trim()); // fica validado = false
         try {
             candidato.validar();
-        } catch (ValidacaoException e) {
-            throw new IllegalArgumentException(e.getMessage(), e);
+        } catch (ValidacaoException erroValidacao) {
+            throw new IllegalArgumentException(erroValidacao.getMessage(), erroValidacao);
         }
 
         Fornecedor existente = procurar(limpo, fornecedores);
