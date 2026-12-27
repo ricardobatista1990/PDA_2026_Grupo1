@@ -55,7 +55,6 @@ import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.TreeMap;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
@@ -949,9 +948,15 @@ final class MovimentosController {
         return new DadosPainel(consultar(atual, participacoesLocais(), filtro), linhas, configuracaoAlertas(atual));
     }
 
-    void ligarPainel(BorderPane vista, Consumer<String> navegar, Supplier<List<LinhaOrcamento>> linhas) {
-        ControlosView.carregarPagina(vista, conta.usaPersistencia(), () -> lerPainel(linhas.get(), new FiltroMovimentos()),
-                dados -> mostrarPainel(vista, navegar, dados, totais -> {}));
+    void ligarPainel(BorderPane vista, Consumer<String> navegar, OrcamentosController orcamentos) {
+        ControlosView.carregarPagina(vista, conta.usaPersistencia(),
+                () -> lerPainel(orcamentos.linhasPessoais(), new FiltroMovimentos()),
+                dados -> mostrarPainel(vista, navegar, dados, totais -> {
+                    botao(vista, "go-budget").setOnAction(e -> {
+                        orcamentos.selecionarAno(totais.inicio().getYear());
+                        navegar.accept("budget");
+                    });
+                }));
     }
 
     void mostrarPainel(BorderPane vista, Consumer<String> navegar, DadosPainel dados,
@@ -964,15 +969,17 @@ final class MovimentosController {
         atividade.getChildren().removeIf(node -> node.getId() != null && node.getId().startsWith("dashboard-transaction-"));
         VBox linhas = new VBox(2);
         atividade.getChildren().add(1, linhas);
-        if (!agregado) preencherLinhas(linhas, dados.lista().stream().limit(5).toList(), navegar, "transaction");
 
         ComboBox<String> periodo = escolha(vista, "dashboard-period");
         int atual = LocalDate.now().getYear();
-        ComboBox<Integer> anos = agregado ? anosPainel(vista, dados, atual) : null;
-        boolean variosAnos = anos != null;
+        ComboBox<Integer> anos = escolha(vista, "dashboard-calendar-year");
+        anos.getItems().setAll(anosPainel(dados, atual));
+        anos.setValue(atual);
+        boolean anoSeparado = !agregado || anos.getItems().size() > 1;
+        mostrarSecao(anos, anoSeparado);
         ControlosView.acao(botao(vista, "dashboard-year"), () -> periodo.getSelectionModel().selectFirst());
-        periodo.getItems().add(variosAnos ? "Ano completo" : "Ano de " + atual);
-        DateTimeFormatter formato = DateTimeFormatter.ofPattern(variosAnos ? "MMMM" : "MMMM uuuu", PORTUGAL);
+        periodo.getItems().add(anoSeparado ? "Ano completo" : "Ano de " + atual);
+        DateTimeFormatter formato = DateTimeFormatter.ofPattern(anoSeparado ? "MMMM" : "MMMM uuuu", PORTUGAL);
         for (int mes = 1; mes <= 12; mes++) {
             String nome = YearMonth.of(atual, mes).format(formato);
             periodo.getItems().add(Character.toUpperCase(nome.charAt(0)) + nome.substring(1));
@@ -980,39 +987,27 @@ final class MovimentosController {
         periodo.getSelectionModel().selectFirst();
         Runnable atualizar = () -> {
             int mes = periodo.getSelectionModel().getSelectedIndex();
-            if (mes < 0 || (variosAnos && anos.getValue() == null)) return;
-            int ano = variosAnos ? anos.getValue() : atual;
+            if (mes < 0 || anos.getValue() == null) return;
+            int ano = anos.getValue();
             Indicadores totais = atualizarPeriodo(vista, dados, ano, mes);
-            if (agregado) {
-                List<Movimento> recentes = dados.lista().stream()
-                        .filter(m -> m.getDataDocumento().getYear() == ano)
-                        .filter(m -> mes == 0 || m.getDataDocumento().getMonthValue() == mes)
-                        .limit(5).toList();
-                preencherLinhas(linhas, recentes, navegar, "transaction", true);
-            }
+            List<Movimento> recentes = dados.lista().stream()
+                    .filter(m -> m.getDataDocumento().getYear() == ano)
+                    .filter(m -> mes == 0 || m.getDataDocumento().getMonthValue() == mes)
+                    .limit(5).toList();
+            preencherLinhas(linhas, recentes, navegar, "transaction", agregado);
             aoAlterarPeriodo.accept(totais);
         };
         periodo.setOnAction(e -> atualizar.run());
-        if (variosAnos) anos.setOnAction(e -> atualizar.run());
+        anos.setOnAction(e -> atualizar.run());
         atualizar.run();
     }
 
-    private ComboBox<Integer> anosPainel(BorderPane vista, DadosPainel dados, int atual) {
+    private List<Integer> anosPainel(DadosPainel dados, int atual) {
         var disponiveis = new java.util.TreeSet<Integer>(Comparator.reverseOrder());
         for (Movimento movimento : dados.lista()) disponiveis.add(movimento.getDataDocumento().getYear());
         for (LinhaOrcamento linha : dados.linhas()) disponiveis.add(linha.getOrcamentoAnual().getAno());
         disponiveis.add(atual);
-        if (disponiveis.size() == 1) return null;
-        ComboBox<Integer> anos = new ComboBox<>();
-        anos.getItems().setAll(disponiveis);
-        anos.setValue(atual);
-        anos.setId("dashboard-calendar-year");
-        anos.setAccessibleText("Ano da visão geral");
-        anos.getStyleClass().addAll("soft-field", "dashboard-period");
-        anos.setPrefWidth(112);
-        FlowPane filtros = (FlowPane) vista.lookup("#dashboard-filters");
-        filtros.getChildren().add(filtros.getChildren().indexOf(vista.lookup("#dashboard-period")), anos);
-        return anos;
+        return List.copyOf(disponiveis);
     }
 
     static final List<String> MESES_PAINEL = List.of("Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
@@ -1083,8 +1078,8 @@ final class MovimentosController {
         texto(vista, "dashboard-difference", temOrcamento ? comSinal(totais.desvioTotal()) : "—");
         texto(vista, "dashboard-difference-help", !temOrcamento ? "Sem orçamento" :
                 switch (totais.desvioTotal().signum()) {
-                    case 1 -> "Saldo abaixo do orçamentado";
-                    case -1 -> "Saldo acima do orçamentado";
+                    case 1 -> "Saldo acima do orçamentado";
+                    case -1 -> "Saldo abaixo do orçamentado";
                     default -> "Saldo igual ao orçamentado";
                 });
         texto(vista, "dashboard-balance", moeda(totais.saldo()));
@@ -1095,7 +1090,7 @@ final class MovimentosController {
                 "Rendimentos " + moeda(totais.ganhos()) + "\nGastos " + moeda(totais.gastos()));
         ControlosView.detalhe(vista.lookup("#savings-metric"), "Percentagem dos rendimentos que sobra após os gastos.");
         ControlosView.detalhe(vista.lookup("#dashboard-difference").getParent(), temOrcamento
-                ? "Saldo orçamentado " + moeda(totais.saldoOrcamentado()) + "\nMenos saldo real " + moeda(totais.saldo())
+                ? "Saldo real " + moeda(totais.saldo()) + "\nMenos saldo orçamentado " + moeda(totais.saldoOrcamentado())
                 : "Ainda não há orçamento para este ano.");
     }
 
@@ -1481,7 +1476,7 @@ final class MovimentosController {
             desvios.getChildren().add(ControlosView.linhaValores("Desvio desde janeiro", comSinal(acumulado.desvioTotal())));
         }
         desvios.setId("analysis-deviations");
-        ControlosView.detalhe(desvios, "Saldo orçamentado menos saldo real. Um desvio positivo significa que o saldo ficou abaixo do orçamentado.");
+        ControlosView.detalhe(desvios, "Saldo real menos saldo orçamentado. Um desvio positivo indica que o saldo ficou acima do orçamentado.");
         painel.getChildren().add(2, desvios);
     }
 
@@ -1539,7 +1534,7 @@ final class MovimentosController {
         }
     }
 
-    private String comSinal(BigDecimal valor) {
+    String comSinal(BigDecimal valor) {
         return (valor.signum() > 0 ? "+" : "") + moeda(valor);
     }
 

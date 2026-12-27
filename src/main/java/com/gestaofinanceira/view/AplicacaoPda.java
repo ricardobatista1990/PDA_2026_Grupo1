@@ -410,7 +410,7 @@ public final class AplicacaoPda extends Application {
                     mostrarIndisponivel(vista, ecra);
                 }
             }
-            case "dashboard" -> movimentos.ligarPainel(vista, navegar, orcamentos::linhasPessoais);
+            case "dashboard" -> movimentos.ligarPainel(vista, navegar, orcamentos);
             case "analysis" -> orcamentos.ligarAnalise(vista, navegar);
             case "goals" -> movimentos.ligarPoupanca(vista);
             case "budget" -> orcamentos.ligarResumo(vista, navegar);

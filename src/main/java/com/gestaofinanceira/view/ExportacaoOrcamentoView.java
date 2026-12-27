@@ -140,7 +140,7 @@ final class ExportacaoOrcamentoView {
                         previa.getChildren().addAll(orcamentos.titulo("Orçamento · Execução · Desvios"),
                                 ControlosView.linhaValores("Saldo orçamentado", orcamentos.moeda(resumo.saldoOrcamentado())),
                                 ControlosView.linhaValores("Saldo realizado", orcamentos.moeda(resumo.saldo())),
-                                ControlosView.linhaValores("Desvio", orcamentos.moeda(resumo.desvioTotal())));
+                                ControlosView.linhaValores("Desvio", movimentos.comSinal(resumo.desvioTotal())));
                     });
         } else if ("PDF".equals(formato)) {
             ControlosView.executarConta(vista, visualizar, estado,

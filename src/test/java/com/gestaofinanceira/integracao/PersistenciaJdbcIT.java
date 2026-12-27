@@ -802,6 +802,87 @@ class PersistenciaJdbcIT {
     }
 
     @Test
+    void conviteAdultoExigeContaAntesDeGuardarOuEnviar() {
+        AuthService gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
+        gestor.iniciarSessaoPersistida("gestor@example.net", SENHA);
+        Long grupo = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado().getId();
+        List<String> enviados = new ArrayList<>();
+        TemplateNotificacao modelo = new TemplateNotificacao(new TipoNotificacao("Convite", "Teste"), "Convite", "{gestor}");
+        GerirConvitesService servico = GerirConvitesService.paraMySql(gestor,
+                new EmailConvite((destino, template, valores) -> enviados.add(destino), modelo));
+
+        var ausente = assertThrows(IllegalArgumentException.class, () -> servico.convidarAdultoPersistido(grupo, EMAIL));
+        assertEquals("Esta conta não existe.", ausente.getMessage());
+        var invalido = assertThrows(IllegalArgumentException.class, () -> servico.convidarAdultoPersistido(grupo, "invalido"));
+        assertTrue(invalido.getMessage().contains("e-mail válido"));
+        assertTrue(new ConviteDaoImpl().listarPorAgregado(grupo).isEmpty());
+        assertTrue(enviados.isEmpty());
+
+        AuthService convidado = autenticacao();
+        convidado.registarContaPersistida("Adulto", EMAIL, SENHA);
+        Utilizador conta = convidado.iniciarSessaoPersistida(EMAIL, SENHA).getUtilizador();
+        ResultadoEnvio feito = servico.convidarAdultoPersistido(grupo, "  " + EMAIL.toUpperCase(java.util.Locale.ROOT) + "  ");
+        assertTrue(feito.enviado());
+        assertEquals(List.of(EMAIL), enviados);
+        assertEquals(1, new AvisoDao().recentes(conta.getId()).size());
+        assertEquals(feito.conviteId(), convitesSemEnvioExterno(convidado).consultarCaixa(null).recebidos().get(0).id());
+    }
+
+    @Test
+    void contaDesativadaOuDeOutroTipoNaoRecebeConviteDeAdulto() {
+        AuthService gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
+        gestor.iniciarSessaoPersistida("gestor@example.net", SENHA);
+        Long grupo = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado().getId();
+        TemplateNotificacao modelo = new TemplateNotificacao(new TipoNotificacao("Convite", "Teste"), "Convite", "{gestor}");
+        GerirConvitesService servico = GerirConvitesService.paraMySql(gestor,
+                new EmailConvite((destino, template, valores) -> fail("Não devia tentar o envio"), modelo));
+        UtilizadorDaoImpl contas = new UtilizadorDaoImpl();
+        for (String tipo : List.of("Crianca", "Administrador", "Adulto")) {
+            TipoUtilizador perfil = new TipoUtilizadorDaoImpl().procurarPorDesignacao(tipo).orElseThrow();
+            String email = tipo.toLowerCase(java.util.Locale.ROOT) + "@example.net";
+            Utilizador pessoa = new Utilizador(perfil, "Destinatário", email, AuthService.criarHashPalavraPasse(SENHA));
+            if (tipo.equals("Adulto")) pessoa.setAtivo(false);
+            contas.inserir(pessoa);
+            assertThrows(IllegalStateException.class, () -> servico.convidarAdultoPersistido(grupo, email));
+            assertTrue(new AvisoDao().recentes(pessoa.getId()).isEmpty());
+        }
+        assertTrue(new ConviteDaoImpl().listarPorAgregado(grupo).isEmpty());
+    }
+
+    @Test
+    void reenvioDeAdultoVoltaAValidarOEmailEMantemOConviteAntigo() {
+        AuthService gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", "gestor@example.net", SENHA);
+        gestor.iniciarSessaoPersistida("gestor@example.net", SENHA);
+        Long grupo = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado().getId();
+        TemplateNotificacao modelo = new TemplateNotificacao(new TipoNotificacao("Convite", "Teste"), "Convite", "{gestor}");
+        List<String> enviados = new ArrayList<>();
+        GerirConvitesService servico = GerirConvitesService.paraMySql(gestor,
+                new EmailConvite((destino, template, valores) -> enviados.add(destino), modelo));
+        var tipo = new TipoUtilizadorDaoImpl().procurarPorDesignacao(TipoUtilizador.DESIGNACAO_ADULTO).orElseThrow();
+        var pendente = new EstadoConviteDaoImpl().procurarPorDesignacao("Pendente").orElseThrow();
+        ConviteDaoImpl dao = new ConviteDaoImpl();
+        Long id = dao.inserir(new Convite(grupo, tipo, pendente, EMAIL, LocalDateTime.now().withNano(0))).getId();
+        var novo = assertThrows(IllegalArgumentException.class, () -> servico.convidarAdultoPersistido(grupo, EMAIL));
+        assertEquals("Esta conta não existe.", novo.getMessage());
+        var ausente = assertThrows(IllegalArgumentException.class, () -> servico.reenviarConvitePersistido(grupo, id));
+        assertEquals("Esta conta não existe.", ausente.getMessage());
+        assertTrue(enviados.isEmpty());
+        autenticacao().registarContaPersistida("Convidado", EMAIL, SENHA);
+        assertTrue(servico.reenviarConvitePersistido(grupo, id).enviado());
+        UtilizadorDaoImpl contas = new UtilizadorDaoImpl();
+        Utilizador pessoa = contas.procurarPorEmail(EMAIL).orElseThrow();
+        pessoa.setAtivo(false);
+        assertTrue(contas.atualizar(pessoa));
+        assertThrows(IllegalStateException.class, () -> servico.reenviarConvitePersistido(grupo, id));
+        assertEquals(List.of(EMAIL), enviados);
+        assertEquals(1, dao.listarPorAgregado(grupo).size());
+        assertEquals("Pendente", dao.procurarPorId(id).orElseThrow().getEstado().getDesignacao());
+    }
+
+    @Test
     void falhaDeEnvioConservaConviteConfirmadoEReenvioPreservaPrazo() {
         AuthService gestor = autenticacao();
         gestor.registarContaPersistida("Gestor", EMAIL, SENHA);
@@ -818,6 +899,7 @@ class PersistenciaJdbcIT {
         }, modelo);
         GerirConvitesService servico = GerirConvitesService.paraMySql(gestor, canal);
         String destino = "convidado@example.net";
+        autenticacao().registarContaPersistida("Convidado", destino, SENHA);
         ResultadoEnvio resultado = servico.convidarAdultoPersistido(grupo, destino);
         assertFalse(resultado.enviado());
         Long id = resultado.conviteId();
@@ -833,6 +915,36 @@ class PersistenciaJdbcIT {
         servico.cancelarConvitePersistido(id);
         assertThrows(IllegalStateException.class, () -> servico.reenviarConvitePersistido(grupo, id));
         assertEquals(java.util.List.of(destino, destino), tentativas);
+    }
+
+    @Test
+    void conviteDeCriancaDistingueContasSemGravarNemEnviarOutroConvite() {
+        AuthService gestor = autenticacao();
+        gestor.registarContaPersistida("Gestor", EMAIL, SENHA);
+        gestor.iniciarSessaoPersistida(EMAIL, SENHA);
+        Long grupo = AgregadoService.paraMySql(gestor).criarAgregadoPersistido("Casa").getAgregado().getId();
+        List<String> enviados = new ArrayList<>();
+        TemplateNotificacao modelo = new TemplateNotificacao(new TipoNotificacao("Convite", "Teste"), "Convite", "{gestor}");
+        GerirConvitesService servico = GerirConvitesService.paraMySql(gestor,
+                new EmailConvite((destino, template, valores) -> enviados.add(destino), modelo));
+
+        String adulto = "outro@example.net";
+        autenticacao().registarContaPersistida("Outro adulto", adulto, SENHA);
+        var erroAdulto = assertThrows(IllegalStateException.class,
+                () -> servico.convidarCriancaPersistida(grupo, "Filho", "  OUTRO@example.net  ", SENHA));
+        assertEquals("Este e-mail já pertence a uma conta de adulto. Usa outro e-mail.", erroAdulto.getMessage());
+        assertTrue(new ConviteDaoImpl().listarPorAgregado(grupo).isEmpty());
+        assertTrue(enviados.isEmpty());
+
+        String crianca = "filho@example.net";
+        ResultadoEnvio original = servico.convidarCriancaPersistida(grupo, "Filho", crianca, SENHA);
+        var erroCrianca = assertThrows(IllegalStateException.class,
+                () -> servico.convidarCriancaPersistida(grupo, "Outra criança", crianca, SENHA));
+        assertEquals("Este e-mail já pertence a uma conta de criança. Usa outro e-mail.", erroCrianca.getMessage());
+        assertEquals(List.of(crianca), enviados);
+        assertEquals(1, new ConviteDaoImpl().listarPorAgregado(grupo).size());
+        assertTrue(servico.reenviarConvitePersistido(grupo, original.conviteId()).enviado());
+        assertEquals(List.of(crianca, crianca), enviados);
     }
 
     @Test
@@ -862,8 +974,9 @@ class PersistenciaJdbcIT {
         assertEquals(envio, conta.getDataRegisto());
         servico.cancelarConvitePersistido(resultado.conviteId());
         assertFalse(contas.procurarPorId(conta.getId()).orElseThrow().isAtivo());
-        assertThrows(IllegalStateException.class,
+        var erro = assertThrows(IllegalStateException.class,
                 () -> servico.convidarCriancaPersistida(grupo, "Filho", destino, SENHA));
+        assertTrue(erro.getMessage().contains("conta de criança"));
         assertEquals(1, new ConviteDaoImpl().listarPorAgregado(grupo).size());
         assertFalse(contas.procurarPorEmail(destino).orElseThrow().isAtivo());
     }

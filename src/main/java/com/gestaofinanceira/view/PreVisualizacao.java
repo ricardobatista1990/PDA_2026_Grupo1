@@ -129,7 +129,14 @@ final class PreVisualizacao {
 
     static void painelDemo(BorderPane vista, boolean agregado) {
         ComboBox<?> periodo = (ComboBox<?>) vista.lookup("#dashboard-period");
-        periodo.setPromptText("Ano de 2026 · demonstração");
+        if (!agregado) {
+            ComboBox<?> ano = (ComboBox<?>) vista.lookup("#dashboard-calendar-year");
+            ano.setPromptText("2026");
+            ano.setDisable(true);
+            ano.setVisible(true);
+            ano.setManaged(true);
+        }
+        periodo.setPromptText(agregado ? "Ano de 2026 · demonstração" : "Ano completo");
         periodo.setDisable(true);
         Label sinal = (Label) vista.lookup("#traffic-light-value");
         sinal.setText(agregado ? "95,88%" : "71,67%");
@@ -141,7 +148,7 @@ final class PreVisualizacao {
             // O exemplo da Casa tem movimentos em novembro e 3 400 € de gastos orçamentados.
             periodo.setPrefWidth(260);
             saldos = new int[] {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1540, 0};
-            AplicacaoPda.definirTexto(vista, "#dashboard-difference", "−140,00 €");
+            AplicacaoPda.definirTexto(vista, "#dashboard-difference", "+140,00 €");
             AplicacaoPda.definirTexto(vista, "#dashboard-income", "4 800,00 €");
             AplicacaoPda.definirTexto(vista, "#dashboard-expenses", "3 260,00 €");
             AplicacaoPda.definirTexto(vista, "#dashboard-balance", "1 540,00 €");

@@ -156,7 +156,7 @@ Ver [`RecuperacaoPasswordService.validarCodigoGuardado`](src/main/java/com/gesta
 
 ### 25. Quem pode gerir os convites de um agregado?
 
-O serviço confirma a pessoa autenticada e procura uma participação ativa com o papel de gestor no agregado em causa. Um gestor de outro grupo não ganha esse poder aqui.
+O serviço confirma a pessoa autenticada e procura uma participação ativa com o papel de gestor no agregado em causa. Para convidar ou voltar a convidar um adulto, o endereço tem de corresponder a uma conta de adulto ativa. Para uma criança, o gestor indica um endereço livre e cria a conta ao enviar o convite.
 
 Ver [`PermissoesConvite.validarGestor`](src/main/java/com/gestaofinanceira/service/gerirconvites/PermissoesConvite.java#L51) · linhas 51–74.
 
@@ -242,9 +242,9 @@ Ver [`AlertaService.corDoGasto`](src/main/java/com/gestaofinanceira/controller/a
 
 ### 39. O que significam saldo e desvio no painel?
 
-O saldo real é o que entrou menos o que saiu. O desvio mostrado compara o saldo previsto com o real. Se estavam previstos 300 € e sobraram 250 €, o desvio é 50 € e o saldo ficou abaixo do previsto.
+O saldo real é o que entrou menos o que saiu. O desvio é o saldo real menos o saldo orçamentado. Se o orçamento apontava para um saldo de 300 € e sobraram 250 €, o desvio é −50 €. Se sobraram 350 €, o desvio é +50 €.
 
-Ver [`MovimentosController.mostrarIndicadores`](src/main/java/com/gestaofinanceira/view/MovimentosController.java#L1014) · linhas 1014–1036.
+Ver [`MovimentosController.mostrarIndicadores`](src/main/java/com/gestaofinanceira/view/MovimentosController.java#L1078) · linhas 1078–1100.
 
 ### 40. Como é calculada a previsão de gastos?
 

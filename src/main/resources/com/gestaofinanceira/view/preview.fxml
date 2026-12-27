@@ -32,6 +32,7 @@
                     </HBox>
                 </HBox>
                 <FlowPane id="dashboard-filters" alignment="CENTER_LEFT" hgap="12" vgap="8">
+                    <ComboBox id="dashboard-calendar-year" accessibleText="Ano da visão geral" prefWidth="112" visibleRowCount="8" visible="false" managed="false" styleClass="soft-field, dashboard-period"/>
                     <ComboBox id="dashboard-period" accessibleText="Período da visão geral" promptText="Ano atual" prefWidth="184" visibleRowCount="8" styleClass="soft-field, dashboard-period"/>
                 </FlowPane>
             </VBox>
@@ -49,7 +50,7 @@
                 </rowConstraints>
                 <VBox styleClass="card, metric">
                     <Label id="dashboard-difference-title" text="Desvio orçamental" styleClass="small, muted"/>
-                    <Label id="dashboard-difference" text="−4 830,00 €" styleClass="metric-value"/>
+                    <Label id="dashboard-difference" text="+4 830,00 €" styleClass="metric-value"/>
                     <Label id="dashboard-difference-help" text="Saldo acima do orçamentado" wrapText="true" styleClass="caption"/>
                 </VBox>
                 <VBox GridPane.columnIndex="1" styleClass="card, metric">

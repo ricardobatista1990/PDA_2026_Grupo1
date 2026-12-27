@@ -32,6 +32,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -200,7 +201,17 @@ class ExportarExecucaoServiceTest {
                     XSSFSheet desvios = livro.getSheet("Desvios");
                     assertEquals(104.75, desvios.getRow(1).getCell(5).getNumericCellValue());
                     assertEquals(mensal ? 52 : 4, desvios.getLastRowNum());
-                    if (mensal) assertEquals(-5.25, desvios.getRow(5).getCell(5).getNumericCellValue());
+                    assertEquals("Saldo", desvios.getRow(4).getCell(2).getStringCellValue());
+                    var saldoAnual = desvios.getRow(4).getCell(5);
+                    assertEquals(104.75, saldoAnual.getNumericCellValue());
+                    DataFormatter formato = new DataFormatter(java.util.Locale.US);
+                    assertEquals("+104.75", formato.formatCellValue(saldoAnual));
+                    if (mensal) {
+                        assertEquals(-5.25, desvios.getRow(5).getCell(5).getNumericCellValue());
+                        var saldoJaneiro = desvios.getRow(8).getCell(5);
+                        assertEquals(-5.25, saldoJaneiro.getNumericCellValue());
+                        assertEquals("-5.25", formato.formatCellValue(saldoJaneiro));
+                    }
                 }
             }
         }
