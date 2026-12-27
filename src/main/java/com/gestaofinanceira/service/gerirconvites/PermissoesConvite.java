@@ -7,6 +7,7 @@ import com.gestaofinanceira.model.convite.EstadoConvite;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
+import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.AuthService;
@@ -136,6 +137,20 @@ public class PermissoesConvite {
         }
     }
 
+    /** Um novo convite de criança cria uma conta. Reenviar usa a conta já criada. */
+    void validarEmailParaCrianca(Utilizador conta) {
+        if (conta == null) return;
+
+        TipoUtilizador tipo = conta.getTipoUtilizador();
+        if (tipo != null && TipoUtilizador.DESIGNACAO_ADULTO.equalsIgnoreCase(tipo.getDesignacao())) {
+            throw new IllegalStateException("Este e-mail já pertence a uma conta de adulto. Usa outro e-mail.");
+        }
+        if (tipo != null && TipoUtilizador.DESIGNACAO_CRIANCA.equalsIgnoreCase(tipo.getDesignacao())) {
+            throw new IllegalStateException("Este e-mail já pertence a uma conta de criança. Usa outro e-mail.");
+        }
+        throw new IllegalStateException("Já existe uma conta com este e-mail. Usa outro e-mail.");
+    }
+
     /**
      * Confirma que o e-mail ainda não tem conta (o SQL tem {@code UNIQUE(email)}).
      *
@@ -144,7 +159,7 @@ public class PermissoesConvite {
     public void validarEmailSemConta(String email, List<Utilizador> utilizadores) {
         for (Utilizador existente : utilizadores) {
             if (existente != null && email.equals(normalizarOuNull(existente.getEmail()))) {
-                throw new IllegalStateException("Já existe uma conta com este e-mail.");
+                validarEmailParaCrianca(existente);
             }
         }
     }

@@ -44,11 +44,13 @@ Na importação, a aplicação lê para memória uma cópia do PDF de até 10 MB
 
 ### Ações e linguagem da interface · ponto 16
 
-A Visão geral distingue «Gasto previsto» de «Gasto orçamentado» e identifica rendimentos e gastos por texto, ícone e cor. Na Análise, o total realizado identifica os gastos reais do período. O cálculo dos desvios continua à espera de decisão da equipa.
+A Visão geral distingue «Gasto previsto» de «Gasto orçamentado» e identifica rendimentos e gastos por texto, ícone e cor. Na Análise, o total realizado identifica os gastos reais do período. Nos desvios, um valor positivo significa um resultado favorável e um valor negativo indica um resultado desfavorável.
 
 No orçamento, a ação para confirmar fica separada de desativar o rascunho e de descartar alterações locais. As dicas explicam o que acontece ao importar ou retirar categorias. Nas confirmações de risco revistas, a opção inicial permite voltar atrás. No detalhe de uma despesa recorrente, desativar a ocorrência afeta só o registo selecionado. Terminar a série afeta esse registo e os seguintes.
 
 ### Membros e convites · ponto 17
+
+O gestor só pode convidar um adulto que já tenha uma conta de adulto ativa. A aplicação valida o destinatário antes de guardar o convite e repete a validação ao reenviar. Se o endereço não estiver registado, mostra «Esta conta não existe.» junto ao botão e não envia email. Um convite antigo permanece pendente até haver resposta, cancelamento ou expiração. Para uma criança, o gestor usa um endereço livre, define uma palavra-passe inicial e cria a conta com o convite.
 
 Um convite aceite podia desaparecer da lista antes de o adulto passar a membro ativo. O ecrã agora mostra a etapa e quem precisa de agir. O gestor vê os convites enviados do agregado selecionado e o convidado vê os seus recebidos. Os dados são lidos em conjunto após verificar o acesso.
 
@@ -70,7 +72,7 @@ Na apresentação, mostrar os dois perfis a acompanhar a mesma entrada. No relat
 | --- | --- | --- |
 | Progresso de metas | Calcular o progresso e avaliar o cumprimento a partir do saldo real disponível. | Definir o período de referência e o efeito de correções ou de um saldo negativo. |
 | Várias metas | Distribuir um montante de poupança por várias metas. | Evitar que o mesmo euro conte para duas metas. Decidir entre prioridades, percentagens e escolha manual. |
-| Rendimentos | Comparar a execução com o rendimento orçamentado por categoria e mostrar desvios. | Acordar a convenção dos sinais e distinguir ausência de orçamento de um orçamento de zero. |
+| Rendimentos | Comparar a execução com o rendimento orçamentado por categoria e mostrar desvios. | Distinguir a ausência de orçamento de um orçamento de zero. |
 | Gastos partilhados | Evoluir a divisão e a aprovação de parcelas já disponíveis. | Definir o que acontece quando alguém recusa, corrige ou cancela uma parcela depois de outra ter sido aceite. |
 | Discussão do orçamento | Durante a preparação, os membros adultos podem sugerir valores ao gestor antes da confirmação. | Definir quem pode ver cada rascunho e como o gestor analisa e incorpora as sugestões. |
 | Agregados | Avaliar um acesso mais direto à criação de agregado. | Validar a utilidade com quem usa vários agregados. |
@@ -93,9 +95,9 @@ Medir cinco aberturas antes e depois com os mesmos dados. Comparar o tempo media
 
 O nome apresentado em «Categoria» corresponde a `rubrica.nome`. A classificação interna `rubrica.categoria` continua a agrupar opções para as sugestões por CAE. O formulário e as exportações mostram o nome da opção selecionada.
 
-### Decisão pendente sobre os desvios
+### Sinais dos desvios orçamentais
 
-Se os rendimentos forem iguais aos orçamentados e o gasto ficar 20 € abaixo do orçamento, o desvio dos gastos é **+20 €** (gastos orçamentados menos gastos reais). O desvio orçamental é **−20 €** (saldo orçamentado menos saldo real). Falta decidir se o sinal positivo deve indicar um resultado favorável em ambos os casos. Mantiveram-se as fórmulas atuais.
+O desvio dos rendimentos é o valor real menos o orçamentado. O dos gastos é o orçamentado menos o real. A soma dos dois dá o desvio total, calculado como saldo real menos saldo orçamentado. Se os rendimentos coincidirem com o orçamento e os gastos ficarem 20 € abaixo, tanto o desvio dos gastos como o do saldo são **+20 €**. Se os gastos ultrapassarem o orçamento em 20 €, ambos são **−20 €**.
 
 ## Verificações a repetir em Windows
 

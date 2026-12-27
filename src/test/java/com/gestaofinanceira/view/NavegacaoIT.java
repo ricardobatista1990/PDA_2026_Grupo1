@@ -365,6 +365,7 @@ class NavegacaoIT {
         verificarTrocaDeAgregado(conta, agua);
         verificarFaturaDeDesign(conta, agua);
         verificarCamposProposta(conta);
+        verificarFiltrosPessoais(conta, casa, agua);
     }
 
     private void verificarRascunhoLocal(String url) throws Exception {
@@ -1174,18 +1175,72 @@ class NavegacaoIT {
         });
     }
 
+    private void verificarFiltrosPessoais(ContaController conta, Agregado casa, Rubrica agua) throws Exception {
+        int anterior = LocalDate.now().getYear() - 1;
+        OrcamentoService planos = new OrcamentoService(conta.autenticacao());
+        var plano = planos.criarOrcamento(casa.getId(), anterior);
+        planos.adicionarLinha(plano.getId(), agua.getId(), new java.math.BigDecimal("240.00"));
+        planos.confirmarOrcamento(plano.getId());
+        MovimentoService servico = new MovimentoService(conta.autenticacao());
+        servico.registarMovimento(casa, agua, new java.math.BigDecimal("9.00"),
+                LocalDate.of(anterior, 1, 8), "Fatura de janeiro", null, true);
+        servico.registarMovimento(casa, agua, new java.math.BigDecimal("11.00"),
+                LocalDate.of(anterior, 9, 8), "Fatura de setembro", null, true);
+        MovimentosController movimentos = new MovimentosController(conta);
+        OrcamentosController orcamentos = new OrcamentosController(movimentos);
+        CompletableFuture<String> destino = new CompletableFuture<>();
+        BorderPane vista = carregar("preview", v -> movimentos.ligarPainel(v, destino::complete, orcamentos));
+        naInterface(() -> {
+            ComboBox<?> anos = (ComboBox<?>) vista.lookup("#dashboard-calendar-year");
+            ComboBox<?> periodo = (ComboBox<?>) vista.lookup("#dashboard-period");
+            Label saldo = (Label) vista.lookup("#dashboard-balance");
+            assertNull(vista.lookup("#group-selector"));
+            assertTrue(anos.getItems().contains(anterior));
+            anos.getSelectionModel().select(anos.getItems().indexOf(anterior));
+            assertTrue(saldo.getText().contains("-20,00"));
+            assertTrue(((Label) vista.lookup("#dashboard-difference")).getText().startsWith("+220,00"));
+            assertEquals(2, vista.lookupAll("#recent-activity .transaction").size());
+            periodo.getSelectionModel().select(9);
+            assertEquals("Setembro", periodo.getValue());
+            assertTrue(saldo.getText().contains("-11,00"));
+            assertEquals(1, vista.lookupAll("#recent-activity .transaction").size());
+            assertTrue(vista.lookup("#recent-activity .transaction").getAccessibleText().contains("Fatura de setembro"));
+            periodo.getSelectionModel().select(2);
+            assertNull(vista.lookup("#recent-activity .transaction"));
+            assertNull(vista.lookup("#dashboard-plot .bar-chart"));
+            ((Button) vista.lookup("#dashboard-year")).fire();
+            assertEquals(anterior, anos.getValue());
+            assertEquals("Ano completo", periodo.getValue());
+            assertTrue(saldo.getText().contains("-20,00"));
+            ((Button) vista.lookup("#go-budget")).fire();
+            return null;
+        });
+        assertEquals("budget", destino.get(5, TimeUnit.SECONDS));
+        BorderPane resumo = carregar("orcamento", v -> orcamentos.ligarResumo(v, ecra -> {}));
+        assertEquals(anterior, naInterface(() -> ((ComboBox<?>) resumo.lookup("#budget-year")).getValue()));
+    }
+
     private void verificarExecucaoEHistorico(ContaController conta) throws Exception {
         MovimentosController movimentos = new MovimentosController(conta);
         OrcamentosController orcamentos = new OrcamentosController(movimentos);
-        BorderPane inicio = carregar("preview", vista -> movimentos.ligarPainel(vista, ecra -> {}, orcamentos::linhasPessoais));
+        BorderPane inicio = carregar("preview", vista -> movimentos.ligarPainel(vista, ecra -> {}, orcamentos));
         naInterface(() -> {
             ComboBox<?> periodo = (ComboBox<?>) inicio.lookup("#dashboard-period");
+            ComboBox<?> anos = (ComboBox<?>) inicio.lookup("#dashboard-calendar-year");
+            assertNotNull(anos);
+            assertTrue(anos.isVisible() && anos.isManaged());
+            assertEquals(LocalDate.now().getYear(), anos.getValue());
+            assertEquals(List.of(anos, periodo), ((FlowPane) inicio.lookup("#dashboard-filters")).getChildren());
+            assertEquals("Ano completo", periodo.getValue());
+            assertEquals(13, periodo.getItems().size());
             Label sinal = (Label) inicio.lookup("#traffic-light-value");
             Label previsao = (Label) inicio.lookup("#dashboard-forecast-title");
             assertEquals(0, periodo.getSelectionModel().getSelectedIndex());
             assertEquals("Gasto previsto", previsao.getText());
             assertEquals("11%", sinal.getText());
             assertTrue(sinal.getParent().getStyleClass().contains("positive"));
+            assertTrue(((Label) inicio.lookup("#dashboard-difference")).getText().startsWith("+106,80"));
+            assertEquals("Saldo acima do orçamentado", ((Label) inicio.lookup("#dashboard-difference-help")).getText());
             BarChart<?, ?> grafico = (javafx.scene.chart.BarChart<?, ?>) inicio.lookup("#dashboard-plot .bar-chart");
             assertNull(grafico.getYAxis().getLabel());
             assertNotNull(inicio.lookup("#dashboard-grid #traffic-light-value"));
@@ -1203,6 +1258,8 @@ class NavegacaoIT {
             assertEquals(-13.2, semanal.getData().get(0).getData().stream()
                     .mapToDouble(d -> ((Number) d.getYValue()).doubleValue()).sum(), 0.001);
             assertEquals("132%", sinal.getText());
+            assertTrue(((Label) inicio.lookup("#dashboard-difference")).getText().startsWith("-3,20"));
+            assertEquals("Saldo abaixo do orçamentado", ((Label) inicio.lookup("#dashboard-difference-help")).getText());
             assertFalse(sinal.getParent().getStyleClass().contains("positive"));
             assertTrue(sinal.getParent().getStyleClass().contains("negative"));
             periodo.getSelectionModel().select(mes == 1 ? 2 : 1);
@@ -1265,9 +1322,9 @@ class NavegacaoIT {
             assertTrue(analise.lookup("#analysis-difference").getParent().getStyleClass().contains("negative"));
             VBox desvios = (VBox) analise.lookup("#analysis-deviations");
             HBox mes = (HBox) desvios.getChildren().get(0);
-            assertTrue(((Label) mes.getChildren().get(2)).getText().contains("+3,20"));
+            assertTrue(((Label) mes.getChildren().get(2)).getText().contains("-3,20"));
             HBox ano = (HBox) desvios.getChildren().get(1);
-            double acumulado = 13.20 - java.time.LocalDate.now().getMonthValue() * 10;
+            double acumulado = java.time.LocalDate.now().getMonthValue() * 10 - 13.20;
             String valor = String.format(java.util.Locale.forLanguageTag("pt-PT"), "%+.2f", acumulado);
             assertTrue(((Label) ano.getChildren().get(2)).getText().contains(valor));
             LineChart<?, ?> grafico = (LineChart<?, ?>) analise.lookup("#monthly-expenses-chart");
@@ -1500,6 +1557,45 @@ class NavegacaoIT {
         });
     }
 
+    private void verificarEmailsDosConvites(ContaController gestor, Agregado casa, String emailCrianca) throws Exception {
+        MovimentosController movimentos = new MovimentosController(gestor);
+        movimentos.selecionarAgregado(gestor.servicos().agregados().consultarAgregadoPersistido(casa.getId()).getGestorAtivo());
+        AgregadosController grupos = new AgregadosController(gestor, movimentos, new OrcamentosController(movimentos));
+        BorderPane vista = carregar("membros", v -> grupos.ligar(v, "membros", ecra -> {}));
+        naInterface(() -> {
+            assertEquals("Adulto", ((ComboBox<?>) vista.lookup("#member-role")).getValue());
+            return null;
+        });
+        verificarAvisoConvite(vista, "sem-conta@example.net", "Esta conta não existe.");
+        naInterface(() -> {
+            ((ComboBox<?>) vista.lookup("#member-role")).getSelectionModel().select(1);
+            assertFalse(vista.lookup("#invite-status").isVisible());
+            return null;
+        });
+        verificarAvisoConvite(vista, gestor.sessao().orElseThrow().getUtilizador().getEmail(),
+                "Este e-mail já pertence a uma conta de adulto. Usa outro e-mail.");
+        verificarAvisoConvite(vista, emailCrianca,
+                "Este e-mail já pertence a uma conta de criança. Usa outro e-mail.");
+    }
+
+    private void verificarAvisoConvite(BorderPane vista, String email, String aviso) throws Exception {
+        naInterface(() -> {
+            ((TextField) vista.lookup("#invite-email")).setText(email);
+            assertFalse(vista.lookup("#invite-status").isVisible());
+            ((Button) vista.lookup("#invite-send")).fire();
+            return null;
+        });
+        aguardar(() -> !vista.isDisabled());
+        naInterface(() -> {
+            Label estado = (Label) vista.lookup("#invite-status");
+            assertEquals(aviso, estado.getText());
+            assertTrue(estado.isVisible() && estado.isManaged());
+            assertTrue(estado.getStyleClass().contains("feedback-error"));
+            assertFalse(vista.lookup("#invite-send").isDisabled());
+            return null;
+        });
+    }
+
     private void verificarPropostaRecebida(ContaController gestor, Agregado casa, Rubrica categoria) throws Exception {
         ContaController convidado = new ContaController();
         convidado.ativarPersistencia();
@@ -1562,6 +1658,7 @@ class NavegacaoIT {
         String email = "crianca@example.net";
         GerirConvitesService.paraMySql(gestor.autenticacao(), simulado)
                 .convidarCriancaPersistida(casa.getId(), "Criança", email, "SenhaFicticia123!");
+        verificarEmailsDosConvites(gestor, casa, email);
         ContaController crianca = new ContaController();
         crianca.ativarPersistencia();
         entrar(crianca, email);

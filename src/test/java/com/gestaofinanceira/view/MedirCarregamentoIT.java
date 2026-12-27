@@ -169,7 +169,7 @@ class MedirCarregamentoIT {
             partilha.selecionarAgregado(gestor);
             var familia = new AgregadosController(conta, partilha, new OrcamentosController(partilha));
             Consumer<BorderPane> seletor = p -> assertEquals(3, ((ComboBox<?>) p.lookup("#group-selector")).getItems().size());
-            Consumer<BorderPane> painel = p -> mov.ligarPainel(p, e -> {}, orc::linhasPessoais);
+            Consumer<BorderPane> painel = p -> mov.ligarPainel(p, e -> {}, orc);
             var ecras = List.of(
                     new Ecra("agregado", p -> familia.ligar(p, "group", e -> {}), seletor.andThen(p -> saldo(p, "-27,50"))),
                     new Ecra("membros", p -> familia.ligar(p, "membros", e -> {}), seletor),

@@ -36,7 +36,8 @@ import java.util.List;
 /**
  * Gere o envio e a resposta a convites (UC43 e UC44). Cada convite pode dar origem a um único membro.
  * A criança recebe uma conta e uma participação pendente logo no envio. Ao aceitar, essa
- * participação fica ativa. Para um adulto, a aceitação cria a participação pendente.
+ * participação fica ativa. O adulto precisa de uma conta ativa antes do convite.
+ * A aceitação do adulto cria a participação pendente.
  * <p>
  * No MySQL, o convite é confirmado antes do envio do e-mail. Se o envio falhar, o gestor
  * pode reenviar o mesmo convite. Em memória, {@link AlteracoesPendentes} permite desfazer
@@ -146,6 +147,15 @@ public class GerirConvitesService {
         return gestor;
     }
 
+    private void validarDestinatarioAdulto(String destino, Utilizador conta) {
+        if (conta == null || !destino.equalsIgnoreCase(conta.getEmail())) {
+            throw new IllegalArgumentException("Esta conta não existe.");
+        }
+        if (!catalogo.getTipoAdulto().getId().equals(conta.getTipoUtilizadorId()) || !conta.podeManterSessao()) {
+            throw new IllegalStateException("Indica o e-mail de uma conta de adulto ativa.");
+        }
+    }
+
     private ResultadoEnvio criarConvite(Long grupoId, String endereco, boolean crianca, String nome, String senha) {
         exigirTransacaoPropria();
         Envio envio = DatabaseConnection.inTransaction(() -> {
@@ -154,30 +164,31 @@ public class GerirConvitesService {
             String destino = PermissoesConvite.normalizar(endereco);
             ConviteDaoImpl convites = new ConviteDaoImpl();
             MembroDaoImpl membros = new MembroDaoImpl();
-            permissoes.validarSemDuplicados(grupo, destino,
-                    pendentesNoPrazo(convites, convites.listarPorAgregado(grupoId)), membros.listarPorAgregado(grupoId));
             // O DATETIME do MySQL arredondaria o envio para o futuro a partir de meio segundo.
             // A conta e a participação da criança usam o mesmo instante do convite.
             LocalDateTime agora = LocalDateTime.now(relogio).withNano(0);
             TipoUtilizador tipo = crianca ? catalogo.getTipoCrianca() : catalogo.getTipoAdulto();
-            Convite convite = convites.inserir(new Convite(grupoId, tipo, catalogo.getConvitePendente(), destino, agora));
+            Convite convite = new Convite(grupoId, tipo, catalogo.getConvitePendente(), destino, agora);
+            UtilizadorDaoImpl contas = new UtilizadorDaoImpl();
+            Utilizador destinatario = contas.procurarPorEmail(destino).orElse(null);
+            if (crianca) {
+                permissoes.validarEmailParaCrianca(destinatario);
+            } else {
+                validarDestinatarioAdulto(destino, destinatario);
+            }
+            permissoes.validarSemDuplicados(grupo, destino,
+                    pendentesNoPrazo(convites, convites.listarPorAgregado(grupoId)), membros.listarPorAgregado(grupoId));
+
+            convites.inserir(convite);
             if (convite.getId() == null) {
                 throw new DaoException("Não foi possível guardar o convite.");
             }
             if (crianca) {
-                UtilizadorDaoImpl contas = new UtilizadorDaoImpl();
-                Utilizador existente = contas.procurarPorEmail(destino).orElse(null);
-                if (existente != null) {
-                    permissoes.validarEmailSemConta(destino, List.of(existente));
-                }
-                Utilizador conta = contas.inserir(novaCrianca(nome, destino, senha, agora));
-                membros.inserir(membroCrianca(conta, grupo, convite, agora));
+                destinatario = contas.inserir(novaCrianca(nome, destino, senha, agora));
+                membros.inserir(membroCrianca(destinatario, grupo, convite, agora));
             }
-            Utilizador destinatario = new UtilizadorDaoImpl().procurarPorEmail(destino).orElse(null);
-            if (destinatario != null) {
-                new AvisoDao().guardar(destinatario.getId(),
-                        "Recebeste um convite para o agregado " + grupo.getNome() + ".");
-            }
+            new AvisoDao().guardar(destinatario.getId(),
+                    "Recebeste um convite para o agregado " + grupo.getNome() + ".");
             return new Envio(convite, gestor);
         });
         return enviarAposConfirmacao(envio);
@@ -194,6 +205,10 @@ public class GerirConvitesService {
             }
             if (pendentesNoPrazo(dao, List.of(convite)).isEmpty()) {
                 return null;
+            }
+            if (!isConviteCrianca(convite)) {
+                String destino = convite.getEmail();
+                validarDestinatarioAdulto(destino, new UtilizadorDaoImpl().procurarPorEmail(destino).orElse(null));
             }
             return new Envio(convite, gestor);
         });
@@ -477,10 +492,11 @@ public class GerirConvitesService {
         validarListas(convites, membros);
         Agregado agregado = permissoes.validarGestor(gestor);
         String emailLimpo = PermissoesConvite.normalizar(emailConvidado);
-        permissoes.validarSemDuplicados(agregado, emailLimpo, convites, membros);
         LocalDateTime agora = LocalDateTime.now(relogio);
         Convite convite = new Convite(agregado.getId(), catalogo.getTipoAdulto(), catalogo.getConvitePendente(),
                 emailLimpo, agora);
+        validarDestinatarioAdulto(emailLimpo, autenticacao.procurarPorEmail(emailLimpo).orElse(null));
+        permissoes.validarSemDuplicados(agregado, emailLimpo, convites, membros);
 
         // 2) Guardar primeiro, enviar depois. Se o envio falhar, o convite é retirado.
         AlteracoesPendentes alteracoes = new AlteracoesPendentes();
@@ -512,8 +528,8 @@ public class GerirConvitesService {
         }
         Agregado agregado = permissoes.validarGestor(gestor);
         String emailLimpo = PermissoesConvite.normalizar(emailConvidado);
-        permissoes.validarSemDuplicados(agregado, emailLimpo, convites, membros);
         permissoes.validarEmailSemConta(emailLimpo, utilizadores);
+        permissoes.validarSemDuplicados(agregado, emailLimpo, convites, membros);
 
         LocalDateTime agora = LocalDateTime.now(relogio);
         Utilizador crianca = novaCrianca(nome, emailLimpo, palavraPasseTexto, agora);

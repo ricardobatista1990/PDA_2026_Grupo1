@@ -18,12 +18,15 @@ final class ExcelExecucao {
     private final Sheet execucao;
     private final Sheet desvios;
     private final CellStyle dinheiro;
+    private final CellStyle desvioComSinal;
     private final CellStyle titulo;
     private int linha = 1;
 
     private ExcelExecucao(Workbook livro) {
         dinheiro = livro.createCellStyle();
         dinheiro.setDataFormat(livro.createDataFormat().getFormat("#,##0.00;[Red]-#,##0.00;0.00"));
+        desvioComSinal = livro.createCellStyle();
+        desvioComSinal.setDataFormat(livro.createDataFormat().getFormat("\"+\"#,##0.00;[Red]-#,##0.00;0.00"));
         titulo = livro.createCellStyle();
         Font fonte = livro.createFont();
         fonte.setBold(true);
@@ -89,7 +92,8 @@ final class ExcelExecucao {
         for (int i = 0; i < valores.length; i++) {
             Cell celula = registo.createCell(3 + i);
             celula.setCellValue(valores[i].doubleValue());
-            celula.setCellStyle(dinheiro);
+            boolean colunaDesvio = folha == desvios && i == valores.length - 1;
+            celula.setCellStyle(colunaDesvio ? desvioComSinal : dinheiro);
         }
     }
 }

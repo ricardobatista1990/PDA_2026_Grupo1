@@ -280,7 +280,7 @@ final class AgregadosController {
             mostrarEnviados(vista, estado, painel, grupoId, dados, recarregar);
             mostrarEntradas(painel, dados.caixa(), false);
             painel.getChildren().add(rotulo("Convidar para " + atual.getAgregado().getNome(), "section-title"));
-            ligarEnvio(vista, estado, painel, formulario, enviar, grupoId, dados.servico(), recarregar);
+            ligarEnvio(vista, painel, formulario, enviar, grupoId, dados.servico(), recarregar);
         }
     }
 
@@ -371,6 +371,13 @@ final class AgregadosController {
         }
     }
 
+    private static Label estadoConvite() {
+        Label estado = mensagem("");
+        estado.visibleProperty().bind(estado.textProperty().isNotEmpty());
+        estado.managedProperty().bind(estado.visibleProperty());
+        return estado;
+    }
+
     private void mostrarEnviados(BorderPane vista, Label estado, VBox painel, Long grupoId,
                                  Convites dados, Runnable recarregar) {
         painel.getChildren().add(rotulo("Convites enviados", "section-title"));
@@ -387,20 +394,21 @@ final class AgregadosController {
                     + " · A aguardar resposta · " + DATA_CONVITE.format(convite.getDataEnvio()));
             Button reenviar = new Button("Reenviar");
             reenviar.getStyleClass().add("outline-button");
-            acao(reenviar, () -> executarConta(vista, reenviar, estado,
+            Label estadoReenvio = estadoConvite();
+            acao(reenviar, () -> executarConta(vista, reenviar, estadoReenvio,
                     () -> servico.reenviarConvitePersistido(grupoId, convite.getId()),
                     resultado -> concluirEnvio(resultado, recarregar)));
             String pergunta = "Cancelar o convite para " + email + "?";
             if (crianca) pergunta += AVISO_DESATIVACAO_CRIANCA;
             Button cancelar = confirmarPerigo(vista, estado, "Cancelar convite", pergunta,
                     () -> servico.cancelarConvitePersistido(convite.getId()), recarregar);
-            linha.getChildren().add(new FlowPane(16, 8, reenviar, cancelar));
+            linha.getChildren().addAll(new FlowPane(16, 8, reenviar, cancelar), estadoReenvio);
             painel.getChildren().add(linha);
         }
     }
 
     @SuppressWarnings("unchecked")
-    private void ligarEnvio(BorderPane vista, Label estado, VBox painel, GridPane formulario, Button enviar,
+    private void ligarEnvio(BorderPane vista, VBox painel, GridPane formulario, Button enviar,
                             Long grupoId, GerirConvitesService servico,
                             Runnable recarregar) {
         ComboBox<String> papel = (ComboBox<String>) formulario.lookup("#member-role");
@@ -417,7 +425,14 @@ final class AgregadosController {
         VBox dados = new VBox(8, nome, senha);
         dados.visibleProperty().bind(papel.valueProperty().isEqualTo("Criança"));
         dados.managedProperty().bind(dados.visibleProperty());
-        painel.getChildren().addAll(formulario, dados, enviar);
+        Label estado = estadoConvite();
+        estado.setId("invite-status");
+        enviar.setId("invite-send");
+        email.promptTextProperty().bind(javafx.beans.binding.Bindings.when(dados.visibleProperty())
+                .then("pessoa@exemplo.pt").otherwise("E-mail já registado"));
+        email.textProperty().addListener((campo, anterior, atual) -> estado.setText(""));
+        papel.valueProperty().addListener((campo, anterior, atual) -> estado.setText(""));
+        painel.getChildren().addAll(formulario, dados, estado, enviar);
         acao(enviar, () -> {
             String destino = email.getText();
             String nomeCrianca = nome.getText();
