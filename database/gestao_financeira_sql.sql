@@ -533,4 +533,4 @@ INSERT INTO template_notificacao (id, tipo_notificacao_id, assunto, conteudo, at
  (4,2,'Recuperação da palavra-passe','Olá {nome}. O código de recuperação é {codigo}. É válido durante {minutos} minutos.',1),
  (8,3,'Orçamento confirmado','O orçamento de {ano} de {agregado} foi confirmado.',1),
  (9,3,'Orçamento alterado','O orçamento de {ano} de {agregado} foi alterado.',1),
- (10,3,'Orçamento desativado','O orçamento de {ano} de {agregado} foi desativado.',1);
+ (10,3,'Rascunho apagado','O rascunho de {ano} de {agregado} foi apagado.',1);

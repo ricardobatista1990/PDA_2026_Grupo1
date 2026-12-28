@@ -1334,21 +1334,59 @@ class PersistenciaJdbcIT {
     }
 
     @Test
-    void desativacaoDoEditorPreservaAsAlteracoesPendentesEConfereAVersaoInicial() {
+    void apagarRascunhoConfereAVersaoRemoveAsLinhasELibertaOAno() {
         AuthService auth = autenticacao();
         Long casa = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado().getId();
         auth.iniciarSessaoPersistida(EMAIL, SENHA);
         OrcamentoService planos = new OrcamentoService(auth);
         Long plano = planos.criarOrcamento(casa, 2026).getId();
-        Long rubrica = inserirRubricaDespesa().getId();
-        LinhaOrcamento linha = planos.adicionarLinha(plano, rubrica, BigDecimal.TEN);
-        List<ValorLinha> inicio = OrcamentoService.valores(List.of(linha));
-        List<ValorLinha> fim = List.of(new ValorLinha(linha.getId(), rubrica, new BigDecimal("45.00"), null));
-        assertThrows(IllegalStateException.class, () -> planos.desativarEdicao(casa, plano, List.of(), fim));
-        assertFalse(planos.desativarEdicao(casa, plano, inicio, fim).isAtivo());
-        assertTrue(planos.consultarOrcamentos(casa).isEmpty());
-        planos.reativarOrcamentoGuardado(plano);
-        assertEquals(fim, OrcamentoService.valores(planos.consultarDetalhe(plano)));
+        Rubrica comida = inserirRubricaDespesa();
+        Long agua = new RubricaDaoImpl().inserir(new Rubrica("Água", comida.getTipoRubrica())).getId();
+        LinhaOrcamento a = planos.adicionarLinha(plano, comida.getId(), BigDecimal.TEN);
+        LinhaOrcamento b = planos.adicionarLinha(plano, agua, BigDecimal.ONE);
+        List<ValorLinha> inicio = OrcamentoService.valores(List.of(a, b));
+        Long outro = AgregadoService.paraMySql(auth).criarAgregadoPersistido("Casa").getAgregado().getId();
+        assertThrows(SecurityException.class, () -> planos.apagarRascunho(outro, plano, inicio));
+
+        planos.alterarValor(plano, a.getId(), new BigDecimal("45.00"));
+        assertThrows(IllegalStateException.class, () -> planos.apagarRascunho(casa, plano, inicio));
+        List<ValorLinha> atual = OrcamentoService.valores(planos.consultarDetalhe(plano));
+        assertEquals(2, atual.size());
+        assertTrue(atual.contains(new ValorLinha(a.getId(), comida.getId(), new BigDecimal("45.00"), null)));
+        planos.apagarRascunho(casa, plano, atual);
+
+        assertTrue(planos.consultarParaGestao(casa, 2026).isEmpty());
+        assertTrue(planos.consultarRascunhos(casa).isEmpty());
+        LinhaOrcamentoDaoImpl linhas = new LinhaOrcamentoDaoImpl();
+        assertTrue(linhas.procurarPorId(a.getId()).isEmpty());
+        assertTrue(linhas.procurarPorId(b.getId()).isEmpty());
+        Long novo = planos.criarOrcamento(casa, 2026).getId();
+        assertNotEquals(plano, novo);
+        assertTrue(planos.consultarDetalhe(novo).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> planos.apagarRascunho(casa, plano, atual));
+        assertEquals(novo, planos.consultarParaGestao(casa, 2026).orElseThrow().getId());
+    }
+
+    @Test
+    void apagarRascunhoPreservaObjetivosMesmoInativos() {
+        AuthService auth = autenticacao();
+        Long casa = auth.registarContaPersistida("Gestor", EMAIL, SENHA).getAgregado().getId();
+        auth.iniciarSessaoPersistida(EMAIL, SENHA);
+        OrcamentoService planos = new OrcamentoService(auth);
+        OrcamentoAnual plano = planos.criarOrcamento(casa, 2026);
+        planos.adicionarLinha(plano.getId(), inserirRubricaDespesa().getId(), BigDecimal.TEN);
+        List<ValorLinha> originais = OrcamentoService.valores(planos.consultarDetalhe(plano.getId()));
+        ObjetivoPoupancaDaoImpl metas = new ObjetivoPoupancaDaoImpl();
+        Long meta = metas.inserir(new ObjetivoPoupanca(plano, "Curso", BigDecimal.TEN,
+                LocalDate.of(2026, 12, 31))).getId();
+        var erro = assertThrows(IllegalStateException.class, () ->
+                planos.apagarRascunho(casa, plano.getId(), originais));
+        assertTrue(erro.getMessage().contains("objetivos associados"));
+        assertTrue(metas.procurarPorId(meta).orElseThrow().isAtivo());
+        assertTrue(metas.eliminar(meta));
+        assertThrows(IllegalStateException.class, () -> planos.apagarRascunho(casa, plano.getId(), originais));
+        assertFalse(metas.procurarPorId(meta).orElseThrow().isAtivo());
+        assertEquals(originais, OrcamentoService.valores(planos.consultarDetalhe(plano.getId())));
     }
 
     @Test
@@ -1408,8 +1446,8 @@ class PersistenciaJdbcIT {
         assertTrue(new RubricaDaoImpl().eliminar(categoria));
         assertThrows(IllegalArgumentException.class, () -> planos.guardarEdicao(casa, plano, List.of(), List.of(nova), false));
         assertTrue(planos.consultarDetalhe(plano).isEmpty());
-        planos.eliminarOrcamentoGuardado(plano);
-        assertThrows(IllegalStateException.class, () -> planos.guardarEdicao(casa, plano, List.of(), List.of(), false));
+        planos.apagarRascunho(casa, plano, List.of());
+        assertThrows(IllegalArgumentException.class, () -> planos.guardarEdicao(casa, plano, List.of(), List.of(), false));
     }
 
     @Test
@@ -1439,9 +1477,9 @@ class PersistenciaJdbcIT {
         assertEquals(new BigDecimal("25.00"), resumo.linhas().get(0).getValorPrevisto());
 
         planos.eliminarOrcamentoGuardado(recente);
-        OrcamentoDoAno inativo = planos.consultarAno(id, 2027, ConsultaAno.GESTAO);
-        assertFalse(inativo.orcamento().isAtivo());
-        assertTrue(inativo.linhas().isEmpty());
+        OrcamentoDoAno apagado = planos.consultarAno(id, 2027, ConsultaAno.GESTAO);
+        assertNull(apagado.orcamento());
+        assertTrue(apagado.linhas().isEmpty());
         assertEquals(List.of(antigo), planos.consultarComLinhas(id).linhas().stream()
                 .map(linha -> linha.getOrcamentoAnual().getId()).toList());
     }
@@ -1456,12 +1494,22 @@ class PersistenciaJdbcIT {
         OrcamentoAnual plano = servico.criarOrcamento(agregado.getId(), 2026);
         BigDecimal valor = new BigDecimal("120.00");
         LinhaOrcamento linha = servico.adicionarLinha(plano.getId(), inserirRubricaDespesa().getId(), valor);
-        servico.eliminarOrcamentoGuardado(plano.getId());
+        // Simular um rascunho guardado por uma versão antiga da aplicação.
+        plano.desativar();
+        OrcamentoAnualDaoImpl dao = new OrcamentoAnualDaoImpl();
+        assertTrue(dao.atualizar(plano));
+        assertFalse(dao.eliminar(plano.getId()));
         assertTrue(servico.consultarOrcamentos(agregado.getId()).isEmpty());
         OrcamentoAnual inativo = servico.consultarParaGestao(agregado.getId(), 2026).orElseThrow();
         assertFalse(inativo.isAtivo());
         assertEquals(plano.getId(), inativo.getId());
-        assertThrows(IllegalStateException.class, () -> servico.criarOrcamento(agregado.getId(), 2026));
+        var resumo = servico.consultarAno(agregado.getId(), 2026, OrcamentoService.ConsultaAno.RESUMO);
+        assertEquals(List.of(2026), resumo.anosDesativados());
+        assertTrue(resumo.ativos().isEmpty());
+        assertTrue(resumo.linhas().isEmpty());
+        assertEquals(plano.getId(), servico.consultarRascunhos(agregado.getId()).get(0).getId());
+        var repetido = assertThrows(IllegalStateException.class, () -> servico.criarOrcamento(agregado.getId(), 2026));
+        assertTrue(repetido.getMessage().contains("Propostas"));
 
         AuthService outra = autenticacao();
         outra.registarContaPersistida("Outra conta", "outra@example.net", SENHA);
@@ -1474,10 +1522,15 @@ class PersistenciaJdbcIT {
         new MembroDaoImpl().inserir(new Membro(pessoa, agregado, papel, ativa));
         OrcamentoService membro = new OrcamentoService(outra);
         assertTrue(membro.consultarOrcamentos(agregado.getId()).isEmpty());
+        assertTrue(membro.consultarAno(agregado.getId(), 2026, OrcamentoService.ConsultaAno.RESUMO)
+                .anosDesativados().isEmpty());
+        assertThrows(SecurityException.class, () -> membro.consultarRascunhos(agregado.getId()));
         assertThrows(SecurityException.class, () -> membro.consultarParaGestao(agregado.getId(), 2026));
         assertThrows(SecurityException.class, () -> membro.reativarOrcamentoGuardado(plano.getId()));
 
         servico.reativarOrcamentoGuardado(plano.getId());
+        List<ValorLinha> originais = OrcamentoService.valores(servico.consultarDetalhe(plano.getId()));
+        assertThrows(SecurityException.class, () -> membro.apagarRascunho(agregado.getId(), plano.getId(), originais));
         assertEquals(1, membro.consultarOrcamentos(agregado.getId()).size());
         assertThrows(SecurityException.class, () -> membro.guardarEdicao(agregado.getId(), plano.getId(),
                 OrcamentoService.valores(List.of(linha)), List.of(), false));
@@ -1488,8 +1541,16 @@ class PersistenciaJdbcIT {
         assertEquals(valor, linhas.get(0).getValorPrevisto());
         assertThrows(IllegalStateException.class, () -> servico.reativarOrcamentoGuardado(plano.getId()));
         servico.confirmarOrcamento(plano.getId());
+        assertTrue(servico.consultarRascunhos(agregado.getId()).isEmpty());
         assertThrows(IllegalStateException.class, () -> servico.eliminarOrcamentoGuardado(plano.getId()));
-        assertTrue(servico.consultarParaGestao(agregado.getId(), 2026).orElseThrow().isAtivo());
+        assertThrows(IllegalStateException.class, () -> servico.apagarRascunho(agregado.getId(), plano.getId(), originais));
+        assertFalse(dao.eliminar(plano.getId()));
+        OrcamentoAnual confirmado = servico.consultarParaGestao(agregado.getId(), 2026).orElseThrow();
+        confirmado.fecharAno();
+        assertTrue(dao.atualizar(confirmado));
+        assertThrows(IllegalStateException.class, () -> servico.apagarRascunho(agregado.getId(), plano.getId(), originais));
+        assertFalse(dao.eliminar(plano.getId()));
+        assertTrue(dao.procurarPorId(plano.getId()).orElseThrow().isFechado());
     }
 
     @Test

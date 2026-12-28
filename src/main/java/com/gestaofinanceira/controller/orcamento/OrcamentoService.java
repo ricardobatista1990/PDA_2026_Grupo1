@@ -36,7 +36,7 @@ import java.util.function.Function;
  * <p>Regras que juntam vários objetos e que, por isso, não cabem no
  * {@link OrcamentoAnual} nem na {@link LinhaOrcamento} (M18):
  * <ul>
- *   <li>um só orçamento por ano em cada agregado, mesmo eliminado (UNIQUE no SQL);</li>
+ *   <li>um só orçamento por ano em cada agregado até o rascunho ser apagado;</li>
  *   <li>depois de confirmado (aceite), o orçamento já não pode ser alterado nem eliminado;</li>
  *   <li>uma só linha por rubrica em cada orçamento;</li>
  *   <li>totais, saldo previsto e aviso de orçamento deficitário (RF-ORC-06 e RF-ORC-07).</li>
@@ -114,7 +114,7 @@ public final class OrcamentoService {
         return linhas.stream().map(ValorLinha::de).toList();
     }
 
-    private enum AcaoEdicao { GUARDAR, CONFIRMAR, DESATIVAR }
+    private enum AcaoEdicao { GUARDAR, CONFIRMAR, APAGAR }
 
     /** Grava as diferenças do rascunho e, se pedido, confirma o plano na mesma transação. */
     public OrcamentoAnual guardarEdicao(Long agregadoId, Long orcamentoId, List<ValorLinha> originais,
@@ -123,10 +123,9 @@ public final class OrcamentoService {
                 confirmar ? AcaoEdicao.CONFIRMAR : AcaoEdicao.GUARDAR);
     }
 
-    /** Conserva as alterações pendentes para quando o gestor voltar a ativar o rascunho. */
-    public OrcamentoAnual desativarEdicao(Long agregadoId, Long orcamentoId, List<ValorLinha> originais,
-                                          List<ValorLinha> finais) {
-        return concluirEdicao(agregadoId, orcamentoId, originais, finais, AcaoEdicao.DESATIVAR);
+    /** Só apaga a versão que o gestor abriu, sem gravar as alterações pendentes do editor. */
+    public void apagarRascunho(Long agregadoId, Long orcamentoId, List<ValorLinha> originais) {
+        concluirEdicao(agregadoId, orcamentoId, originais, List.of(), AcaoEdicao.APAGAR);
     }
 
     private OrcamentoAnual concluirEdicao(Long agregadoId, Long orcamentoId, List<ValorLinha> originais,
@@ -150,11 +149,14 @@ public final class OrcamentoService {
                 throw new IllegalStateException("O orçamento foi alterado noutra sessão. "
                         + "As tuas alterações não foram guardadas. Revê os valores antes de continuar.");
             }
+            if (acao == AcaoEdicao.APAGAR) {
+                apagarPlanoBloqueado(plano);
+                return plano;
+            }
             List<LinhaOrcamento> resultado = aplicarEdicao(plano, atuais, pretendidas, catalogo);
-            if (acao == AcaoEdicao.CONFIRMAR) confirmarOrcamento(plano, resultado);
-            if (acao == AcaoEdicao.DESATIVAR) eliminarOrcamento(plano);
-            if (acao != AcaoEdicao.GUARDAR && !orcamentoDao.atualizar(plano)) {
-                throw new DaoException("O orçamento deixou de existir.");
+            if (acao == AcaoEdicao.CONFIRMAR) {
+                confirmarOrcamento(plano, resultado);
+                if (!orcamentoDao.atualizar(plano)) throw new DaoException("O orçamento deixou de existir.");
             }
             return plano;
         });
@@ -225,7 +227,33 @@ public final class OrcamentoService {
     public enum ConsultaAno { RESUMO, DETALHE, GESTAO }
 
     public record OrcamentoDoAno(List<OrcamentoAnual> ativos, OrcamentoAnual orcamento,
-                                 List<LinhaOrcamento> linhas, List<Rubrica> rubricasAtivas) {}
+                                 List<LinhaOrcamento> linhas, List<Rubrica> rubricasAtivas,
+                                 List<Integer> anosDesativados) {}
+
+    /** A lista de propostas do gestor inclui os rascunhos que ainda pode recuperar. */
+    public List<OrcamentoAnual> consultarRascunhos(Long agregadoId) {
+        return DatabaseConnection.inTransaction(() -> {
+            exigirParticipacao(agregadoId, true);
+            List<OrcamentoAnual> rascunhos = new ArrayList<>();
+            for (OrcamentoAnual plano : orcamentoDao.listarPorAgregado(agregadoId)) {
+                if (!plano.isConfirmado() && !plano.isFechado()) rascunhos.add(plano);
+            }
+            return List.copyOf(rascunhos);
+        });
+    }
+
+    public List<Integer> anosDesativados(Membro membro, List<OrcamentoAnual> planos) {
+        exigirMembroAtivo(membro);
+        if (!PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao())) return List.of();
+        List<Integer> anos = new ArrayList<>();
+        for (OrcamentoAnual plano : planos) {
+            if (!plano.isAtivo() && !plano.isConfirmado() && !plano.isFechado()
+                    && mesmoAgregado(membro.getAgregado(), plano.getAgregado())) {
+                anos.add(plano.getAno());
+            }
+        }
+        return List.copyOf(anos);
+    }
 
     /** Só o resumo passa ao ano ativo mais recente quando o ano pedido não está disponível. */
     public OrcamentoDoAno consultarAno(Long agregadoId, int ano, ConsultaAno consulta) {
@@ -235,6 +263,7 @@ public final class OrcamentoService {
             Membro membro = exigirParticipacao(agregadoId, gerir);
             List<OrcamentoAnual> todos = orcamentoDao.listarPorAgregado(agregadoId);
             List<OrcamentoAnual> ativos = consultarOrcamentos(membro, todos);
+            List<Integer> desativados = consulta == ConsultaAno.RESUMO ? anosDesativados(membro, todos) : List.of();
             // O gestor pode reativar o rascunho do ano pedido, mas as linhas continuam ocultas.
             OrcamentoAnual escolhido = null;
             for (OrcamentoAnual plano : gerir ? todos : ativos) {
@@ -247,7 +276,7 @@ public final class OrcamentoService {
                 escolhido = ativos.get(0); // O DAO devolve os anos por ordem decrescente.
             }
             if (escolhido == null || !escolhido.isAtivo()) {
-                return new OrcamentoDoAno(ativos, escolhido, List.of(), List.of());
+                return new OrcamentoDoAno(ativos, escolhido, List.of(), List.of(), desativados);
             }
             List<Rubrica> catalogo = rubricaDao.listarTodos();
             List<LinhaOrcamento> linhas = consultarLinhas(membro, List.of(escolhido), catalogo);
@@ -257,7 +286,7 @@ public final class OrcamentoService {
                     if (rubrica.isAtivo()) disponiveis.add(rubrica);
                 }
             }
-            return new OrcamentoDoAno(ativos, escolhido, linhas, List.copyOf(disponiveis));
+            return new OrcamentoDoAno(ativos, escolhido, linhas, List.copyOf(disponiveis), desativados);
         });
     }
 
@@ -313,12 +342,17 @@ public final class OrcamentoService {
 
     public void eliminarOrcamentoGuardado(Long orcamentoId) {
         alterarOrcamento(orcamentoId, orcamento -> {
-            eliminarOrcamento(orcamento);
-            if (!orcamentoDao.eliminar(orcamentoId)) {
-                throw new DaoException("O orçamento deixou de existir.");
-            }
+            exigirEmPreparacao(orcamento);
+            apagarPlanoBloqueado(orcamento);
             return null;
         });
+    }
+
+    private void apagarPlanoBloqueado(OrcamentoAnual plano) {
+        // Já verificámos o estado e bloqueámos o orçamento. Os objetivos têm de ficar intactos.
+        if (!orcamentoDao.eliminar(plano.getId())) {
+            throw new IllegalStateException("Não podes apagar um rascunho com objetivos associados.");
+        }
     }
 
     public void reativarOrcamentoGuardado(Long orcamentoId) {
@@ -417,10 +451,10 @@ public final class OrcamentoService {
                 throw new IllegalArgumentException("Há orçamentos que não são deste agregado.");
             }
             if (existente.getAno() == ano) {
-                // UNIQUE (agregado_id, ano) no SQL: conta também os orçamentos eliminados (ativo = false)
+                // Os rascunhos desativados por versões anteriores ainda ocupam o ano.
                 throw new IllegalStateException(existente.isAtivo()
                         ? "O agregado já tem um orçamento para " + ano + "."
-                        : "O orçamento de " + ano + " foi eliminado; reative-o em vez de criar outro.");
+                        : "O rascunho de " + ano + " está desativado. Abre-o em Propostas para o reativar.");
             }
         }
         return new OrcamentoAnual(agregado, ano);   // valida o ano e se o agregado está ativo
@@ -548,7 +582,7 @@ public final class OrcamentoService {
 
     // ================================================================ UC16 · Eliminar orçamento
 
-    /** Eliminação lógica (RF-ORC-09, RN-12). Depois de confirmado já não pode ser eliminado. */
+    /** No modo em memória, invalida a referência antes de remover o rascunho das listas. */
     public void eliminarOrcamento(OrcamentoAnual orcamento) {
         Objects.requireNonNull(orcamento, "O orçamento é obrigatório.");
         if (!orcamento.isAtivo()) {

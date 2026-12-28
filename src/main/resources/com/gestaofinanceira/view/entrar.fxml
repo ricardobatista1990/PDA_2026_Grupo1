@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
-<?import javafx.scene.control.PasswordField?>
+<?import com.gestaofinanceira.view.CampoSenha?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.GridPane?>
@@ -20,10 +20,7 @@
                             <Label text="E-mail" styleClass="field-label"/>
                             <TextField id="login-email" promptText="nome@exemplo.pt" styleClass="soft-field"/>
                         </VBox>
-                        <VBox spacing="6">
-                            <Label text="Palavra-passe" styleClass="field-label"/>
-                            <PasswordField id="login-password" promptText="A tua palavra-passe" styleClass="soft-field"/>
-                        </VBox>
+                        <CampoSenha campoId="login-password" titulo="Palavra-passe" ajuda="A tua palavra-passe"/>
                         <Button id="login-submit" text="Iniciar sessão" maxWidth="Infinity" styleClass="action-button"/>
                         <Label id="login-status" text="As contas desta versão existem apenas enquanto a aplicação está aberta." wrapText="true" maxWidth="Infinity" styleClass="auth-status"/>
                         <Button id="verificar-ligacao" text="Voltar a verificar ligação" visible="false" managed="false" maxWidth="Infinity" styleClass="text-link"/>

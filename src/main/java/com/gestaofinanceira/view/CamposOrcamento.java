@@ -8,12 +8,17 @@ import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
 /** Os controlos só trabalham com o rascunho local. Não há consultas ao mudar de campo. */
@@ -21,7 +26,8 @@ final class CamposOrcamento {
     private final RascunhoOrcamento rascunho;
     private final Label estado;
     private final ValidacaoFormulario validacao;
-    private final Runnable atualizar, situacao;
+    private final Consumer<Rubrica> atualizar;
+    private final Runnable situacao;
     private final List<Rubrica> catalogo = new ArrayList<>();
     private final ComboBox<String> tipo = new ComboBox<>();
     private final ComboBox<Rubrica> categorias = new ComboBox<>();
@@ -29,8 +35,13 @@ final class CamposOrcamento {
     private final Button retirar = ControlosView.botao("Retirar categoria", this::retirar);
     private Rubrica selecionada;
     private boolean aSelecionar;
+    private EdicaoLinha edicao;
 
-    CamposOrcamento(RascunhoOrcamento rascunho, List<Rubrica> ativas, Label estado, Runnable atualizar, Runnable situacao) {
+    private record EdicaoLinha(Rubrica categoria, HBox linha, Button botao, TextField campo,
+                               ValidacaoFormulario validacao) {}
+
+    CamposOrcamento(RascunhoOrcamento rascunho, List<Rubrica> ativas, Label estado,
+                    Consumer<Rubrica> atualizar, Runnable situacao) {
         this.rascunho = rascunho;
         this.estado = estado;
         this.validacao = new ValidacaoFormulario(estado);
@@ -64,12 +75,20 @@ final class CamposOrcamento {
         Label rotulo = new Label("Valor anual (€)");
         rotulo.setLabelFor(valor);
         editor.getChildren().addAll(tipo, categorias, rotulo, valor,
-                ControlosView.mensagem("Sai do campo ou prime Enter para atualizar o resumo."), retirar);
-        ValidacaoCampos.configurarCampoNumerico(vista, "budget-line-value", true, 12, null, BigDecimal.ZERO, false);
-        validacao.adicionar(valor, this::erroValor);
+                ControlosView.mensagem("Prime Enter ou sai do campo para aplicar. Na tabela, clica no valor anual para o editar."), retirar);
+        ValidacaoCampos.configurarCampoNumerico(valor, true, 12, null, BigDecimal.ZERO, false);
+        validacao.adicionar(valor, () -> formularioAlterado() ? erroValor(valor) : null);
         valor.setOnAction(e -> aplicar());
         valor.focusedProperty().addListener((obs, antes, foco) -> {
-            if (!foco) aplicar();
+            if (!foco && edicao == null) aplicar();
+        });
+        // Um clique num texto ou num espaço vazio nem sempre muda o foco no JavaFX.
+        vista.addEventFilter(MouseEvent.MOUSE_PRESSED, evento -> {
+            if (edicao == null) return;
+            TextField campo = edicao.campo();
+            if (campo.contains(campo.sceneToLocal(evento.getSceneX(), evento.getSceneY()))) return;
+            // Uma linha inválida impede editar outro valor, mas permite deslocar a página ou descartar.
+            if (!aplicar() && valor.contains(valor.sceneToLocal(evento.getSceneX(), evento.getSceneY()))) evento.consume();
         });
         valor.textProperty().addListener((obs, antes, agora) -> situacao.run());
         tipo.valueProperty().addListener((obs, antes, agora) -> mudarTipo(antes, agora));
@@ -118,52 +137,105 @@ final class CamposOrcamento {
         mostrarValor();
     }
 
-    private String valorAtual() {
-        LinhaOrcamento linha = rascunho.linha(selecionada);
+    private String valorAtual(Rubrica categoria) {
+        LinhaOrcamento linha = rascunho.linha(categoria);
         return linha == null ? "" : linha.getValorPrevisto().toPlainString().replace('.', ',');
     }
 
     void mostrarValor() {
         validacao.limpar();
         valor.setDisable(selecionada == null);
-        valor.setText(valorAtual());
+        valor.setText(valorAtual(selecionada));
         retirar.setVisible(rascunho.linha(selecionada) != null);
         situacao.run();
     }
 
     boolean pendente() {
-        return selecionada != null && !valorAtual().equals(valor.getText());
+        return formularioAlterado() || edicao != null && !valorAtual(edicao.categoria()).equals(edicao.campo().getText());
+    }
+
+    private boolean formularioAlterado() {
+        return selecionada != null && !valorAtual(selecionada).equals(valor.getText());
     }
 
     boolean temValor() {
         return selecionada != null && !valor.getText().isBlank();
     }
 
-    private String erroValor() {
-        if (!pendente()) return null;
-        if (valor.getText().isBlank()) return "Indica o valor ou escolhe «Retirar categoria».";
-        return ValidacaoCampos.erroMontante(valor.getText(), BigDecimal.ZERO, LinhaOrcamento.VALOR_MAXIMO, true);
+    private String erroValor(TextField campo) {
+        if (campo.getText().isBlank()) return campo == valor
+                ? "Indica o valor ou escolhe «Retirar categoria»." : "Indica o valor anual ou prime Esc para cancelar.";
+        return ValidacaoCampos.erroMontante(campo.getText(), BigDecimal.ZERO, LinhaOrcamento.VALOR_MAXIMO, true);
+    }
+
+    void editarNaTabela(Rubrica categoria, HBox linha, Button botao) {
+        if (!aplicar()) return;
+        TextField campo = new TextField(valorAtual(categoria));
+        campo.setId("budget-row-value");
+        campo.setAccessibleText("Valor anual de " + categoria.getNome() + " em euros");
+        campo.getStyleClass().addAll("soft-field", "budget-amount");
+        ValidacaoCampos.configurarCampoNumerico(campo, true, 12, LinhaOrcamento.VALOR_MAXIMO, BigDecimal.ZERO, true);
+        ValidacaoFormulario regras = new ValidacaoFormulario(estado);
+        regras.adicionar(campo, () -> erroValor(campo));
+        edicao = new EdicaoLinha(categoria, linha, botao, campo, regras);
+        linha.getChildren().set(linha.getChildren().indexOf(botao), campo);
+        campo.setOnAction(e -> {
+            if (aplicar()) botao.requestFocus();
+            e.consume();
+        });
+        campo.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
+            if (e.getCode() == KeyCode.ESCAPE) {
+                e.consume();
+                terminarEdicao();
+                botao.requestFocus();
+            }
+        });
+        campo.focusedProperty().addListener((obs, antes, foco) -> {
+            if (!foco && edicao != null && edicao.campo() == campo) aplicar();
+        });
+        campo.textProperty().addListener((obs, antes, agora) -> situacao.run());
+        campo.requestFocus();
+        campo.selectAll();
+    }
+
+    private void terminarEdicao() {
+        if (edicao == null) return;
+        EdicaoLinha anterior = edicao;
+        edicao = null; // Retirar o campo pode disparar a perda de foco.
+        anterior.validacao().limpar();
+        var filhos = anterior.linha().getChildren();
+        filhos.set(filhos.indexOf(anterior.campo()), anterior.botao());
+        ValidacaoCampos.retirarAviso(anterior.campo());
+        situacao.run();
     }
 
     boolean aplicar() {
-        if (!pendente()) return true;
-        if (!validacao.validar()) return false;
+        if (!pendente()) {
+            terminarEdicao();
+            return true;
+        }
+        Rubrica categoria = edicao == null ? selecionada : edicao.categoria();
+        TextField campo = edicao == null ? valor : edicao.campo();
+        ValidacaoFormulario regras = edicao == null ? validacao : edicao.validacao();
+        if (!regras.validar()) return false;
         try {
-            rascunho.definir(selecionada, new BigDecimal(valor.getText().replace(',', '.')));
+            rascunho.definir(categoria, new BigDecimal(campo.getText().replace(',', '.')));
         } catch (IllegalArgumentException | IllegalStateException erro) {
             ControlosView.erro(estado, erro.getMessage());
             return false;
         }
+        terminarEdicao();
         estado.setText("");
         mostrarValor();
-        atualizar.run();
+        atualizar.accept(categoria);
         return true;
     }
 
     private void retirar() {
+        if (edicao != null && !aplicar()) return;
         rascunho.retirar(selecionada);
         estado.setText("");
         mostrarValor();
-        atualizar.run();
+        atualizar.accept(selecionada);
     }
 }

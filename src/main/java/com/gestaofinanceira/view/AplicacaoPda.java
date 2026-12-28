@@ -8,10 +8,6 @@ import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
-import java.nio.channels.FileChannel;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -86,8 +82,6 @@ public final class AplicacaoPda extends Application {
     private final OrcamentosController orcamentos = new OrcamentosController(movimentos);
     private final PropostasController propostas = new PropostasController(movimentos, orcamentos);
     private final AgregadosController agregados = new AgregadosController(conta, movimentos, orcamentos);
-    private FileChannel canalInstancia;
-    private boolean modoVerificacao;
     private boolean demonstracao;
     private BorderPane vistaAtiva;
     private String ecraAtivo;
@@ -96,44 +90,11 @@ public final class AplicacaoPda extends Application {
     private final LayoutResponsivo layoutResponsivo = new LayoutResponsivo();
 
     @Override
-    public void init() throws IOException {
-        modoVerificacao = getParameters().getRaw().contains("--check");
-        if (modoVerificacao) {
-            return;
-        }
-
-        Path pasta = Path.of(System.getProperty("user.home"), ".pda-margem");
-        Files.createDirectories(pasta);
-        FileChannel canal = FileChannel.open(pasta.resolve("instancia.lock"),
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-        try {
-            if (canal.tryLock() != null) {
-                canalInstancia = canal;
-            }
-        } finally {
-            if (canalInstancia == null) {
-                canal.close();
-            }
-        }
-    }
-
-    @Override
-    public void stop() throws IOException {
-        if (canalInstancia != null) {
-            // Ao fechar o canal, o sistema liberta a exclusividade para a próxima abertura.
-            canalInstancia.close();
-        }
-    }
-
-    @Override
     public void start(Stage janela) throws IOException {
-        if (!modoVerificacao && canalInstancia == null) {
-            System.out.println("A aplicação Margem — PDA já está aberta. Usa a janela que está em execução.");
-            Platform.exit();
-            return;
-        }
-        demonstracao = modoVerificacao || getParameters().getRaw().contains("--preview");
-        if (!demonstracao && !getParameters().getRaw().contains("--memoria")) {
+        List<String> argumentos = getParameters().getRaw();
+        boolean modoVerificacao = argumentos.contains("--check");
+        demonstracao = modoVerificacao || argumentos.contains("--preview");
+        if (!demonstracao && !argumentos.contains("--memoria")) {
             conta.ativarPersistencia();
         }
         carregarFontes();

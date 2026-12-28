@@ -1,6 +1,6 @@
 # Margem · PDA 2026 · Grupo 1
 
-A aplicação usa Java 17, JavaFX e Maven. A classe de arranque é `com.gestaofinanceira.view.AplicacaoPda`. Fecha a janela anterior antes de mudar de base. A aplicação só permite uma instância por utilizador.
+A aplicação usa Java 17, JavaFX e Maven. A classe de arranque é `com.gestaofinanceira.view.AplicacaoPda`. Para usar duas contas no mesmo computador, executa o mesmo comando de arranque em dois terminais. Cada janela tem a sua própria sessão.
 
 ## Testar com histórico no Mac
 
@@ -17,7 +17,8 @@ Abre `~/.pda-margem/demo/contas.txt` no teu Mac para consultar as palavras-passe
 Cada conta tem 144 movimentos pessoais distribuídos por 12 meses. A Casa da Ria tem 156 movimentos. Há quatro orçamentos do ano atual, 48 linhas e quatro objetivos. Os dados são fictícios. A demonstração ignora a configuração da escola e desativa as integrações externas de e-mail e NIF.
 
 - `./DEMO_PDA.command --preparar` prepara a base sem abrir a janela. Reabrir mantém as alterações. O gerador recusa uma base com utilizadores existentes.
-- `./DEMO_PDA.command --parar` para apenas este MySQL local depois de fechar a aplicação. O próximo arranque volta a iniciá-lo.
+- Para abrir uma segunda sessão de demonstração, espera que a primeira janela apareça e executa `./DEMO_PDA.command` noutro terminal. Ambas usam a mesma base local.
+- Depois de fechar todas as janelas de demonstração, usa `./DEMO_PDA.command --parar` para parar este MySQL local. O próximo arranque volta a iniciá-lo.
 - O António pode repetir o mesmo procedimento num Mac com as dependências indicadas. Cada instalação é independente. Não executar o esquema ou o gerador sobre a base partilhada.
 
 ## Testar com a base da equipa
@@ -49,6 +50,12 @@ O ficheiro contém apenas a chave da equipa em Base64, com pelo menos 32 bytes a
 ### Instalações independentes
 
 Para instalar numa base MySQL vazia, usa `database/gestao_financeira_sql.sql`. Já inclui `movimento.nota` e `aviso_utilizador`. Só em bases anteriores sem estes campos, o responsável deve selecionar a base certa e executar `database/PDA_D08_D10.sql`. Confirma o nome da base e os dois resultados `nota_ok = 1` e `avisos_ok = 1`. O [relatório de decisões](RELATORIO_DECISOES_TRELLO.md) descreve os testes e as regras aplicadas.
+
+## Editar um orçamento em rascunho
+
+Adiciona uma categoria no formulário. Para mudar o valor mais tarde, clica no montante anual ou no lápis da tabela. Prime **Enter** ou clica fora para atualizar o rascunho, a média mensal e os totais. **Esc** cancela a edição dessa linha.
+
+As alterações ficam na janela até saíres do ecrã ou confirmares o orçamento. Se outra sessão tiver guardado mudanças entretanto, a aplicação recusa a gravação e avisa para reveres os valores. Um orçamento confirmado fica bloqueado para edição.
 
 ## Exportar e validar
 

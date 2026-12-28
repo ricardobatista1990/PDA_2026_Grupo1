@@ -139,13 +139,17 @@ public class OrcamentoAnualDaoImpl implements OrcamentoAnualDao {
 
     @Override
     public boolean eliminar(Long id) {
-        String sql = "UPDATE orcamento_anual SET ativo = FALSE WHERE id = ?";
+        // A chave estrangeira apaga as linhas em cascata. Preservamos todos os objetivos, mesmo inativos.
+        String sql = "DELETE FROM orcamento_anual WHERE id = ? AND ativo = TRUE "
+                + "AND data_confirmacao IS NULL AND data_fecho IS NULL "
+                + "AND NOT EXISTS (SELECT 1 FROM objetivo_poupanca WHERE orcamento_anual_id = ?)";
         try (Connection ligacao = DatabaseConnection.getConnection();
              PreparedStatement instrucao = ligacao.prepareStatement(sql)) {
             instrucao.setLong(1, id);
-            return instrucao.executeUpdate() > 0;
+            instrucao.setLong(2, id);
+            return instrucao.executeUpdate() == 1;
         } catch (SQLException e) {
-            throw new DaoException("Erro ao desativar OrcamentoAnual", e);
+            throw new DaoException("Erro ao apagar o rascunho de orçamento.", e);
         }
     }
 
