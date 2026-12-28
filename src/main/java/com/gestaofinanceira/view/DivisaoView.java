@@ -9,82 +9,167 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.function.Function;
 
-import javafx.event.ActionEvent;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
-import javafx.scene.control.Dialog;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+/** A divisão é preparada no próprio formulário, antes de rever o movimento. */
 final class DivisaoView {
-    record Escolha(List<Utilizador> pessoas, Map<Utilizador, BigDecimal> percentagens) {}
+    // Conserva também os campos incompletos quando se vai escolher ou substituir o PDF.
+    record Selecao(String metodo, Map<Long, String> campos) {}
+    record Escolha(List<Utilizador> pessoas, Map<Utilizador, BigDecimal> percentagens, String resumo) {}
+    private record Linha(Utilizador pessoa, CheckBox incluir, TextField percentagem, Label valor) {}
 
-    static Escolha escolher(BorderPane vista, List<Membro> membros, boolean igual) {
-        Dialog<ButtonType> dialogo = new Dialog<ButtonType>();
-        dialogo.initOwner(vista.getScene().getWindow());
-        dialogo.setTitle("Dividir gasto");
-        dialogo.setHeaderText(igual ? "Seleciona quem participa em partes iguais."
-                : "Seleciona os participantes e indica a percentagem de cada um.");
-        VBox lista = new VBox(10);
-        LinkedHashMap<Utilizador, CheckBox> campos = new LinkedHashMap<Utilizador, CheckBox>();
-        LinkedHashMap<Utilizador, TextField> valores = new LinkedHashMap<Utilizador, TextField>();
-        for (Membro membro : membros) {
-            Utilizador pessoa = membro.getUtilizador();
-            CheckBox incluir = new CheckBox(pessoa.getNome());
-            campos.put(pessoa, incluir);
-            HBox linha = new HBox(10, incluir);
-            if (!igual) {
-                TextField valor = new TextField();
-                valor.setPromptText("%");
-                valor.setPrefColumnCount(6);
-                valor.disableProperty().bind(incluir.selectedProperty().not());
-                valores.put(pessoa, valor);
-                linha.getChildren().add(valor);
-            }
-            lista.getChildren().add(linha);
-        }
-        ScrollPane scroll = new ScrollPane(lista);
-        scroll.setMaxHeight(400);
-        Label aviso = ControlosView.mensagem("");
-        aviso.setId("split-status");
-        dialogo.getDialogPane().setContent(new VBox(8, scroll, aviso));
-        dialogo.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-        ArrayList<Utilizador> pessoas = new ArrayList<Utilizador>();
-        LinkedHashMap<Utilizador, BigDecimal> percentagens = new LinkedHashMap<Utilizador, BigDecimal>();
-        Node confirmar = dialogo.getDialogPane().lookupButton(ButtonType.OK);
-        confirmar.addEventFilter(ActionEvent.ACTION, evento -> {
-            pessoas.clear();
-            percentagens.clear();
-            try {
-                for (Utilizador pessoa : campos.keySet()) {
-                    if (!campos.get(pessoa).isSelected()) continue;
-                    pessoas.add(pessoa);
-                    if (!igual) percentagens.put(pessoa, lerPercentagem(valores.get(pessoa), pessoa));
-                }
-                if (pessoas.isEmpty()) throw new IllegalArgumentException("Seleciona os participantes.");
-                if (!igual) DespesaDivididaService.validarPercentagens(percentagens);
-            } catch (IllegalArgumentException erro) {
-                evento.consume();
-                aviso.setText(erro.getMessage());
-                dialogo.getDialogPane().getScene().getWindow().sizeToScene();
-            }
-        });
-        if (dialogo.showAndWait().orElse(null) != ButtonType.OK) return null;
-        return new Escolha(pessoas, percentagens);
+    private final VBox lista;
+    private final Label aviso;
+    private final ComboBox<String> metodo;
+    private final TextField montante;
+    private final Function<BigDecimal, String> moeda;
+    private final List<Linha> linhas = new ArrayList<>();
+    private boolean carregado;
+
+    DivisaoView(Node opcoes, CheckBox dividir, ComboBox<String> metodo, TextField montante,
+                Function<BigDecimal, String> moeda) {
+        this.metodo = metodo;
+        this.montante = montante;
+        this.moeda = moeda;
+        lista = (VBox) opcoes.lookup("#split-rows");
+        aviso = (Label) opcoes.lookup("#split-status");
+        Node painel = opcoes.lookup("#movement-split-panel");
+        Node repetir = opcoes.lookup("#movement-repeat-panel");
+        painel.visibleProperty().bind(dividir.selectedProperty());
+        painel.managedProperty().bind(painel.visibleProperty());
+        repetir.visibleProperty().bind(dividir.selectedProperty().not());
+        repetir.managedProperty().bind(repetir.visibleProperty());
+        metodo.valueProperty().addListener((campo, antes, agora) -> atualizar());
+        montante.textProperty().addListener((campo, antes, agora) -> atualizar());
     }
 
-    private static BigDecimal lerPercentagem(TextField campo, Utilizador pessoa) {
-        try {
-            return new BigDecimal(campo.getText().strip().replace(',', '.'));
-        } catch (NumberFormatException erro) {
-            campo.requestFocus();
-            throw new IllegalArgumentException("Indica uma percentagem válida para " + pessoa.getNome() + ".");
+    void limpar() {
+        carregado = false;
+        linhas.clear();
+        lista.getChildren().clear();
+        aviso.setText("");
+    }
+
+    void carregar(BorderPane vista, Callable<List<Membro>> consultar, Selecao anterior) {
+        limpar();
+        Label espera = ControlosView.mensagem("");
+        lista.getChildren().add(espera);
+        ControlosView.carregar(vista, espera, consultar, membros -> {
+            // Ao mudar de agregado, a lista anterior já não pertence ao formulário.
+            if (!lista.getChildren().remove(espera)) return;
+            for (Membro membro : membros) adicionar(membro.getUtilizador(), anterior);
+            carregado = true;
+            atualizar();
+        });
+    }
+
+    private void adicionar(Utilizador pessoa, Selecao anterior) {
+        CheckBox incluir = new CheckBox(pessoa.getNome());
+        incluir.setWrapText(true);
+        incluir.setMinWidth(0);
+        incluir.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(incluir, Priority.ALWAYS);
+        TextField campo = new TextField();
+        campo.setAccessibleText("Percentagem de " + pessoa.getNome());
+        campo.setPromptText("0,00");
+        campo.getStyleClass().add("soft-field");
+        campo.setPrefWidth(78);
+        campo.setMinWidth(70);
+        campo.setAlignment(Pos.CENTER_RIGHT);
+        HBox percentagem = new HBox(4, campo, new Label("%"));
+        percentagem.setAlignment(Pos.CENTER_LEFT);
+        percentagem.setMinWidth(Region.USE_PREF_SIZE);
+        percentagem.visibleProperty().bind(metodo.valueProperty().isEqualTo("Por percentagem"));
+        percentagem.managedProperty().bind(percentagem.visibleProperty());
+        percentagem.disableProperty().bind(incluir.selectedProperty().not());
+        Label valor = new Label("—");
+        valor.setMinWidth(Region.USE_PREF_SIZE);
+        HBox linha = new HBox(10, incluir, percentagem, valor);
+        linha.setAlignment(Pos.CENTER_LEFT);
+        linha.getStyleClass().add("data-row");
+        lista.getChildren().add(linha);
+        linhas.add(new Linha(pessoa, incluir, campo, valor));
+        if (anterior != null && anterior.campos().containsKey(pessoa.getId())) {
+            incluir.setSelected(true);
+            campo.setText(anterior.campos().get(pessoa.getId()));
         }
+        incluir.selectedProperty().addListener((obs, antes, agora) -> atualizar());
+        campo.textProperty().addListener((obs, antes, agora) -> atualizar());
+    }
+
+    Selecao selecao() {
+        Map<Long, String> campos = new LinkedHashMap<>();
+        for (Linha linha : linhas) {
+            if (linha.incluir().isSelected()) campos.put(linha.pessoa().getId(), linha.percentagem().getText());
+        }
+        return new Selecao(metodo.getValue(), campos);
+    }
+
+    private void atualizar() {
+        if (!carregado) return;
+        for (Linha linha : linhas) linha.valor().setText("—");
+        aviso.getStyleClass().remove("feedback-error");
+        try {
+            String texto = montante.getText();
+            if (ValidacaoCampos.erroMontante(texto, ValidacaoCampos.CENTIMO, ValidacaoCampos.MAXIMO_MOVIMENTO, true) != null) {
+                aviso.setText("Indica o valor do gasto para ver as parcelas.");
+                return;
+            }
+            calcular(new BigDecimal(texto.replace(',', '.')));
+        } catch (IllegalArgumentException erro) {
+            aviso.setText(erro.getMessage());
+        }
+    }
+
+    Escolha rever(BigDecimal total) {
+        try {
+            return calcular(total);
+        } catch (IllegalArgumentException erro) {
+            ControlosView.erro(aviso, erro.getMessage());
+            return null;
+        }
+    }
+
+    private Escolha calcular(BigDecimal total) {
+        if (!carregado) throw new IllegalArgumentException("Aguarda pela lista. Se a consulta falhar, volta a ativar a divisão.");
+        List<Utilizador> pessoas = new ArrayList<>();
+        Map<Utilizador, BigDecimal> percentagens = new LinkedHashMap<>();
+        for (Linha linha : linhas) {
+            if (!linha.incluir().isSelected()) continue;
+            pessoas.add(linha.pessoa());
+            if ("Por percentagem".equals(metodo.getValue())) {
+                String texto = linha.percentagem().getText().strip().replace(',', '.');
+                if (!texto.matches("[0-9]{1,3}(?:\\.[0-9]{1,2})?")) {
+                    throw new IllegalArgumentException("Indica a percentagem de " + linha.pessoa().getNome() + " (até duas casas decimais).");
+                }
+                percentagens.put(linha.pessoa(), new BigDecimal(texto));
+            }
+        }
+        List<BigDecimal> valores = DespesaDivididaService.simularParcelas(total, pessoas.size(), percentagens);
+        StringBuilder resumo = new StringBuilder(metodo.getValue());
+        int indice = 0;
+        for (Linha linha : linhas) {
+            if (!linha.incluir().isSelected()) continue;
+            String parcela = moeda.apply(valores.get(indice++));
+            linha.valor().setText(parcela);
+            resumo.append("\n").append(linha.pessoa().getNome()).append(" · ");
+            if (!percentagens.isEmpty()) resumo.append(linha.percentagem().getText().strip()).append(" % · ");
+            resumo.append(parcela);
+        }
+        aviso.setText((percentagens.isEmpty() ? "Total" : "Total · 100 %") + " · " + moeda.apply(total));
+        return new Escolha(pessoas, percentagens, resumo.toString());
     }
 }

@@ -6,11 +6,15 @@ import com.gestaofinanceira.model.convite.Convite;
 import com.gestaofinanceira.model.convite.EstadoConvite;
 import com.gestaofinanceira.model.membro.EstadoParticipacao;
 import com.gestaofinanceira.model.membro.Membro;
+import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.model.rubrica.Rubrica;
+import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
 import com.gestaofinanceira.service.notificarorcamento.NotificacaoOrcamentoService;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -23,6 +27,26 @@ class PropostaOrcamentoServiceTest {
     private final Agregado casa = new Agregado(1L, "Casa", LocalDateTime.now(), true);
     private final OrcamentoAnual plano = new OrcamentoAnual(casa, 2026);
     private final EstadoParticipacao ativa = new EstadoParticipacao("Ativa", "Participação ativa");
+
+    @Test
+    void copiaDoAnoAnteriorExigeUmaCategoriaAtivaQueFalteNoDestino() {
+        OrcamentoAnual anterior = new OrcamentoAnual(casa, 2025);
+        TipoRubrica tipo = new TipoRubrica(1L, TipoRubrica.GASTO, "Gastos");
+        Rubrica agua = new Rubrica(1L, "Água", tipo, true);
+        Rubrica luz = new Rubrica(2L, "Luz", tipo, false);
+        var desativada = new LinhaOrcamento(1L, anterior, luz, BigDecimal.TEN, null);
+        var ativa = new LinhaOrcamento(anterior, agua, BigDecimal.ZERO);
+        var existente = new LinhaOrcamento(plano, new Rubrica(1L, "Água", tipo, true), BigDecimal.ONE);
+
+        assertThrows(IllegalArgumentException.class, () -> propostas.gerarPeloAnoAnterior(plano, List.of(), List.of()));
+        assertThrows(IllegalArgumentException.class, () ->
+                propostas.gerarPeloAnoAnterior(plano, List.of(), List.of(desativada)));
+        assertThrows(IllegalArgumentException.class, () ->
+                propostas.gerarPeloAnoAnterior(plano, List.of(existente), List.of(desativada, ativa)));
+        var novas = propostas.gerarPeloAnoAnterior(plano, List.of(), List.of(desativada, ativa));
+        assertEquals(List.of(agua), novas.stream().map(LinhaOrcamento::getRubrica).toList());
+        assertEquals(new BigDecimal("0.00"), novas.get(0).getValorPrevisto());
+    }
 
     private Membro criarPendente(String tipo, String papel) {
         Utilizador pessoa = new Utilizador();

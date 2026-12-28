@@ -133,7 +133,7 @@ final class MovimentosController {
     // Ao sair para a pré-visualização do PDF guardamos os campos, incluindo os ainda por validar.
     record Rascunho(Movimento original, Membro destino, String tipo, Rubrica rubrica,
                     String descricao, String valor, String nomeComercial, String data,
-                    boolean necessaria, boolean dividir, String metodo, String frequencia,
+                    boolean necessaria, DivisaoView.Selecao partilha, String frequencia,
                     String fim, FornecedorView.Dados fornecedor, LeituraFatura.Anexo pdf,
                     ReferenciaPdf pdfOriginal, String nota, boolean faturaAplicada, boolean consultarNif,
                     String indicioRubrica) {
@@ -144,7 +144,7 @@ final class MovimentosController {
             String tipoFatura = usarNif && NifPt.empresa(nif) ? TipoRubrica.GASTO : tipo;
             FornecedorView.Dados dados = new FornecedorView.Dados(usarNif ? nif : "", "", "");
             return new Rascunho(original, destino, tipoFatura, null, descricaoLida,
-                    valorLido, "", diaLido, necessaria, dividir, metodo, frequencia,
+                    valorLido, "", diaLido, necessaria, partilha, frequencia,
                     fim, dados, pdf, pdfOriginal, nota, true, usarNif, indicioLido);
         }
     }
@@ -460,7 +460,7 @@ final class MovimentosController {
     static boolean reverMovimento(BorderPane vista, Revisao dados, CheckBox necessaria,
                                   ComboBox<String> frequencia, DatePicker fim) {
         Alert aviso = new Alert(Alert.AlertType.CONFIRMATION);
-        ControlosView.prepararConfirmacao(vista, aviso, dados.divisao() == null ? "Confirmar e guardar" : "Continuar para divisão");
+        ControlosView.prepararConfirmacao(vista, aviso, "Confirmar e guardar");
         aviso.setTitle("Rever movimento");
         aviso.setHeaderText(null);
         DialogPane painel = aviso.getDialogPane();

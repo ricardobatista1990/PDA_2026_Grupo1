@@ -13,7 +13,7 @@
             stylesheets="@margem.css" styleClass="margem">
     <left><fx:include source="sidebar.fxml"/></left>
     <center>
-        <VBox spacing="20" styleClass="content">
+        <VBox spacing="20" styleClass="content, budget-content">
             <fx:include fx:id="pageHeader" source="page-header.fxml"/>
             <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
                 <FlowPane id="budget-actions" hgap="12" vgap="8" styleClass="responsive-actions">
