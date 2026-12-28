@@ -3,7 +3,7 @@
 <?import javafx.scene.control.Separator?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TextField?>
-<?import javafx.scene.control.PasswordField?>
+<?import com.gestaofinanceira.view.CampoSenha?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.VBox?>
@@ -25,15 +25,15 @@
                     <Label text="Segurança" styleClass="section-title"/>
                     <Label text="Confirma as alterações com a palavra-passe atual. Só precisas de preencher a nova se a quiseres mudar." wrapText="true" styleClass="small, muted"/>
                     <GridPane hgap="12" vgap="12" styleClass="form-grid">
-                        <VBox spacing="4"><Label text="Palavra-passe atual" styleClass="caption, muted"/><PasswordField id="profile-password" styleClass="soft-field"/></VBox>
-                        <VBox spacing="4" GridPane.columnIndex="1"><Label text="Nova palavra-passe (opcional)" styleClass="caption, muted"/><PasswordField id="profile-new-password" styleClass="soft-field"/></VBox>
+                        <CampoSenha campoId="profile-password" titulo="Palavra-passe atual" ajuda="A tua palavra-passe"/>
+                        <CampoSenha campoId="profile-new-password" titulo="Nova palavra-passe (opcional)" ajuda="Pelo menos 8 caracteres" GridPane.columnIndex="1"/>
                     </GridPane>
                     <Label id="profile-status" wrapText="true" styleClass="caption, muted"/><Button id="profile-save" text="Guardar alterações" styleClass="action-button"/>
                 </VBox>
                 <VBox spacing="12" styleClass="card, settings-card" maxHeight="-Infinity" GridPane.valignment="TOP" GridPane.columnIndex="1">
                     <Label text="Conta e sessão" styleClass="section-title"/>
                     <VBox spacing="4" styleClass="settings-links">
-                        <Button id="go-definicoes" text="Preferências e segurança" maxWidth="Infinity"/>
+                        <Button id="go-definicoes" text="Definições" maxWidth="Infinity"/>
                         <Button id="go-recuperar-senha" text="Recuperar palavra-passe" maxWidth="Infinity"/>
                     </VBox>
                     <Separator/>

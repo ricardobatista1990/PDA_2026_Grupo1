@@ -474,7 +474,7 @@ public class GerirConvitesService {
 
     private EmailConvite exigirEmail() {
         if (email == null) {
-            throw new IllegalStateException("A criação requer um serviço e um template de envio de convites.");
+            throw new IllegalStateException("A criação requer um serviço e um modelo de envio de convites.");
         }
         return email;
     }

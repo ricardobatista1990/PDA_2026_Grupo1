@@ -88,6 +88,7 @@ import javafx.stage.FileChooser;
 
 final class MovimentosController {
     private static final Locale PORTUGAL = Locale.forLanguageTag("pt-PT");
+    private static final DateTimeFormatter PERIODO = DateTimeFormatter.ofPattern("MMMM uuuu", PORTUGAL);
     private static final int MOVIMENTOS_POR_PAGINA = 50;
     private static final String TODOS = "Todos os períodos";
     private static final String MES = "Este mês";
@@ -513,7 +514,7 @@ final class MovimentosController {
             marca.setSelected(necessaria.isSelected());
             Label classificacao = ControlosView.mensagem("");
             classificacao.textProperty().bind(javafx.beans.binding.Bindings.when(marca.selectedProperty())
-                    .then("Será registado como necessário.").otherwise("Será registado como supérfluo."));
+                    .then("Será registado como necessário.").otherwise("Será registado como não necessário."));
             corpo.getChildren().addAll(marca, classificacao);
         }
         if (dados.divisao() != null) corpo.getChildren().add(ControlosView.mensagem("Partilha · " + dados.divisao()));
@@ -765,9 +766,7 @@ final class MovimentosController {
         texto(vista, "movement-detail-date", selecionado.getDataDocumento().format(DateTimeFormatter.ofPattern("dd/MM/uuuu")));
         texto(vista, "movement-detail-category", selecionado.getRubrica().getNome());
         Label montante = (Label) vista.lookup("#movement-detail-amount");
-        montante.setText(moeda(selecionado.getValor()));
-        montante.getStyleClass().removeAll("negative", "positive");
-        montante.getStyleClass().add(TipoRubrica.RENDIMENTO.equals(tipo(selecionado)) ? "positive" : "negative");
+        mostrarMontante(montante, selecionado);
         Label estadoDocumento = (Label) vista.lookup("#movement-document-status");
         estadoDocumento.managedProperty().bind(estadoDocumento.textProperty().isNotEmpty());
         texto(vista, "movement-detail-status", conta.usaPersistencia() ? "" : "As alterações ficam em memória.");
@@ -1126,7 +1125,7 @@ final class MovimentosController {
     private void mostrarGraficoPeriodo(BorderPane vista, int mes, boolean temMovimentos, Series<String, Number> serie) {
         if (!temMovimentos) {
             ((VBox) vista.lookup("#dashboard-plot")).getChildren().setAll(
-                    ControlosView.mensagem("Sem movimentos neste período. Usa Registar movimento para começar."));
+                    ControlosView.mensagem("Sem movimentos neste período. Usa «Registar movimento» para começar."));
         } else {
             colunasPainel(vista, serie);
             if (mes == 0) {
@@ -1171,7 +1170,7 @@ final class MovimentosController {
                     Data<String, Number> ponto = serie.getData().get(i);
                     if (i == valores.size()) {
                         double saldo = ponto.getYValue().doubleValue();
-                        Label valor = new Label(String.format(PORTUGAL, Math.abs(saldo) < 100 ? "%.2f" : "%.0f", saldo));
+                        Label valor = new Label(String.format(PORTUGAL, Math.abs(saldo) < 100 ? "%,.2f" : "%,.0f", saldo));
                         valor.getStyleClass().add("bar-value");
                         valor.setManaged(false);
                         valor.setMouseTransparent(true);
@@ -1316,7 +1315,7 @@ final class MovimentosController {
         Indicadores totais = anual ? analise.doAno(agregado, mes.getYear(), lista, dados.linhas())
                 : analise.doMes(agregado, mes, lista, dados.linhas());
         boolean temOrcamento = temOrcamentoNoAno(dados.linhas(), mes.getYear());
-        String periodo = anual ? "Ano " + mes.getYear() : mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", PORTUGAL));
+        String periodo = anual ? "Ano " + mes.getYear() : mes.format(PERIODO);
         texto(vista, "page-subtitle", periodo + " · " + nomeContexto(participacao));
         mostrarDesvioGastos(vista, totais, temOrcamento);
         GraficosAnalise.totais(vista, periodo, totais.ganhos(), totais.gastos());
@@ -1412,13 +1411,8 @@ final class MovimentosController {
             }
             CorSemaforo cor = alertas.corDoGasto(rubrica.real(), rubrica.orcamentado(), configuracao);
             if (conta.usaPersistencia()) {
-                String estado = switch (cor) {
-                    case VERDE -> "Normal";
-                    case LARANJA -> "Aviso";
-                    case VERMELHO -> "Excesso";
-                };
                 estados.put(linha, new AlertaLinha(participacao.getId(), agregado.getId(), totais.fim().getYear(), nome,
-                        rubrica.orcamentado(), rubrica.real(), rubrica.taxaExecucao(), estado, estadoAlerta(cor)));
+                        rubrica.orcamentado(), rubrica.real(), rubrica.taxaExecucao(), estadoAlerta(cor), detalheAlerta(cor)));
             }
             String taxa = percentagem(rubrica.taxaExecucao());
             String valores = moeda(rubrica.real()) + " de " + moeda(rubrica.orcamentado());
@@ -1515,7 +1509,8 @@ final class MovimentosController {
     private void mostrarBarras(BorderPane vista, List<Indicadores> meses, YearMonth inicioGrafico, YearMonth mes) {
         VBox comparacao = (VBox) vista.lookup("#analysis-flows");
         comparacao.getChildren().remove(2, comparacao.getChildren().size());
-        ((Label) comparacao.getChildren().get(1)).setText("Movimentos reais · " + inicioGrafico + " a " + mes + " · euros");
+        ((Label) comparacao.getChildren().get(1)).setText("Movimentos reais · " + inicioGrafico.format(PERIODO)
+                + " a " + mes.format(PERIODO) + " · euros");
         if (!temMovimentosNoGrafico(meses)) {
             comparacao.getChildren().add(ControlosView.mensagem("Ainda não há movimentos no intervalo apresentado."));
             return;
@@ -1716,6 +1711,14 @@ final class MovimentosController {
 
     private String estadoAlerta(CorSemaforo cor) {
         return switch (cor) {
+            case VERDE -> "Normal";
+            case LARANJA -> "Aviso";
+            case VERMELHO -> "Excesso";
+        };
+    }
+
+    private String detalheAlerta(CorSemaforo cor) {
+        return switch (cor) {
             case VERDE -> "Dentro do limite";
             case LARANJA -> "Atenção";
             case VERMELHO -> "Limite atingido";
@@ -1760,7 +1763,7 @@ final class MovimentosController {
         VBox historico = (VBox) vista.lookup("#goal-history");
         ativas.getChildren().clear();
         inativas.getChildren().setAll(tituloMetas("Metas inativas"));
-        VBox arquivo = new VBox(linhaHistorico("Ano", "Meta", "Prazo", "Valor alvo", true));
+        VBox arquivo = new VBox(linhaHistorico("Ano", "Meta", "Prazo", "Valor da meta", true));
         arquivo.getStyleClass().add("goal-archive");
         historico.getChildren().setAll(tituloMetas("Histórico de anos fechados"), arquivo);
 
@@ -1827,6 +1830,35 @@ final class MovimentosController {
         ControlosView.acao(nova, () -> abrirFormularioMeta(vista, orcamentoDoAno, null));
     }
 
+    private ValidacaoFormulario camposMeta(VBox formulario) {
+        // A mesma vista é reutilizada ao criar, editar e voltar à lista.
+        if (formulario.getUserData() instanceof ValidacaoFormulario campos) return campos;
+        TextField nome = (TextField) formulario.lookup("#goal-description");
+        TextField valor = (TextField) formulario.lookup("#goal-target");
+        DatePicker prazo = (DatePicker) formulario.lookup("#goal-deadline");
+        ValidacaoFormulario campos = new ValidacaoFormulario();
+        campos.adicionar(nome, () -> {
+            if (nome.getText().isBlank()) return "Indica o nome da meta.";
+            return nome.getText().trim().length() > 255 ? "Usa até 255 caracteres." : null;
+        });
+        campos.adicionar(valor, () -> ValidacaoCampos.erroMontante(valor.getText(),
+                ValidacaoCampos.CENTIMO, ObjetivosPoupancaService.VALOR_MAXIMO, true));
+        campos.adicionar(prazo, () -> lerPrazoMeta(prazo) == null
+                ? "Indica um prazo válido no formato dd/mm/aaaa." : null);
+        formulario.setUserData(campos);
+        return campos;
+    }
+
+    private LocalDate lerPrazoMeta(DatePicker prazo) {
+        // A data escrita à mão pode ainda não ter sido confirmada com Enter.
+        if (!prazo.isEditable() || prazo.getConverter() == null) return prazo.getValue();
+        try {
+            return prazo.getConverter().fromString(prazo.getEditor().getText());
+        } catch (java.time.DateTimeException erro) {
+            return null;
+        }
+    }
+
     private void abrirFormularioMeta(BorderPane vista, OrcamentoAnual plano, ObjetivoPoupanca objetivo) {
         VBox formulario = (VBox) vista.lookup("#create-goal");
         Button nova = botao(vista, "goal-new");
@@ -1842,6 +1874,7 @@ final class MovimentosController {
             descricao.clear();
             alvo.clear();
             prazo.setValue(null);
+            prazo.getEditor().clear();
             cabecalho.setText("Nova meta");
             guardar.setText("Criar meta");
         } else {
@@ -1851,6 +1884,8 @@ final class MovimentosController {
             cabecalho.setText("Editar meta");
             guardar.setText("Guardar alterações");
         }
+        camposMeta(formulario).limpar();
+        mensagem.getStyleClass().remove("feedback-error");
         mensagem.setText("Orçamento de " + plano.getAno());
         mostrarSecao(nova, false);
         mostrarSecao(formulario, true);
@@ -1863,7 +1898,7 @@ final class MovimentosController {
     private void mostrarMetaNoHistorico(VBox arquivo, ObjetivoPoupanca objetivo, String data) {
         HBox linha = linhaHistorico(String.valueOf(anoDaMeta(objetivo)), objetivo.getDescricao(), data,
                 moeda(objetivo.getValorAlvo()), false);
-        ControlosView.detalhe(linha, objetivo.getDescricao() + " · Valor alvo " + moeda(objetivo.getValorAlvo())
+        ControlosView.detalhe(linha, objetivo.getDescricao() + " · Valor da meta " + moeda(objetivo.getValorAlvo())
                 + " · " + data + " · Ano fechado");
         arquivo.getChildren().add(linha);
     }
@@ -1875,16 +1910,15 @@ final class MovimentosController {
         titulo.setMaxWidth(Double.MAX_VALUE);
         Label valor = new Label(moeda(objetivo.getValorAlvo()));
         valor.setMinWidth(Region.USE_PREF_SIZE);
-        Label ano = new Label(String.valueOf(anoDaMeta(objetivo)));
-        ano.getStyleClass().add("goal-year");
         titulo.getStyleClass().add("section-title");
-        VBox nome = new VBox(4, titulo, ControlosView.mensagem("Sem prazo".equals(data) ? data : "Prazo · " + data));
+        String prazo = "Sem prazo".equals(data) ? data : "Prazo " + data;
+        VBox nome = new VBox(4, titulo, ControlosView.mensagem("Orçamento de " + anoDaMeta(objetivo) + " · " + prazo));
         nome.setMinWidth(0);
         HBox.setHgrow(nome, Priority.ALWAYS);
-        VBox montante = new VBox(4, ControlosView.mensagem("Valor alvo"), valor);
+        VBox montante = new VBox(4, ControlosView.mensagem("Valor da meta"), valor);
         montante.setAlignment(Pos.CENTER_RIGHT);
         valor.getStyleClass().add("section-title");
-        HBox linha = new HBox(16, ano, nome, montante);
+        HBox linha = new HBox(16, nome, montante);
         linha.setAlignment(Pos.CENTER_LEFT);
         return linha;
     }
@@ -1911,9 +1945,10 @@ final class MovimentosController {
         }
         ControlosView.detalhe(editar, "Alterar os dados de " + objetivo.getDescricao());
         ControlosView.detalhe(alternar, alternar.getText() + " a meta " + objetivo.getDescricao());
-        linha.getChildren().add(editar);
-        if (objetivo.isAtivo()) cartao.getChildren().add(alternar);
-        else linha.getChildren().add(alternar);
+        HBox acoes = new HBox(8, editar, alternar);
+        acoes.setAlignment(Pos.CENTER_RIGHT);
+        acoes.setMinWidth(Region.USE_PREF_SIZE);
+        linha.getChildren().add(acoes);
         cartao.getChildren().add(estado);
     }
 
@@ -1924,24 +1959,19 @@ final class MovimentosController {
         TextField descricao = (TextField) vista.lookup("#goal-description");
         TextField alvo = (TextField) vista.lookup("#goal-target");
         DatePicker prazo = (DatePicker) vista.lookup("#goal-deadline");
-        try {
-            BigDecimal valor = new BigDecimal(alvo.getText().replace(',', '.'));
-            Object edicao = guardar.getUserData();
-            String nome = descricao.getText();
-            LocalDate data = prazo.getValue();
-            ControlosView.executarConta(vista, guardar, mensagem, () -> {
-                if (edicao instanceof ObjetivoPoupanca objetivo) {
-                    servico.editar(sessao, objetivo, objetivo.getOrcamentoAnual(), nome, valor, data);
-                } else {
-                    servico.criar(sessao, orcamentoDoAno, nome, valor, data);
-                }
-                return true;
-            }, sucesso -> atualizar.run());
-        } catch (NumberFormatException erro) {
-            mensagem.setText("Indica um valor alvo válido.");
-        } catch (RuntimeException erro) {
-            mensagem.setText(erro.getMessage());
-        }
+        if (!camposMeta((VBox) vista.lookup("#create-goal")).validar()) return;
+        BigDecimal valor = new BigDecimal(alvo.getText().replace(',', '.'));
+        Object edicao = guardar.getUserData();
+        String nome = descricao.getText();
+        LocalDate data = lerPrazoMeta(prazo);
+        ControlosView.executarConta(vista, guardar, mensagem, () -> {
+            if (edicao instanceof ObjetivoPoupanca objetivo) {
+                servico.editar(sessao, objetivo, objetivo.getOrcamentoAnual(), nome, valor, data);
+            } else {
+                servico.criar(sessao, orcamentoDoAno, nome, valor, data);
+            }
+            return true;
+        }, sucesso -> atualizar.run());
     }
 
     private static HBox linhaHistorico(String ano, String nome, String data, String valor, boolean cabecalho) {
@@ -1979,7 +2009,7 @@ final class MovimentosController {
         boolean gerir = conta.usaPersistencia() && conta.administrador();
         texto(vista, "page-subtitle", gerir ? "Gestão de categorias" : "Consulta das categorias ativas");
         if (!gerir) {
-            formulario.getChildren().setAll(ControlosView.mensagem("Gerir o catálogo requer uma conta persistida de Administrador."));
+            formulario.getChildren().setAll(ControlosView.mensagem("Inicia sessão como administrador para gerir as categorias."));
         }
         ControlosView.carregarPagina(vista, () -> catalogo().listar(gerir), rubricas -> {
             if (gerir && formulario.lookup("#rubric-save") == null) prepararRubrica(vista, formulario);
@@ -2101,9 +2131,8 @@ final class MovimentosController {
             legenda.getStyleClass().addAll("caption", "muted");
             Region espaco = new Region();
             HBox.setHgrow(espaco, Priority.ALWAYS);
-            boolean rendimento = TipoRubrica.RENDIMENTO.equals(tipo(movimento));
-            Label montante = new Label((rendimento ? "+" : "−") + moeda(movimento.getValor()));
-            montante.getStyleClass().add(rendimento ? "positive" : "negative");
+            Label montante = new Label();
+            mostrarMontante(montante, movimento);
             montante.setMinWidth(Region.USE_PREF_SIZE);
             VBox detalhe = new VBox(4, titulo, legenda);
             detalhe.setMinWidth(0);
@@ -2153,6 +2182,13 @@ final class MovimentosController {
                 }
             }
         };
+    }
+
+    private void mostrarMontante(Label montante, Movimento movimento) {
+        boolean rendimento = TipoRubrica.RENDIMENTO.equals(tipo(movimento));
+        montante.setText((rendimento ? "+" : "−") + moeda(movimento.getValor()));
+        montante.getStyleClass().removeAll("negative", "positive");
+        montante.getStyleClass().add(rendimento ? "positive" : "negative");
     }
 
     private String tipo(Movimento movimento) {

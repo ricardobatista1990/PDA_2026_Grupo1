@@ -41,6 +41,9 @@ final class AdministracaoController {
         VBox formulario = new VBox(8);
         Button criar = ControlosView.botao("Nova conta", () ->
                 abrirFormulario(vista, formulario, null, atualizar));
+        criar.getStyleClass().setAll("button", "action-button");
+        formulario.managedProperty().bind(javafx.beans.binding.Bindings.isNotEmpty(formulario.getChildren()));
+        estado.managedProperty().bind(estado.textProperty().isNotEmpty());
         cartao.getChildren().setAll(cartao.getChildren().get(0), pesquisa,
                 new FlowPane(10, 6, atualizar, criar), formulario, estado, linhas);
         AuthService auth = conta.autenticacao();
@@ -120,22 +123,21 @@ final class AdministracaoController {
         TextField nome = new TextField(criar ? "" : alvo.getNome());
         TextField email = new TextField(criar ? "" : alvo.getEmail());
         TextField nif = new TextField(criar ? "" : alvo.getNif());
-        PasswordField senha = new PasswordField();
+        CampoSenha palavraPasseInicial = new CampoSenha("admin-senha", "Palavra-passe", "Pelo menos 8 caracteres");
+        PasswordField senha = palavraPasseInicial.campo();
         ComboBox<String> perfil = new ComboBox<String>();
         perfil.getItems().addAll(TipoUtilizador.DESIGNACAO_ADULTO, TipoUtilizador.DESIGNACAO_ADMINISTRADOR);
         perfil.getSelectionModel().selectFirst();
         nome.setId("admin-nome");
         email.setId("admin-email");
         nif.setId("admin-nif");
-        senha.setId("admin-senha");
         perfil.setId("admin-perfil");
         nome.setPromptText("Nome");
         email.setPromptText("E-mail");
         ValidacaoCampos.configurarNifPessoal(nif);
-        senha.setPromptText("Palavra-passe");
-        for (TextField campo : java.util.List.of(nome, email, nif, senha)) campo.getStyleClass().add("soft-field");
+        for (TextField campo : java.util.List.of(nome, email, nif)) campo.getStyleClass().add("soft-field");
         FlowPane campos = new FlowPane(10, 6, nome, email, nif);
-        if (criar) campos.getChildren().addAll(senha, perfil);
+        if (criar) campos.getChildren().addAll(palavraPasseInicial, perfil);
         Label aviso = ControlosView.mensagem("");
         Button guardar = new Button(criar ? "Criar conta" : "Guardar alterações");
         guardar.getStyleClass().add("outline-button");

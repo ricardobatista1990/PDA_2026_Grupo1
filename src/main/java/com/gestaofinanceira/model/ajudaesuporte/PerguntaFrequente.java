@@ -70,14 +70,14 @@ public class PerguntaFrequente implements EntidadeIdentificavel {
 
     public void setPergunta(String pergunta) {
         if (pergunta == null) {
-            throw new IllegalArgumentException("A pergunta e obrigatoria.");
+            throw new IllegalArgumentException("A pergunta é obrigatória.");
         }
         String limpa = pergunta.trim();
         if (limpa.isEmpty()) {
-            throw new IllegalArgumentException("A pergunta e obrigatoria.");
+            throw new IllegalArgumentException("A pergunta é obrigatória.");
         }
         if (limpa.length() > PERGUNTA_MAX) {
-            throw new IllegalArgumentException("A pergunta nao pode ter mais de " + PERGUNTA_MAX + " carateres.");
+            throw new IllegalArgumentException("A pergunta não pode ter mais de " + PERGUNTA_MAX + " caracteres.");
         }
         this.pergunta = limpa;
     }
@@ -86,15 +86,15 @@ public class PerguntaFrequente implements EntidadeIdentificavel {
 
     public void setResposta(String resposta) {
         if (resposta == null) {
-            throw new IllegalArgumentException("A resposta e obrigatoria.");
+            throw new IllegalArgumentException("A resposta é obrigatória.");
         }
         String limpa = resposta.trim();
         if (limpa.isEmpty()) {
-            throw new IllegalArgumentException("A resposta e obrigatoria.");
+            throw new IllegalArgumentException("A resposta é obrigatória.");
         }
         if (limpa.getBytes(StandardCharsets.UTF_8).length > RESPOSTA_MAX_BYTES) {
             throw new IllegalArgumentException(
-                    "A resposta nao pode ter mais de " + RESPOSTA_MAX_BYTES + " bytes em UTF-8.");
+                    "A resposta não pode ter mais de " + RESPOSTA_MAX_BYTES + " bytes em UTF-8.");
         }
         this.resposta = limpa;
     }

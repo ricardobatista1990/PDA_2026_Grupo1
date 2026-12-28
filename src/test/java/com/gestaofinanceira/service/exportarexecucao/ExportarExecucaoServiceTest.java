@@ -13,10 +13,11 @@ import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
 import com.gestaofinanceira.model.utilizador.Utilizador;
-import com.gestaofinanceira.service.AgregadoService;
 import com.gestaofinanceira.service.AgregadoService.ResultadoCriacaoAgregado;
-import com.gestaofinanceira.service.AuthService;
+import com.gestaofinanceira.service.AgregadoService;
+import com.gestaofinanceira.service.AmbienteExportacao;
 import com.gestaofinanceira.service.AuthService.ResultadoRegisto;
+import com.gestaofinanceira.service.AuthService;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -164,9 +165,12 @@ class ExportarExecucaoServiceTest {
             assertEquals(2, linhasCsv(dados).length);
             assertTrue(linhasCsv(dados)[1].startsWith(CelulaExecucaoCsv.mes(abril) + ";"));
             assertEquals(new BigDecimal("25.00"), dados.getMeses().get(0).gastos());
-            Path destino = service.guardar(dados, pasta.resolve("abril.xlsx"));
+            Path destino = service.guardar(dados, pasta.resolve("abril.xlsx"), AmbienteExportacao.AGREGADO);
             try (XSSFWorkbook livro = new org.apache.poi.xssf.usermodel.XSSFWorkbook(destino.toFile())) {
                 XSSFSheet folha = livro.getSheet("Execução");
+                assertEquals("FF172E43", folha.getRow(0).getCell(0).getCellStyle().getFillForegroundXSSFColor().getARGBHex());
+                assertEquals("Poppins", folha.getRow(0).getCell(0).getCellStyle().getFont().getFontName());
+                assertEquals("Inter", folha.getRow(1).getCell(2).getCellStyle().getFont().getFontName());
                 for (Sheet pagina : livro) {
                     assertEquals(4, pagina.getLastRowNum()); // Uma rubrica e três totais
                     for (int i = 1; i <= pagina.getLastRowNum(); i++) {
@@ -186,6 +190,8 @@ class ExportarExecucaoServiceTest {
                 Path destino = service.guardar(dados, pasta.resolve("execucao.xlsx"));
                 try (XSSFWorkbook livro = new org.apache.poi.xssf.usermodel.XSSFWorkbook(destino.toFile())) {
                     assertEquals(3, livro.getNumberOfSheets());
+                    assertEquals("FF005B55", livro.getSheetAt(0).getRow(0).getCell(0)
+                            .getCellStyle().getFillForegroundXSSFColor().getARGBHex());
                     verificarCabecalho(livro.getSheet("Orçamento"), "Período", "Tipo", "Categoria", "Orçamentado (€)");
                     verificarCabecalho(livro.getSheet("Execução"), "Período", "Tipo", "Categoria", "Real (€)");
                     verificarCabecalho(livro.getSheet("Desvios"), "Período", "Tipo", "Categoria",

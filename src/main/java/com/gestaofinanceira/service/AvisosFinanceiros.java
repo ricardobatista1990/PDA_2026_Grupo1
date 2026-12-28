@@ -129,7 +129,7 @@ public final class AvisosFinanceiros {
 
     public static String resposta(DespesaDividida parcela) {
         return avisar(List.of(parcela.getMovimento().getUtilizador()),
-                "Uma parcela do teu gasto foi respondida. Estado: " + parcela.getEstadoDespesaDividida().getDesignacao() + ".");
+                "Parcela de gasto dividido · " + parcela.getEstadoDespesaDividida().getDesignacao() + ".");
     }
 
     private static String avisar(List<Utilizador> pessoas, String evento) {

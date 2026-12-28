@@ -172,7 +172,7 @@ public class RecuperacaoPasswordService {
     private static void validarTemplateRecuperacao(TemplateNotificacao template) {
         if (template == null || !template.isAtivo() || template.getConteudo() == null
                 || !template.getConteudo().contains("{" + MARCADOR_CODIGO + "}")) {
-            throw new IllegalArgumentException("O template de recuperação tem de estar ativo e conter o marcador {codigo}.");
+            throw new IllegalArgumentException("O modelo de recuperação tem de estar ativo e conter o marcador {codigo}.");
         }
     }
 

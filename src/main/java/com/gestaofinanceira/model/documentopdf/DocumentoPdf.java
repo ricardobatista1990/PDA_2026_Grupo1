@@ -63,14 +63,14 @@ public class DocumentoPdf implements EntidadeIdentificavel {
 
     public void setNomeFicheiro(String nomeFicheiro) {
         if (nomeFicheiro == null) {
-            throw new IllegalArgumentException("O nome do ficheiro e obrigatorio.");
+            throw new IllegalArgumentException("O nome do ficheiro é obrigatório.");
         }
         String limpo = nomeFicheiro.trim();
         if (limpo.isEmpty()) {
-            throw new IllegalArgumentException("O nome do ficheiro e obrigatorio.");
+            throw new IllegalArgumentException("O nome do ficheiro é obrigatório.");
         }
         if (limpo.length() > NOME_MAX) {
-            throw new IllegalArgumentException("O nome do ficheiro nao pode ter mais de " + NOME_MAX + " carateres.");
+            throw new IllegalArgumentException("O nome do ficheiro não pode ter mais de " + NOME_MAX + " caracteres.");
         }
         this.nomeFicheiro = limpo;
     }
@@ -79,14 +79,14 @@ public class DocumentoPdf implements EntidadeIdentificavel {
 
     public void setCaminho(String caminho) {
         if (caminho == null) {
-            throw new IllegalArgumentException("O caminho do ficheiro e obrigatorio.");
+            throw new IllegalArgumentException("O caminho do ficheiro é obrigatório.");
         }
         String limpo = caminho.trim();
         if (limpo.isEmpty()) {
-            throw new IllegalArgumentException("O caminho do ficheiro e obrigatorio.");
+            throw new IllegalArgumentException("O caminho do ficheiro é obrigatório.");
         }
         if (limpo.length() > CAMINHO_MAX) {
-            throw new IllegalArgumentException("O caminho nao pode ter mais de " + CAMINHO_MAX + " carateres.");
+            throw new IllegalArgumentException("O caminho não pode ter mais de " + CAMINHO_MAX + " caracteres.");
         }
         this.caminho = limpo;
     }

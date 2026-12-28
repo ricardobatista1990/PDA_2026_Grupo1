@@ -71,8 +71,23 @@ final class VerificacaoEcras {
         if (vista.lookup(estrutura) == null || vista.lookup("#page-title") == null) {
             throw new IllegalStateException("Falta a estrutura principal ou o título em " + nomeEcra);
         }
+        verificarMarca(vista, nomeEcra);
         verificarConteudoEcra(nomeEcra, vista);
         guardarCaptura(cena, pasta, nomeEcra, largura);
+    }
+
+    private void verificarMarca(BorderPane vista, String ecra) {
+        Label marca = (Label) vista.lookup(ecraDeAcesso(ecra) ? ".logo" : ".logo.menu-text");
+        String nome = "margem.";
+        if (marca != null && !marca.isVisible() && !ecraDeAcesso(ecra)) {
+            marca = (Label) vista.lookup(".logo.menu-short");
+            nome = "m.";
+        }
+        if (marca == null || !marca.isVisible() || !nome.equals(marca.getText())
+                || !"Plus Jakarta Sans SemiBold".equals(marca.getFont().getName())) {
+            throw new IllegalStateException("Verifica a marca em " + ecra + " · "
+                    + (marca == null ? "ausente" : marca.getText() + " · " + marca.getFont().getName()));
+        }
     }
 
     private boolean ecraDeAcesso(String nomeEcra) {

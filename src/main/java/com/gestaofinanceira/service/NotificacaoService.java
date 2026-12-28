@@ -13,6 +13,7 @@ import java.util.Map;
 
 /** Usa SMTP na aplicação e uma caixa em memória nos testes isolados. */
 public class NotificacaoService {
+    public static final String ASSUNTO_SUPORTE = "Margem — Pedido de suporte";
 
     private final ConfiguracaoServicoEmail configuracao;
     private final boolean smtp;
@@ -66,13 +67,13 @@ public class NotificacaoService {
             throw new IllegalArgumentException("O destinatário é obrigatório.");
         }
         if (template == null) {
-            throw new IllegalArgumentException("O template da notificação é obrigatório.");
+            throw new IllegalArgumentException("O modelo da notificação é obrigatório.");
         }
         if (!configuracao.isAtivo()) {
             throw new IllegalStateException("O serviço de e-mail está desativado.");
         }
         if (!template.isAtivo()) {
-            throw new IllegalStateException("O template da notificação está desativado.");
+            throw new IllegalStateException("O modelo da notificação está desativado.");
         }
 
         String assunto = preencher(template.getAssunto(), valores);
@@ -81,7 +82,7 @@ public class NotificacaoService {
     }
 
     public void enviarSuporte(String destino, String contacto, String mensagem) {
-        entregar(destino, "Pedido de suporte PDA", "Contacto para resposta: " + contacto + "\n\n" + mensagem);
+        entregar(destino, ASSUNTO_SUPORTE, "Contacto para resposta: " + contacto + "\n\n" + mensagem);
     }
 
     private EmailEnviado entregar(String destinatario, String assunto, String conteudo) {

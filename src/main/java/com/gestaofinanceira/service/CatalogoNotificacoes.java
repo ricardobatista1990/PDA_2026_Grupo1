@@ -53,7 +53,7 @@ public final class CatalogoNotificacoes {
 
     private static String normalizarAssunto(String assunto) {
         if (assunto == null || assunto.isBlank()) {
-            throw new IllegalArgumentException("Indica o assunto do template.");
+            throw new IllegalArgumentException("Indica o assunto do modelo.");
         }
         return assunto.strip();
     }
@@ -70,7 +70,7 @@ public final class CatalogoNotificacoes {
 
     private static TemplateNotificacao exigirUnico(List<TemplateNotificacao> candidatos, String tipo) {
         if (candidatos.size() != 1) {
-            throw new IllegalStateException("É necessário exatamente um template ativo correspondente ao tipo " + tipo + ".");
+            throw new IllegalStateException("É necessário exatamente um modelo ativo correspondente ao tipo " + tipo + ".");
         }
         return candidatos.get(0);
     }

@@ -15,6 +15,7 @@ import com.gestaofinanceira.view.MovimentosController.Revisao;
 import java.math.BigDecimal;
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -485,8 +486,11 @@ final class FormularioMovimento {
         }
         controlador.concluirRegisto(pedido, primeira, true);
         Alert aviso = new Alert(Alert.AlertType.INFORMATION,
-                "Série guardada. A primeira ocorrência ficará visível em " + pedido.getData() + ".");
-        aviso.initOwner(vista.getScene().getWindow());
+                "A primeira ocorrência ficará visível em "
+                        + pedido.getData().format(DateTimeFormatter.ofPattern("dd/MM/uuuu")) + ".");
+        ControlosView.prepararAviso(vista, aviso, "Fechar");
+        aviso.setTitle("Movimentos");
+        aviso.setHeaderText("Série guardada");
         aviso.showAndWait();
         navegar.accept("movements");
     }

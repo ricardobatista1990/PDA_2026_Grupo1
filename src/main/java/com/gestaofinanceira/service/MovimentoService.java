@@ -40,6 +40,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -174,7 +175,8 @@ public class MovimentoService {
             if (resultado.alerta().isPresent()) {
                 new com.gestaofinanceira.dao.AvisoDao().guardar(membro.getUtilizador().getId(),
                         movimento.getAgregado().getNome() + " · " + movimento.getRubrica().getNome()
-                                + " · " + dataDocumento + " · " + resultado.mensagem());
+                                + " · " + dataDocumento.format(DateTimeFormatter.ofPattern("dd/MM/uuuu"))
+                                + " · " + resultado.mensagem());
             }
             return resultado;
         });

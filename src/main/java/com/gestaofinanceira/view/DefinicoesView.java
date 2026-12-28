@@ -30,7 +30,7 @@ final class DefinicoesView {
     }
 
     void ligarIntegracoes(BorderPane vista) {
-        AplicacaoPda.definirTexto(vista, "#page-subtitle", "Configuração local de SMTP e NIF");
+        AplicacaoPda.definirTexto(vista, "#page-subtitle", "Configuração local do e-mail e do nif.pt");
         Label estado = (Label) vista.lookup("#integration-status");
         Button verificar = (Button) vista.lookup("#integration-check");
         Label ajuda = ControlosView.mensagem("");
@@ -83,14 +83,11 @@ final class DefinicoesView {
             if (!(no instanceof HBox linha) || !contemEtiqueta(linha, nome)) {
                 continue;
             }
-            VBox cartao = (VBox) linha.getParent();
-            ((Label) cartao.getChildren().get(0)).setText("Configuração dos serviços");
             VBox descricao = (VBox) linha.getChildren().get(0);
             Label situacao = (Label) descricao.getChildren().get(1);
             situacao.setWrapText(true);
             situacao.setId("integration-" + nome.toLowerCase(Locale.ROOT));
             Button instrucoes = (Button) linha.lookup(".button");
-            instrucoes.setText("Como configurar");
             ControlosView.acao(instrucoes, () -> ajuda.setText(nome + " · " + campos
                     + " Usa as variáveis de ambiente ou o ficheiro integracoes.properties na raiz do projeto. "
                     + "Consulta integracoes.properties.example e volta a verificar."));
@@ -230,7 +227,7 @@ final class DefinicoesView {
                 estado.setText(mensagem);
             });
         } catch (NumberFormatException erro) {
-            estado.setText("Indica rendimento e limiares em formato válido.");
+            estado.setText("Verifica o rendimento mensal e os limites dos avisos. Usa percentagens inteiras.");
         } catch (RuntimeException erro) {
             estado.setText(erro.getMessage());
         }

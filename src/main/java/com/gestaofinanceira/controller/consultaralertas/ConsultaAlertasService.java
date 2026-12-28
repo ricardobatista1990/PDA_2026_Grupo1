@@ -40,9 +40,9 @@ public class ConsultaAlertasService {
     private static final int ANO_MINIMO = 2000;
     private static final int ANO_MAXIMO = 2100;
     private static final String SESSAO_INVALIDA =
-            "Sessao invalida ou terminada: e necessario iniciar sessao para consultar alertas.";
+            "Inicia sessão para consultar alertas.";
     private static final String ACESSO_NEGADO =
-            "Acesso negado: a participacao selecionada nao esta disponivel para o utilizador autenticado.";
+            "A participação selecionada não está disponível para a tua conta.";
 
     /** Vista de uma participação para o ecrã. Não confere autorização por si só. */
     public record MembroOpcao(Long membroId, Long agregadoId, Long utilizadorId, String rotulo) {
@@ -74,10 +74,10 @@ public class ConsultaAlertasService {
             Objects.requireNonNull(utilizadorEmail, "O e-mail do utilizador e obrigatorio.");
             Objects.requireNonNull(rotulo, "O rotulo da participacao e obrigatorio.");
             if (utilizadorEmail.isBlank()) {
-                throw new IllegalArgumentException("O e-mail do utilizador e obrigatorio.");
+                throw new IllegalArgumentException("O e-mail do utilizador é obrigatório.");
             }
             if (limiarAviso <= 0 || limiarAviso >= limiarExcesso) {
-                throw new IllegalArgumentException("Os limiares devem cumprir 0 < aviso < excesso.");
+                throw new IllegalArgumentException("O limite de aviso tem de ser superior a zero e inferior ao limite de excesso.");
             }
         }
 
@@ -130,7 +130,7 @@ public class ConsultaAlertasService {
         Set<Long> ids = new HashSet<>();
         for (ParticipacaoConfiavel participacao : this.participacoes) {
             if (!ids.add(participacao.membroId())) {
-                throw new IllegalArgumentException("Participacao duplicada para o membro " + participacao.membroId() + ".");
+                throw new IllegalArgumentException("Participação duplicada para o membro " + participacao.membroId() + ".");
             }
         }
         this.alertas = List.copyOf(Objects.requireNonNull(alertas, "Os alertas sao obrigatorios."));
@@ -138,7 +138,7 @@ public class ConsultaAlertasService {
             ParticipacaoConfiavel dona = procurarPorMembro(alerta.membroId());
             if (dona == null || !dona.agregadoId().equals(alerta.agregadoId())) {
                 throw new IllegalArgumentException("O alerta da categoria \"" + alerta.rubricaNome()
-                        + "\" nao corresponde a nenhuma participacao carregada.");
+                        + "\" não corresponde a nenhuma participação carregada.");
             }
         }
     }

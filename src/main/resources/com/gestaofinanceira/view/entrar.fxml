@@ -22,9 +22,9 @@
                         </VBox>
                         <CampoSenha campoId="login-password" titulo="Palavra-passe" ajuda="A tua palavra-passe"/>
                         <Button id="login-submit" text="Iniciar sessão" maxWidth="Infinity" styleClass="action-button"/>
-                        <Label id="login-status" text="As contas desta versão existem apenas enquanto a aplicação está aberta." wrapText="true" maxWidth="Infinity" styleClass="auth-status"/>
-                        <Button id="verificar-ligacao" text="Voltar a verificar ligação" visible="false" managed="false" maxWidth="Infinity" styleClass="text-link"/>
-                        <Button id="go-criar-conta" text="Criar uma conta" maxWidth="Infinity" styleClass="outline-button"/>
+                        <Label id="login-status" text="Os dados da demonstração só ficam disponíveis enquanto a aplicação estiver aberta." wrapText="true" maxWidth="Infinity" styleClass="auth-status"/>
+                        <Button id="verificar-ligacao" text="Verificar ligação" visible="false" managed="false" maxWidth="Infinity" styleClass="text-link"/>
+                        <Button id="go-criar-conta" text="Criar conta" maxWidth="Infinity" styleClass="outline-button"/>
                         <Button id="go-recuperar-senha" text="Esqueci-me da palavra-passe" maxWidth="Infinity" styleClass="text-link"/>
                     </VBox>
                 </VBox>

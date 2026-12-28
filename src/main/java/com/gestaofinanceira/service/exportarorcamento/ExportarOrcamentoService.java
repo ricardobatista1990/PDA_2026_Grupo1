@@ -2,6 +2,8 @@ package com.gestaofinanceira.service.exportarorcamento;
 
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.model.rubrica.TipoRubrica;
+import com.gestaofinanceira.service.AmbienteExportacao;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -56,13 +58,20 @@ public class ExportarOrcamentoService {
 
     /** O ecrã exporta um só ano. A pré-visualização usa os mesmos bytes do PDF. */
     public byte[] gerarPdf(OrcamentoAnual plano, List<LinhaOrcamento> linhas, boolean incluirMeses) {
-        if (plano == null || !plano.isAtivo() || linhas == null) {
+        return gerarPdf(plano, linhas, incluirMeses, AmbienteExportacao.PESSOAL);
+    }
+
+    public byte[] gerarPdf(OrcamentoAnual plano, List<LinhaOrcamento> linhas, boolean incluirMeses, AmbienteExportacao ambiente) {
+        if (plano == null || !plano.isAtivo() || linhas == null || ambiente == null) {
             throw new IllegalArgumentException("Escolhe um orçamento ativo.");
         }
-        List<LinhaOrcamento> selecionadas = linhasDoPlano(plano, linhas);
+        List<LinhaOrcamento> selecionadas = new ArrayList<>(linhasDoPlano(plano, linhas));
+        // A tabela do orçamento começa pelos gastos. Preserva a ordem dentro de cada tipo.
+        selecionadas.sort(java.util.Comparator.comparing(linha ->
+                TipoRubrica.RENDIMENTO.equals(linha.getRubrica().getTipoRubrica().getDesignacao())));
         if (selecionadas.isEmpty()) throw new IllegalArgumentException("Sem categorias para exportar.");
         try {
-            return OrcamentoPdf.gerar(plano, selecionadas, incluirMeses);
+            return OrcamentoPdf.gerar(plano, selecionadas, incluirMeses, ambiente);
         } catch (IOException erro) {
             throw new IllegalStateException("Não foi possível gerar o PDF.", erro);
         }
@@ -72,7 +81,7 @@ public class ExportarOrcamentoService {
         try {
             return Files.write(ficheiro, pdf);
         } catch (IOException erro) {
-            throw new IllegalStateException("Não foi possível gravar o PDF.", erro);
+            throw new IllegalStateException("Não foi possível guardar o PDF.", erro);
         }
     }
 
@@ -88,7 +97,7 @@ public class ExportarOrcamentoService {
         try {
             return Files.writeString(ficheiro, conteudoCsv, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new IllegalStateException("Não foi possível gravar o ficheiro " + ficheiro + ".", e);
+            throw new IllegalStateException("Não foi possível guardar o ficheiro " + ficheiro + ".", e);
         }
     }
 
@@ -127,6 +136,12 @@ public class ExportarOrcamentoService {
             }
         }
         return FormatoCsv.linha(celulas.toArray(new String[0]));
+    }
+
+    /** Texto comum ao resumo no ecrã e no documento. O CSV mantém os estados curtos. */
+    public static String estadoApresentacao(OrcamentoAnual plano) {
+        if (plano.isFechado()) return "Fechado";
+        return plano.isConfirmado() ? "Orçamento confirmado · edição bloqueada" : "Em preparação";
     }
 
     static String nomeEstado(OrcamentoAnual orcamento) {

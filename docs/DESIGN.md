@@ -40,7 +40,8 @@ Acompanhar a cor com texto, valor ou ícone identificado. Exemplo: em espaço re
 | Uso | Fonte e tamanho |
 | --- | --- |
 | Título de ecrã e números principais | Poppins semibold, 26 e 24 |
-| Títulos de secção | Plus Jakarta Sans semibold, 17 |
+| Logótipo `margem.` | Plus Jakarta Sans SemiBold, 24 |
+| Títulos de secção | Poppins SemiBold, 17 |
 | Texto corrente nas páginas internas | Inter regular, 14 |
 | Legendas e metadados | Inter regular, 12 |
 | Botões de ação | Inter semibold, 13 |
@@ -49,6 +50,20 @@ Acompanhar a cor com texto, valor ou ícone identificado. Exemplo: em espaço re
 - Os campos e botões de ação usam 38 px de altura mínima. O raio habitual é 8 em botões e campos e 12 em cartões.
 - As ações principais dos formulários devem permanecer visíveis no tamanho normal do Mac. Opções secundárias podem ficar recolhidas sob um rótulo explícito e acessível.
 - Usar as fontes locais do projeto. Exportar os ícones do Figma e guardar os recursos no projeto, com nomes descritivos. A amostra tem os ícones da própria referência.
+
+### Marca e exportações
+
+- Escrever **margem.** em minúsculas, com ponto final. A barra lateral recolhida usa **m.**. Em frases, títulos de janela e assuntos de e-mail, o nome é **Margem**.
+- Manter o fundo do cabeçalho verde `#005B55` no ambiente pessoal e azul `#172E43` no agregado. Ao alterar a paleta em `margem.css`, atualizar também `AmbienteExportacao` e conferir as duas exportações.
+- O PDF inclui em cada página o logótipo em Plus Jakarta Sans SemiBold, o título em Poppins SemiBold e o texto em Inter. As fontes ficam incorporadas no ficheiro. Usar dois algarismos decimais e separar os milhares com espaços.
+- No Excel, usar Poppins no cabeçalho e Inter no corpo. O leitor pode substituir fontes em falta. Manter os valores monetários numéricos e os períodos mensais em `AAAA-MM`. O CSV mantém os campos próprios para importação, sem formatação visual.
+
+### Distribuição do rendimento e metas
+
+- Em «Dividir em partes iguais», a percentagem incide sobre os rendimentos anuais do rascunho. Converter primeiro o total em euros e repartir os cêntimos pelas novas categorias selecionadas. Se sobrar um cêntimo, a primeira categoria recebe-o. As percentagens de referência são arredondadas separadamente.
+- Com «Escolher percentagens manualmente», o primeiro campo indica o limite total. Cada categoria recebe a percentagem indicada dos rendimentos anuais. Num orçamento com 12 000 € de rendimento e limite de 50%, atribuir 10% a Educação reserva 1 200 € dos 6 000 € disponíveis para distribuir.
+- «Adicionar ao rascunho» guarda as novas linhas. Voltar descarta a simulação. O rascunho continua editável e os movimentos reais mantêm-se.
+- Nas metas, distinguir o ano do orçamento do prazo da meta. Mostrar os erros junto a cada campo e manter as ações do formulário na mesma linha.
 
 ## Componentes e padrões de ecrã
 
@@ -99,7 +114,7 @@ Acompanhar a cor com texto, valor ou ícone identificado. Exemplo: em espaço re
 
 ## Ecrãs principais preparados
 
-A View local cobre os fluxos visuais dos cartões V01–V07. Os ecrãs autenticados usam o mesmo menu e cabeçalho; os ecrãs de autenticação usam um cabeçalho público. A tipografia e as regras de redimensionamento são partilhadas. Os formulários e botões de confirmação continuam em modo de demonstração:
+A View local cobre os fluxos visuais dos cartões V01–V07. Os ecrãs autenticados usam o mesmo menu e cabeçalho; os ecrãs de autenticação usam um cabeçalho público. A tipografia e as regras de redimensionamento são partilhadas. A tabela seguinte identifica os ecrãs no modo de demonstração.
 
 | Ecrã | Referência Codex | Ficheiro |
 | --- | --- | --- |
@@ -118,7 +133,7 @@ A View local cobre os fluxos visuais dos cartões V01–V07. Os ecrãs autentica
 | Exportação anual e revisão de PDF | Cartões V03/V04 · dados de demonstração | orcamento-exportar.fxml, ocr-preview.fxml |
 | Definições, rubricas, integrações, utilizadores e ajuda | Cartão V07 · administração visual e suporte | definicoes.fxml, rubricas.fxml, integracoes.fxml, utilizadores-admin.fxml, ajuda.fxml |
 
-Os botões de guardar, exportar, enviar, fechar, OCR e confirmar continuam sem efeitos, e os valores são de demonstração. A navegação do menu e entre os fluxos preparados funciona. Não há ligação ao Model, gravação, cálculos financeiros, filtragem ou exportação nesta fatia. Os seletores de período que não alteram a demonstração ficam desativados; formulários com resumo fixo explicam que os números não são recalculados. O contexto Agregado usa a paleta azul e turquesa; a paleta Pessoal continua verde. A paleta Criança expõe apenas os tokens definidos na Biblioteca (`#895500` e `#FFF0D3`), sem inventar cores de fundo ou navegação.
+Nos modos `--preview` e `--check`, os botões de guardar, exportar, enviar, fechar, OCR e confirmar ficam sem efeito. Os valores são de demonstração. A navegação do menu e entre os fluxos preparados funciona. Não há ligação ao Model, gravação, cálculos financeiros, filtragem ou exportação nesta fatia. Os seletores de período que não alteram a demonstração ficam desativados; formulários com resumo fixo explicam que os números não são recalculados. O contexto Agregado usa a paleta azul e turquesa; a paleta Pessoal continua verde. A paleta Criança expõe apenas os tokens definidos na Biblioteca (`#895500` e `#FFF0D3`), sem inventar cores de fundo ou navegação.
 
 Definições segue a referência [31 · Definições](https://www.figma.com/design/tJde2JO3ebyy3t4pmymFZt/PDA_prototipagem?node-id=539-2866): preferências e avisos numa área ampla; segurança e desativação separadas. Os atalhos de gestão ficam agrupados para manter acessíveis os restantes ecrãs já preparados. As ações principais aparecem no fim do grupo; a ação de risco fica visualmente separada.
 

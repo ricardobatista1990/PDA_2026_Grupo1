@@ -17,7 +17,7 @@
                     <HBox spacing="12" styleClass="data-row"><VBox spacing="4"><Label text="Sebastian"/><Label text="sebastian@exemplo.pt" styleClass="caption, muted"/></VBox><Region HBox.hgrow="ALWAYS"/><Label text="Membro" styleClass="info"/><Label text="Ativo" styleClass="positive"/></HBox>
                 <HBox spacing="12"><Button text="Convidar utilizador" styleClass="action-button"/><Button text="Gerir permissões" styleClass="outline-button"/></HBox>
             </VBox>
-            <VBox spacing="8" styleClass="card"><Label text="Dados protegidos" styleClass="section-title"/><Label text="A interface mostra apenas nome, e-mail, papel e estado. Nunca apresenta palavras-passe, hashes ou segredos." wrapText="true" styleClass="small, muted"/></VBox>
+            <VBox spacing="8" styleClass="card"><Label text="Dados protegidos" styleClass="section-title"/><Label text="A lista mostra o nome, o e-mail, o tipo de conta e o estado de cada utilizador. As palavras-passe ficam ocultas." wrapText="true" styleClass="small, muted"/></VBox>
         </VBox>
     </VBox></center>
 </BorderPane>

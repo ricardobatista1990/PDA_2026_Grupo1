@@ -5,6 +5,7 @@ import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
+import com.gestaofinanceira.service.AmbienteExportacao;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.List;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -36,6 +38,8 @@ class OrcamentoPdfTest {
             try (PDDocument documento = Loader.loadPDF(ficheiro.toFile())) {
                 String texto = new PDFTextStripper().getText(documento);
                 assertTrue(texto.contains("Orçamento de 2026"));
+                assertTrue(texto.contains("Pessoal"));
+                assertTrue(texto.contains("Em preparação"));
                 assertTrue(texto.contains("Categoria"));
                 assertTrue(texto.contains("Tipo"));
                 assertTrue(texto.contains("Orçamentado (€)"));
@@ -43,7 +47,7 @@ class OrcamentoPdfTest {
                 assertEquals(mensal, texto.contains("repartição mensal"));
                 assertTrue(texto.contains("Alimentação"));
                 assertTrue(texto.contains("Gasto"));
-                assertTrue(texto.contains("1000,00 €"));
+                assertTrue(texto.contains("1 000,00 €"));
                 assertFalse(texto.contains("Transportes"));
                 assertEquals(mensal, texto.contains("Jan"));
                 assertEquals(mensal, texto.contains("Dez"));
@@ -56,6 +60,41 @@ class OrcamentoPdfTest {
         assertEquals("Sem categorias para exportar.", erro.getMessage());
         assertTrue(servico.exportarOrcamentos(List.of(plano), List.of(outra, linha), false)
                 .endsWith("2026;Rascunho;Alimentação;Gasto;1000,00\r\n"));
+    }
+
+    @Test
+    void marcaETituloUsamAsFontesDaAplicacaoEmTodasAsPaginas() throws Exception {
+        var linhas = new ArrayList<LinhaOrcamento>();
+        for (int i = 1; i <= 8; i++) {
+            linhas.add(new LinhaOrcamento(plano, new Rubrica("Categoria " + i, tipo), BigDecimal.TEN));
+        }
+        plano.confirmar();
+        byte[] pdf = servico.gerarPdf(plano, linhas, true, AmbienteExportacao.AGREGADO);
+        try (PDDocument documento = Loader.loadPDF(pdf)) {
+            assertTrue(documento.getNumberOfPages() > 1);
+            for (int pagina = 1; pagina <= documento.getNumberOfPages(); pagina++) {
+                StringBuilder marca = new StringBuilder();
+                StringBuilder titulo = new StringBuilder();
+                PDFTextStripper leitor = new PDFTextStripper() {
+                    @Override
+                    protected void processTextPosition(TextPosition letra) {
+                        String nome = letra.getFont().getName();
+                        if (nome.endsWith("PlusJakartaSans-SemiBold")) marca.append(letra.getUnicode());
+                        if (nome.endsWith("Poppins-SemiBold")) titulo.append(letra.getUnicode());
+                        assertTrue(letra.getFont().isEmbedded(), nome);
+                        super.processTextPosition(letra);
+                    }
+                };
+                leitor.setStartPage(pagina);
+                leitor.setEndPage(pagina);
+                String texto = leitor.getText(documento);
+                assertEquals("margem.", marca.toString());
+                assertEquals("Orçamento de 2026", titulo.toString());
+                assertTrue(texto.contains("Agregado"));
+                assertTrue(texto.contains("Orçamento confirmado · edição bloqueada"));
+                assertTrue(texto.contains("Página " + pagina));
+            }
+        }
     }
 
     @Test
@@ -80,7 +119,7 @@ class OrcamentoPdfTest {
             assertTrue(documento.getNumberOfPages() > 1);
             String texto = new PDFTextStripper().getText(documento);
             assertEquals(documento.getNumberOfPages(), texto.split("Orçamentado", -1).length - 1);
-            assertEquals(21, texto.split("9999999999,99 €", -1).length - 1);
+            assertEquals(21, texto.split("9 999 999 999,99 €", -1).length - 1);
             assertTrue(texto.contains("Rubrica 20"));
             assertTrue(texto.contains("Página " + documento.getNumberOfPages()));
         }

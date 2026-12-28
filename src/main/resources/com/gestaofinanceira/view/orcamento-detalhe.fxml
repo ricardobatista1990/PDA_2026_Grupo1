@@ -16,10 +16,9 @@
         <VBox spacing="20" styleClass="content">
             <fx:include fx:id="pageHeader" source="page-header.fxml"/>
             <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
-                <FlowPane hgap="12" vgap="8" styleClass="responsive-actions">
-                    <Button id="go-budget" text="Voltar ao orçamento" styleClass="outline-button"/>
-                    <Button id="go-propostas" text="Propostas" styleClass="outline-button"/>
-                    <Button id="go-orcamento-exportar" text="Exportar resumo" styleClass="action-button"/>
+                <FlowPane id="budget-actions" hgap="12" vgap="8" styleClass="responsive-actions">
+                    <Button id="go-budget" text="Voltar ao resumo" styleClass="text-link"/>
+                    <Button id="go-orcamento-exportar" text="Exportar orçamento" styleClass="action-button"/>
                 </FlowPane>
                 <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
                     <VBox id="budget-detail-summary" spacing="12" styleClass="card" GridPane.valignment="TOP" maxHeight="-Infinity">

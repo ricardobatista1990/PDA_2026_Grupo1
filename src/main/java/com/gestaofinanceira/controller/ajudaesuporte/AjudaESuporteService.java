@@ -56,11 +56,11 @@ public class AjudaESuporteService {
                 throw new IllegalArgumentException("O identificador da categoria tem de ser positivo.");
             }
             if (nome == null || nome.isBlank()) {
-                throw new IllegalArgumentException("O nome da categoria de ajuda e obrigatorio.");
+                throw new IllegalArgumentException("O nome da categoria de ajuda é obrigatório.");
             }
             nome = nome.trim();
             if (categoriaPaiId != null && categoriaPaiId.equals(id)) {
-                throw new IllegalArgumentException("Uma categoria nao pode ser pai de si propria.");
+                throw new IllegalArgumentException("Uma categoria não pode ser subcategoria de si própria.");
             }
         }
 
@@ -85,13 +85,13 @@ public class AjudaESuporteService {
                 throw new IllegalArgumentException("O identificador da FAQ tem de ser positivo.");
             }
             if (categoriaAjudaId == null || categoriaAjudaId <= 0) {
-                throw new IllegalArgumentException("A categoria da FAQ e obrigatoria.");
+                throw new IllegalArgumentException("Seleciona uma categoria de ajuda.");
             }
             if (pergunta == null || pergunta.isBlank()) {
-                throw new IllegalArgumentException("A pergunta e obrigatoria.");
+                throw new IllegalArgumentException("A pergunta é obrigatória.");
             }
             if (resposta == null || resposta.isBlank()) {
-                throw new IllegalArgumentException("A resposta e obrigatoria.");
+                throw new IllegalArgumentException("A resposta é obrigatória.");
             }
             this.id = id;
             this.categoriaAjudaId = categoriaAjudaId;
@@ -174,7 +174,7 @@ public class AjudaESuporteService {
             this.categoriaAjudaId = categoria.id();
             this.categoriaNome = categoria.nome();
             this.pergunta = validarPergunta(pergunta);
-            this.resposta = validarTextoObrigatorioBytes(resposta, "A resposta e obrigatoria.", "A resposta");
+            this.resposta = validarTextoObrigatorioBytes(resposta, "A resposta é obrigatória.", "A resposta");
             this.ativo = ativo;
         }
 
@@ -193,7 +193,7 @@ public class AjudaESuporteService {
         private void editar(CategoriaAjuda novaCategoria, String novaPergunta, String novaResposta) {
             Objects.requireNonNull(novaCategoria, "A categoria e obrigatoria.");
             String perguntaValidada = validarPergunta(novaPergunta);
-            String respostaValidada = validarTextoObrigatorioBytes(novaResposta, "A resposta e obrigatoria.", "A resposta");
+            String respostaValidada = validarTextoObrigatorioBytes(novaResposta, "A resposta é obrigatória.", "A resposta");
             this.categoriaAjudaId = novaCategoria.id();
             this.categoriaNome = novaCategoria.nome();
             this.pergunta = perguntaValidada;
@@ -236,8 +236,8 @@ public class AjudaESuporteService {
     public enum EstadoEntregaSuporte {
         ENVIADO(true, "Pedido enviado ao suporte com sucesso."),
         NAO_ENVIADO_INTEGRACAO_INDISPONIVEL(false,
-                "Registo apenas em memoria nesta sessao; integracao de envio ao suporte nao configurada."),
-        FALHA_ENVIO(false, "Nao foi possivel enviar o pedido ao suporte.");
+                "O envio ao suporte não está configurado. O pedido só fica disponível nesta sessão."),
+        FALHA_ENVIO(false, "Não foi possível enviar o pedido ao suporte.");
 
         private final boolean entregue;
         private final String descricaoPadrao;
@@ -279,16 +279,16 @@ public class AjudaESuporteService {
                 throw new IllegalArgumentException("O protocolo tem de ser positivo.");
             }
             if (remetente == null || remetente.isBlank()) {
-                throw new IllegalArgumentException("O remetente e obrigatorio.");
+                throw new IllegalArgumentException("O remetente é obrigatório.");
             }
             if (contactoEmail == null || contactoEmail.isBlank()) {
-                throw new IllegalArgumentException("O e-mail de contacto e obrigatorio.");
+                throw new IllegalArgumentException("O e-mail de contacto é obrigatório.");
             }
             if (assunto == null || assunto.isBlank()) {
-                throw new IllegalArgumentException("O assunto e obrigatorio.");
+                throw new IllegalArgumentException("O assunto é obrigatório.");
             }
             if (mensagem == null || mensagem.isBlank()) {
-                throw new IllegalArgumentException("A mensagem e obrigatoria.");
+                throw new IllegalArgumentException("A mensagem é obrigatória.");
             }
             Objects.requireNonNull(dataCriacao, "A data de criacao e obrigatoria.");
             Objects.requireNonNull(estadoEntrega, "O estado de entrega e obrigatorio.");
@@ -390,7 +390,7 @@ public class AjudaESuporteService {
      * @throws IllegalArgumentException se existir categoria nula, sem id positivo ou duplicada
      */
     public synchronized void definirCategorias(Sessao sessao, List<CategoriaAjuda> novasCategorias) {
-        exigirAdministrador(sessao, "alterar o catalogo de categorias");
+        exigirAdministrador(sessao, "alterar o catálogo de categorias");
         if (categoriaDao != null) {
             throw new IllegalStateException("O catálogo guardado não pode ser substituído por uma lista local.");
         }
@@ -402,7 +402,7 @@ public class AjudaESuporteService {
         if (novas != null) {
             for (CategoriaAjuda categoria : novas) {
                 if (categoria == null) {
-                    throw new IllegalArgumentException("A categoria de ajuda nao pode ser nula.");
+                    throw new IllegalArgumentException("A categoria de ajuda não pode ser nula.");
                 }
                 if (categoria.id() == null || categoria.id() <= 0) {
                     throw new IllegalArgumentException("Cada categoria de ajuda tem de ter um identificador positivo.");
@@ -559,9 +559,7 @@ public class AjudaESuporteService {
 
         if (melhorFaq != null && melhorPontuacao > 0) {
             FaqItem item = paraFaqItem(melhorFaq);
-            return "Encontrei isto em [" + item.getCategoriaNome() + "]:\n"
-                    + "P: " + item.getPergunta() + "\n"
-                    + "R: " + item.getResposta();
+            return item.getPergunta() + "\n" + item.getResposta();
         }
         return "Não encontrei uma resposta nas perguntas frequentes. Tenta outras palavras-chave.";
     }
@@ -579,7 +577,7 @@ public class AjudaESuporteService {
     ) {
         Optional<ContaDaSessao> conta = resolverSessaoOpcional(sessao);
         String assuntoLimpo = validarAssunto(assunto);
-        String mensagemLimpa = validarTextoObrigatorioBytes(mensagem, "A mensagem de suporte e obrigatoria.", "A mensagem");
+        String mensagemLimpa = validarTextoObrigatorioBytes(mensagem, "A mensagem de suporte é obrigatória.", "A mensagem");
 
         boolean antesDoLogin = conta.isEmpty();
         String remetente = conta.map(contaDaSessao -> contaDaSessao.nome() != null && !contaDaSessao.nome().isBlank() ? contaDaSessao.nome().trim() : "Utilizador")
@@ -638,27 +636,27 @@ public class AjudaESuporteService {
     /** Resolve a sessão para a vista da conta; recusa sessão nula, inválida ou terminada. */
     private ContaDaSessao exigirSessaoValida(Sessao sessao, String acao) {
         return resolver(sessao).orElseThrow(() -> new SecurityException(
-                "Sessao invalida ou terminada: e necessario iniciar sessao para " + acao + "."));
+                "Inicia sessão para " + acao + "."));
     }
 
     /** Exige sessão válida de Administrador, com o estado atual da conta no registo. */
     private void exigirAdministrador(Sessao sessao, String acao) {
         exigirAdministradorNaSessao(sessao, acao);
         if (!podeAdministrarNaBase(sessao)) {
-            throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
+            throw new SecurityException("Só os administradores podem " + acao + ".");
         }
     }
 
     private void exigirAdministradorNaSessao(Sessao sessao, String acao) {
         ContaDaSessao conta = exigirSessaoValida(sessao, acao);
         if (!conta.ativa()) {
-            throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
+            throw new SecurityException("A tua conta está inativa. Não podes " + acao + ".");
         }
         if (conta.bloqueada()) {
-            throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
+            throw new SecurityException("A tua conta está bloqueada. Não podes " + acao + ".");
         }
         if (!conta.administrador()) {
-            throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
+            throw new SecurityException("Só os administradores podem " + acao + ".");
         }
     }
 
@@ -707,12 +705,12 @@ public class AjudaESuporteService {
     private FaqRegistro procurarFaqParaAlterar(Long faqId) {
         Optional<FaqRegistro> registo = perguntaDao == null ? procurarRegistroPorId(faqId)
                 : perguntaDao.procurarParaAlterar(faqId).map(this::paraRegisto);
-        return registo.orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada nao existe."));
+        return registo.orElseThrow(() -> new IllegalArgumentException("A pergunta frequente selecionada não existe."));
     }
 
     private FaqItem editarFaqInterno(Long faqId, Long categoriaId, String pergunta, String resposta) {
         if (faqId == null) {
-            throw new IllegalArgumentException("Seleciona uma pergunta na tabela para editar.");
+            throw new IllegalArgumentException("Seleciona uma pergunta para editar.");
         }
         atualizarCategoriasGuardadas();
         FaqRegistro registro = procurarFaqParaAlterar(faqId);
@@ -723,7 +721,7 @@ public class AjudaESuporteService {
 
     private FaqItem alternarAtivoInterno(Long faqId) {
         if (faqId == null) {
-            throw new IllegalArgumentException("Seleciona uma pergunta na tabela.");
+            throw new IllegalArgumentException("Seleciona uma pergunta.");
         }
         atualizarCategoriasGuardadas();
         FaqRegistro registro = procurarFaqParaAlterar(faqId);
@@ -831,11 +829,11 @@ public class AjudaESuporteService {
 
     private CategoriaAjuda exigirCategoriaValida(Long categoriaId) {
         if (categoriaId == null) {
-            throw new IllegalArgumentException("Seleciona uma categoria de ajuda valida.");
+            throw new IllegalArgumentException("Seleciona uma categoria de ajuda válida.");
         }
         CategoriaAjuda cat = categorias.get(categoriaId);
         if (cat == null || !isCategoriaAtiva(cat.id())) {
-            throw new IllegalArgumentException("A categoria de ajuda selecionada e invalida ou esta inativa.");
+            throw new IllegalArgumentException("A categoria de ajuda selecionada é inválida ou está inativa.");
         }
         return cat;
     }
@@ -854,22 +852,22 @@ public class AjudaESuporteService {
             return new PedidoSuporte(protocolo, remetente, emailFinal, assuntoLimpo, mensagemLimpa, agora,
                     antesDoLogin,
                     EstadoEntregaSuporte.NAO_ENVIADO_INTEGRACAO_INDISPONIVEL,
-                    "O pedido #" + protocolo + " NAO foi enviado ao suporte porque a integracao de envio/persistencia "
-                            + "ainda nao esta configurada. Os dados ficam guardados apenas em memoria durante esta sessao.");
+                    "O pedido #" + protocolo + " não foi enviado. O envio ao suporte ainda não está configurado. "
+                            + "O pedido só fica disponível nesta sessão.");
         }
         PedidoSuporte pedidoParaEnvio = new PedidoSuporte(protocolo, remetente, emailFinal, assuntoLimpo, mensagemLimpa,
                 agora, antesDoLogin, EstadoEntregaSuporte.ENVIADO,
-                "Pedido de suporte #" + protocolo + " enviado ao suporte com sucesso.");
+                "Pedido #" + protocolo + " enviado ao suporte.");
         try {
             canal.enviar(pedidoParaEnvio);
             return pedidoParaEnvio;
         } catch (RuntimeException e) {
             String motivo = (e.getMessage() != null && !e.getMessage().isBlank())
                     ? e.getMessage().trim()
-                    : "erro inesperado na integracao de suporte";
+                    : "erro inesperado ao contactar o suporte";
             return new PedidoSuporte(protocolo, remetente, emailFinal, assuntoLimpo, mensagemLimpa, agora,
                     antesDoLogin, EstadoEntregaSuporte.FALHA_ENVIO,
-                    "Nao foi possivel enviar o pedido #" + protocolo + " ao suporte: " + motivo);
+                    "Não foi possível enviar o pedido #" + protocolo + " ao suporte: " + motivo);
         }
     }
 
@@ -877,11 +875,11 @@ public class AjudaESuporteService {
 
     private static String validarPergunta(String pergunta) {
         if (pergunta == null || pergunta.isBlank()) {
-            throw new IllegalArgumentException("A pergunta e obrigatoria.");
+            throw new IllegalArgumentException("A pergunta é obrigatória.");
         }
         String limpa = pergunta.trim();
         if (limpa.length() > MAX_PERGUNTA) {
-            throw new IllegalArgumentException("A pergunta nao pode ter mais de " + MAX_PERGUNTA + " caracteres.");
+            throw new IllegalArgumentException("A pergunta não pode ter mais de " + MAX_PERGUNTA + " caracteres.");
         }
         return limpa;
     }
@@ -892,29 +890,29 @@ public class AjudaESuporteService {
         }
         String limpo = texto.trim();
         if (limpo.getBytes(StandardCharsets.UTF_8).length > MAX_RESPOSTA_BYTES) {
-            throw new IllegalArgumentException(nomeCampo + " nao pode ter mais de " + MAX_RESPOSTA_BYTES + " bytes em UTF-8.");
+            throw new IllegalArgumentException(nomeCampo + " não pode ter mais de " + MAX_RESPOSTA_BYTES + " bytes em UTF-8.");
         }
         return limpo;
     }
 
     private static String validarAssunto(String assunto) {
         if (assunto == null || assunto.isBlank()) {
-            throw new IllegalArgumentException("O assunto do contacto de suporte e obrigatorio.");
+            throw new IllegalArgumentException("O assunto do contacto de suporte é obrigatório.");
         }
         String limpo = assunto.trim();
         if (limpo.length() > MAX_ASSUNTO) {
-            throw new IllegalArgumentException("O assunto nao pode ter mais de " + MAX_ASSUNTO + " caracteres.");
+            throw new IllegalArgumentException("O assunto não pode ter mais de " + MAX_ASSUNTO + " caracteres.");
         }
         return limpo;
     }
 
     private static String validarEmailContacto(String email) {
         if (email == null || email.isBlank()) {
-            throw new IllegalArgumentException("Indica um e-mail de contacto valido.");
+            throw new IllegalArgumentException("Indica um e-mail de contacto válido.");
         }
         String limpo = email.trim().toLowerCase(Locale.ROOT);
         if (limpo.length() > MAX_EMAIL || !limpo.matches(REGEX_EMAIL)) {
-            throw new IllegalArgumentException("Indica um e-mail de contacto valido.");
+            throw new IllegalArgumentException("Indica um e-mail de contacto válido.");
         }
         return limpo;
     }

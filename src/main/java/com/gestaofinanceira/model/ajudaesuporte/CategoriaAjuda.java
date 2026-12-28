@@ -54,14 +54,14 @@ public class CategoriaAjuda implements EntidadeIdentificavel {
 
     public void setNome(String nome) {
         if (nome == null) {
-            throw new IllegalArgumentException("O nome da categoria e obrigatorio.");
+            throw new IllegalArgumentException("O nome da categoria é obrigatório.");
         }
         String limpo = nome.trim();
         if (limpo.isEmpty()) {
-            throw new IllegalArgumentException("O nome da categoria e obrigatorio.");
+            throw new IllegalArgumentException("O nome da categoria é obrigatório.");
         }
         if (limpo.length() > NOME_MAX) {
-            throw new IllegalArgumentException("O nome nao pode ter mais de " + NOME_MAX + " carateres.");
+            throw new IllegalArgumentException("O nome não pode ter mais de " + NOME_MAX + " caracteres.");
         }
         this.nome = limpo;
     }
@@ -70,12 +70,12 @@ public class CategoriaAjuda implements EntidadeIdentificavel {
 
     public void setCategoriaPai(CategoriaAjuda categoriaPai) {
         if (categoriaPai == this) {
-            throw new IllegalArgumentException("Uma categoria nao pode ser pai de si propria.");
+            throw new IllegalArgumentException("Uma categoria não pode ser subcategoria de si própria.");
         }
         // Mesmo id = mesma categoria gravada, mesmo que seja outra instancia.
         // Os ciclos mais longos (A -> B -> A) sao verificados no service.
         if (categoriaPai != null && this.id != null && this.id.equals(categoriaPai.getId())) {
-            throw new IllegalArgumentException("Uma categoria nao pode ser pai de si propria.");
+            throw new IllegalArgumentException("Uma categoria não pode ser subcategoria de si própria.");
         }
         this.categoriaPai = categoriaPai;
     }

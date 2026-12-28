@@ -51,7 +51,7 @@ import java.util.function.Supplier;
 public class CatalogoRubricasService {
 
     private static final String SESSAO_INVALIDA =
-            "Sessao invalida ou terminada: inicia sessao como Administrador para ";
+            "Inicia sessão como administrador para ";
 
     /** Devolve a sessão ativa do login; na aplicação é sempre {@code AuthService::obterSessaoAtiva}. */
     private final Supplier<Optional<Sessao>> sessaoAtiva;
@@ -163,7 +163,7 @@ public class CatalogoRubricasService {
      */
     public synchronized Rubrica editar(Sessao sessao, Rubrica rubrica, String novoNome, TipoRubrica novoTipo) {
         return gerirRubrica(sessao, "editar categorias", () -> {
-            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma categoria na tabela para editar.");
+            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma categoria para editar.");
             TipoRubrica tipoDoCatalogo = exigirTipoDoCatalogo(novoTipo);
 
             return gravar(guardada, novoNome, tipoDoCatalogo, guardada.isAtivo());
@@ -188,7 +188,7 @@ public class CatalogoRubricasService {
      */
     public synchronized Rubrica alternarAtivo(Sessao sessao, Rubrica rubrica) {
         return gerirRubrica(sessao, "alterar o estado de categorias", () -> {
-            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma categoria na tabela.");
+            Rubrica guardada = exigirGuardada(rubrica, "Seleciona uma categoria.");
 
             return gravar(guardada, guardada.getNome(), guardada.getTipoRubrica(), !guardada.isAtivo());
         });
@@ -213,10 +213,10 @@ public class CatalogoRubricasService {
             throw new SecurityException(SESSAO_INVALIDA + acao + ".");
         }
         if (!utilizadorAtual.isAtivo()) {
-            throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
+            throw new SecurityException("A tua conta está inativa. Não podes " + acao + ".");
         }
         if (utilizadorAtual.isBloqueado()) {
-            throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
+            throw new SecurityException("A tua conta está bloqueada. Não podes " + acao + ".");
         }
 
         TipoUtilizador tipo = utilizadorAtual.getTipoUtilizador();
@@ -225,7 +225,7 @@ public class CatalogoRubricasService {
                 && TipoUtilizador.DESIGNACAO_ADMINISTRADOR.equalsIgnoreCase(tipo.getDesignacao());
 
         if (!ehAdmin) {
-            throw new SecurityException("Acesso negado: apenas Administradores podem " + acao + ".");
+            throw new SecurityException("Só os administradores podem " + acao + ".");
         }
         if (consultarContaGuardada && utilizadorDao != null) {
             Long id = utilizadorAtual.getId();
@@ -280,7 +280,7 @@ public class CatalogoRubricasService {
                 }
             }
         }
-        throw new IllegalArgumentException("O tipo de categoria selecionado não pertence ao catálogo.");
+        throw new IllegalArgumentException("O tipo selecionado não pertence ao catálogo.");
     }
 
     private Rubrica gravar(Rubrica guardada, String nome, TipoRubrica tipo, boolean ativa) {

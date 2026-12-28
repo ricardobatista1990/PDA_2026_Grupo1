@@ -218,6 +218,9 @@ final class ControlosView {
         if (erro instanceof IllegalArgumentException || erro instanceof SecurityException) {
             return erro.getMessage();
         }
+        if (erro instanceof IllegalStateException && erro.getCause() instanceof java.nio.file.FileSystemException) {
+            return "Não foi possível guardar o ficheiro. Verifica a pasta e tenta novamente.";
+        }
         if (erro instanceof IllegalStateException && erro.getCause() == null) {
             return erro.getMessage();
         }
@@ -237,18 +240,24 @@ final class ControlosView {
     }
 
     static void prepararConfirmacao(BorderPane vista, Alert aviso, String acao) {
+        prepararAviso(vista, aviso, acao);
+        Button cancelar = (Button) aviso.getDialogPane().lookupButton(ButtonType.CANCEL);
+        cancelar.setText("Cancelar");
+        cancelar.getStyleClass().add("outline-button");
+    }
+
+    static void prepararAviso(BorderPane vista, Alert aviso, String acao) {
         aviso.initOwner(vista.getScene().getWindow());
+        aviso.setTitle(acao);
         DialogPane painel = aviso.getDialogPane();
         painel.getStylesheets().add(ControlosView.class.getResource("margem.css").toExternalForm());
         painel.getStyleClass().add("margem");
         if (vista.getStyleClass().contains("agregado")) painel.getStyleClass().add("agregado");
+        if (vista.getStyleClass().contains("crianca")) painel.getStyleClass().add("crianca");
         aviso.setGraphic(null);
         Button confirmar = (Button) painel.lookupButton(ButtonType.OK);
         confirmar.setText(acao);
         confirmar.getStyleClass().add("action-button");
-        Button cancelar = (Button) painel.lookupButton(ButtonType.CANCEL);
-        cancelar.setText("Cancelar");
-        cancelar.getStyleClass().add("outline-button");
     }
 
     /** A tecla Enter não deve confirmar por engano uma ação destrutiva. */
@@ -281,7 +290,7 @@ final class ControlosView {
         botao.getStyleClass().add(perigo ? "danger-button" : "outline-button");
         acao(botao, () -> {
             Alert aviso = new Alert(Alert.AlertType.CONFIRMATION);
-            prepararConfirmacao(vista, aviso, "Confirmar");
+            prepararConfirmacao(vista, aviso, texto);
             if (perigo) destacarPerigo(aviso, texto);
             aviso.setHeaderText(pergunta);
             if (aviso.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;

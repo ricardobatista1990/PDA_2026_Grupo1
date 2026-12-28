@@ -19,6 +19,7 @@ import com.gestaofinanceira.model.membro.Membro;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.model.propostaorcamento.EstadoProposta;
+import com.gestaofinanceira.model.propostaorcamento.PropostaOrcamento;
 import com.gestaofinanceira.model.rubrica.Rubrica;
 import com.gestaofinanceira.model.rubrica.TipoRubrica;
 import com.gestaofinanceira.model.utilizador.TipoUtilizador;
@@ -284,50 +285,19 @@ public class PropostaOrcamentoService {
         return proposta;
     }
 
-    /**
-     * Opção 2: distribui uma percentagem do rendimento em <b>partes iguais</b> pelas rubricas de
-     * gasto escolhidas. As percentagens são repartidas primeiro; os valores monetários
-     * são calculados a partir das percentagens acumuladas, com arredondamento a cêntimos.
-     *
-     * <p>Exemplo: rendimento 18 000 €, distribuir 80% por 3 rubricas:
-     * 26,67% → 4 800,60 €, 26,67% → 4 800,60 € e 26,66% → 4 798,80 €.
-     * Assim, cada valor corresponde à percentagem guardada e os totais fecham.</p>
-     */
+    /** Opção 2. Usa a mesma divisão em cêntimos na simulação e na gravação. */
     public List<LinhaOrcamento> gerarEmPartesIguais(OrcamentoAnual orcamento, List<LinhaOrcamento> linhasExistentes,
             BigDecimal percentagemADistribuir, List<Rubrica> rubricas) {
-        exigirEmPreparacao(orcamento, linhasExistentes);
-        BigDecimal rendimento = exigirRendimento(linhasExistentes);
-        BigDecimal percentagem = validarPercentagem(percentagemADistribuir, "A percentagem a distribuir");
+        if (orcamento == null) throw new IllegalArgumentException("O orçamento é obrigatório.");
+        if (linhasExistentes == null) throw new IllegalArgumentException("Indica as linhas do orçamento.");
+        if (percentagemADistribuir == null) throw new IllegalArgumentException("Indica a percentagem a distribuir.");
+        // O formulário exige uma escolha explícita. Nunca distribuir por todo o catálogo por omissão.
         if (rubricas == null || rubricas.isEmpty()) {
             throw new IllegalArgumentException("Escolhe pelo menos uma categoria de gasto.");
         }
-        List<Rubrica> verificadas = new ArrayList<>();
-        for (Rubrica rubrica : rubricas) {
-            exigirRubricaNova(rubrica, linhasExistentes, verificadas);
-            verificadas.add(rubrica);
-        }
-
-        int quantidadeRubricas = verificadas.size();
-
-        // A percentagem é a base da distribuição. Os valores são calculados a partir
-        // das percentagens acumuladas, evitando divergências entre os dois campos.
-        List<BigDecimal> percentagens = repartirEmPartesIguais(percentagem, quantidadeRubricas);
-        BigDecimal percentagemAcumulada = BigDecimal.ZERO;
-        BigDecimal valorAtribuido = BigDecimal.ZERO;
-
-        List<LinhaOrcamento> proposta = new ArrayList<>();
-        for (int i = 0; i < quantidadeRubricas; i++) {
-            BigDecimal percentagemDaRubrica = percentagens.get(i);
-            percentagemAcumulada = percentagemAcumulada.add(percentagemDaRubrica);
-
-            BigDecimal novoTotal = rendimento.multiply(percentagemAcumulada)
-                    .divide(CEM, CASAS, RoundingMode.HALF_UP);
-            BigDecimal valorLinha = novoTotal.subtract(valorAtribuido);
-
-            proposta.add(new LinhaOrcamento(orcamento, verificadas.get(i), valorLinha, percentagemDaRubrica));
-            valorAtribuido = novoTotal;
-        }
-        return proposta;
+        if (rubricas.stream().anyMatch(Objects::isNull)) throw new IllegalArgumentException("A categoria é obrigatória.");
+        return new PropostaOrcamento().gerarPropostaPorPercentagem(
+                orcamento, linhasExistentes, percentagemADistribuir, rubricas, List.of());
     }
 
     /**
@@ -514,21 +484,6 @@ public class PropostaOrcamentoService {
                 throw new IllegalArgumentException("A categoria \"" + rubrica.getNome() + "\" foi escolhida duas vezes.");
             }
         }
-    }
-
-    /**
-     * Divide um total (com 2 casas) em partes iguais. O que sobra (0,01 de cada vez) vai para as
-     * primeiras partes, para a soma dar exatamente o total. Ex.: 100 por 3 → 33,34 + 33,33 + 33,33.
-     */
-    private static List<BigDecimal> repartirEmPartesIguais(BigDecimal total, int partes) {
-        BigDecimal numeroDePartes = BigDecimal.valueOf(partes);
-        BigDecimal base = total.divide(numeroDePartes, CASAS, RoundingMode.DOWN);
-        int sobra = total.subtract(base.multiply(numeroDePartes)).movePointRight(CASAS).intValueExact();
-        List<BigDecimal> resultado = new ArrayList<>();
-        for (int i = 0; i < partes; i++) {
-            resultado.add(i < sobra ? base.add(new BigDecimal("0.01")) : base);
-        }
-        return resultado;
     }
 
     /** Percentagem maior que 0, no máximo 100, com até 2 casas decimais (DECIMAL(5,2) no SQL). */

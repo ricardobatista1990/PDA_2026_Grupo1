@@ -65,7 +65,7 @@ public class Periodicidade implements EntidadeIdentificavel {
         }
         String texto = designacao.trim();
         if (texto != null && texto.codePointCount(0, texto.length()) > 100) {
-            throw new IllegalArgumentException("O campo designacao excede 100 caracteres.");
+            throw new IllegalArgumentException("A designação não pode ter mais de 100 caracteres.");
         }
         this.designacao = texto;
     }
@@ -82,7 +82,7 @@ public class Periodicidade implements EntidadeIdentificavel {
         }
         String texto = descricao.trim();
         if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
-            throw new IllegalArgumentException("O campo descricao excede 255 caracteres.");
+            throw new IllegalArgumentException("A descrição não pode ter mais de 255 caracteres.");
         }
         this.descricao = texto;
     }

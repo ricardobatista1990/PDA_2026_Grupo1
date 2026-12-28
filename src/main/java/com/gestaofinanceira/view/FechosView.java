@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
+import javafx.util.StringConverter;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -29,6 +30,7 @@ import javafx.scene.layout.VBox;
 
 /** O mesmo período serve para fechar o mês, reabrir o mês e fechar o ano. */
 final class FechosView {
+    private static final DateTimeFormatter MES = DateTimeFormatter.ofPattern("MMMM uuuu", Locale.forLanguageTag("pt-PT"));
     private static final DateTimeFormatter DATA = DateTimeFormatter.ofPattern("dd/MM/uuuu");
     private final OrcamentosController orcamentos;
     private final MovimentosController movimentos;
@@ -65,8 +67,8 @@ final class FechosView {
 
     void ligar(YearMonth periodo) {
         orcamentos.texto(vista, "page-subtitle", movimentos.usaPersistencia()
-                ? "O período selecionado aplica-se às três ações."
-                : "Fechos desta execução · o período selecionado aplica-se às três ações");
+                ? "Fecho mensal e anual · " + movimentos.nomeContexto(membro)
+                : "Fecho mensal e anual · dados desta execução");
         excessos.setId("close-excesses");
         ((VBox) estado.getParent()).getChildren().add(excessos);
         if (gestor) {
@@ -88,6 +90,14 @@ final class FechosView {
 
     private void prepararMeses(YearMonth periodo) {
         meses.setId("close-period");
+        meses.setConverter(new StringConverter<>() {
+            @Override public String toString(YearMonth periodo) {
+                return periodo == null ? "" : MES.format(periodo);
+            }
+            @Override public YearMonth fromString(String texto) {
+                return YearMonth.parse(texto, MES);
+            }
+        });
         YearMonth hoje = YearMonth.now();
         int anoInicial = Math.max(OrcamentoAnual.ANO_MINIMO, hoje.getYear() - 5);
         YearMonth primeiroMes = YearMonth.of(anoInicial, 1);
@@ -201,7 +211,7 @@ final class FechosView {
 
     private String motivoSemProposta(int seguinte) {
         if (!gestor) {
-            return "Só o gestor pode copiar o plano anual.";
+            return "Só o gestor pode copiar o orçamento anual.";
         }
         if (!movimentos.usaPersistencia()) {
             return "A cópia requer um orçamento guardado.";
@@ -209,7 +219,7 @@ final class FechosView {
         if (seguinte > OrcamentoAnual.ANO_MAXIMO) {
             return "Último ano disponível.";
         }
-        return "Já existe um plano para " + seguinte + ".";
+        return "Já existe um orçamento para " + seguinte + ".";
     }
 
     private void mostrarProximoMes(YearMonth periodo, List<YearMonth> mesesPorFechar, boolean anoFechado, LocalDate hoje) {
@@ -228,7 +238,7 @@ final class FechosView {
 
     private void fecharMes() {
         YearMonth periodo = meses.getValue();
-        if (!orcamentos.confirmar(vista, "Fechar o mês " + periodo + "?")) {
+        if (!orcamentos.confirmar(vista, "Fechar mês", "Fechar o mês de " + MES.format(periodo) + "?", false)) {
             return;
         }
         if (movimentos.usaPersistencia()) {
@@ -251,7 +261,7 @@ final class FechosView {
     private void mostrarMesFechado(YearMonth periodo, ResultadoFechoMes resultado) {
         atualizar();
         List<Movimento> pendentes = resultado.excessosPorJustificar();
-        estado.setText("Mês fechado · " + periodo
+        estado.setText("Mês fechado · " + MES.format(periodo)
                 + " · Movimentos associados " + resultado.movimentosAssociados().size()
                 + " · Excessos por justificar " + pendentes.size()
                 + (pendentes.isEmpty() ? "." : ". Abre um movimento para o justificar, se quiseres."));
@@ -260,7 +270,7 @@ final class FechosView {
 
     private void reabrirMes() {
         YearMonth periodo = meses.getValue();
-        if (!orcamentos.confirmar(vista, "Reabrir o mês " + periodo + "?")) {
+        if (!orcamentos.confirmar(vista, "Reabrir mês", "Reabrir o mês de " + MES.format(periodo) + "?", false)) {
             return;
         }
         if (movimentos.usaPersistencia()) {
@@ -280,7 +290,7 @@ final class FechosView {
     private void fecharAno() {
         int ano = meses.getValue().getYear();
         String pergunta = "Fechar o ano " + ano + "? Depois do fecho anual já não podes reabrir os meses.";
-        if (!orcamentos.confirmar(vista, pergunta, "Fechar ano")) {
+        if (!orcamentos.confirmar(vista, "Fechar ano", pergunta, true)) {
             return;
         }
         if (movimentos.usaPersistencia()) {
