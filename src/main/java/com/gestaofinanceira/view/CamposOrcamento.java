@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
+import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -19,10 +20,12 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 /** Os controlos só trabalham com o rascunho local. Não há consultas ao mudar de campo. */
 final class CamposOrcamento {
+    private static final String AJUDA = "Aplica o valor com ✓, Enter ou ao sair do campo. Na tabela, usa o lápis.";
     private final RascunhoOrcamento rascunho;
     private final Label estado;
     private final ValidacaoFormulario validacao;
@@ -32,6 +35,8 @@ final class CamposOrcamento {
     private final ComboBox<String> tipo = new ComboBox<>();
     private final ComboBox<Rubrica> categorias = new ComboBox<>();
     private final TextField valor = new TextField();
+    private final Button aplicarValor = ControlosView.botao("✓", this::aplicar);
+    private final Label estadoValor = ControlosView.mensagem(AJUDA);
     private final Button retirar = ControlosView.botao("Retirar categoria", this::retirar);
     private Rubrica selecionada;
     private boolean aSelecionar;
@@ -68,14 +73,20 @@ final class CamposOrcamento {
         valor.setId("budget-line-value");
         valor.setPromptText("0,00");
         valor.getStyleClass().add("soft-field");
+        HBox.setHgrow(valor, Priority.ALWAYS);
+        aplicarValor.setId("budget-line-apply");
+        aplicarValor.setAccessibleText("Aplicar valor anual ao rascunho");
+        ControlosView.detalhe(aplicarValor, "Aplica o valor desta categoria sem confirmar o orçamento.");
+        HBox montante = new HBox(8, valor, aplicarValor);
+        montante.setAlignment(Pos.CENTER_LEFT);
+        estadoValor.setId("budget-line-status");
         retirar.setId("budget-line-remove");
-        retirar.getStyleClass().setAll("button", "text-link", "danger-title");
+        retirar.getStyleClass().setAll("button", "danger-button");
         ControlosView.detalhe(retirar, "Retira a categoria e o respetivo valor apenas deste rascunho.");
         retirar.managedProperty().bind(retirar.visibleProperty());
         Label rotulo = new Label("Valor anual (€)");
         rotulo.setLabelFor(valor);
-        editor.getChildren().addAll(tipo, categorias, rotulo, valor,
-                ControlosView.mensagem("Prime Enter ou sai do campo para aplicar. Na tabela, clica no valor anual para o editar."), retirar);
+        editor.getChildren().addAll(tipo, categorias, rotulo, montante, estadoValor, retirar);
         ValidacaoCampos.configurarCampoNumerico(valor, true, 12, null, BigDecimal.ZERO, false);
         validacao.adicionar(valor, () -> formularioAlterado() ? erroValor(valor) : null);
         valor.setOnAction(e -> aplicar());
@@ -90,7 +101,10 @@ final class CamposOrcamento {
             // Uma linha inválida impede editar outro valor, mas permite deslocar a página ou descartar.
             if (!aplicar() && valor.contains(valor.sceneToLocal(evento.getSceneX(), evento.getSceneY()))) evento.consume();
         });
-        valor.textProperty().addListener((obs, antes, agora) -> situacao.run());
+        valor.textProperty().addListener((obs, antes, agora) -> {
+            atualizarAplicacao();
+            situacao.run();
+        });
         tipo.valueProperty().addListener((obs, antes, agora) -> mudarTipo(antes, agora));
         categorias.valueProperty().addListener((obs, antes, agora) -> mudarCategoria(agora));
         mostrarValor();
@@ -146,8 +160,17 @@ final class CamposOrcamento {
         validacao.limpar();
         valor.setDisable(selecionada == null);
         valor.setText(valorAtual(selecionada));
+        atualizarAplicacao();
         retirar.setVisible(rascunho.linha(selecionada) != null);
         situacao.run();
+    }
+
+    private void atualizarAplicacao() {
+        aplicarValor.setDisable(!formularioAlterado());
+        if (!AJUDA.equals(estadoValor.getText())) {
+            estadoValor.setText(AJUDA);
+            estadoValor.getStyleClass().setAll("label", "small", "muted");
+        }
     }
 
     boolean pendente() {
@@ -170,6 +193,7 @@ final class CamposOrcamento {
 
     void editarNaTabela(Rubrica categoria, HBox linha, Button botao) {
         if (!aplicar()) return;
+        atualizarAplicacao();
         TextField campo = new TextField(valorAtual(categoria));
         campo.setId("budget-row-value");
         campo.setAccessibleText("Valor anual de " + categoria.getNome() + " em euros");
@@ -228,6 +252,8 @@ final class CamposOrcamento {
         estado.setText("");
         mostrarValor();
         atualizar.accept(categoria);
+        estadoValor.setText("Valor aplicado ao rascunho · " + categoria.getNome());
+        estadoValor.getStyleClass().setAll("label", "small", "positive");
         return true;
     }
 

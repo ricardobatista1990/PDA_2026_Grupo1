@@ -59,6 +59,7 @@ final class FormularioMovimento {
     private final TitledPane opcoes;
     private final CheckBox dividir;
     private final ComboBox<String> metodoDivisao;
+    private final DivisaoView divisao;
     private final ComboBox<String> frequencia;
     private final DatePicker fimSerie;
     private final Label estado;
@@ -97,6 +98,7 @@ final class FormularioMovimento {
         Node conteudo = opcoes.getContent();
         dividir = (CheckBox) conteudo.lookup("#movement-share-toggle");
         metodoDivisao = (ComboBox<String>) conteudo.lookup("#movement-split");
+        divisao = new DivisaoView(conteudo, dividir, metodoDivisao, valor, controlador::moeda);
         frequencia = (ComboBox<String>) conteudo.lookup("#movement-recurrence");
         fimSerie = (DatePicker) conteudo.lookup("#movement-end-date");
         documento = new DocumentoView(vista, conta);
@@ -139,7 +141,9 @@ final class FormularioMovimento {
         metodoDivisao.disableProperty().bind(dividir.selectedProperty().not());
         metodoDivisao.getItems().setAll(DIVISAO_IGUAL, "Por percentagem");
         metodoDivisao.setValue(DIVISAO_IGUAL);
-        opcoes.setDisable(!conta.usaPersistencia() || original != null);
+        // Ao regressar do PDF, o tipo já vem preenchido sem o utilizador tocar na lista.
+        opcoes.disableProperty().bind(Bindings.createBooleanBinding(
+                () -> !conta.usaPersistencia() || !novaDespesa(), tipo.valueProperty()));
         opcoes.getContent().lookup("#movement-visible").setDisable(true);
         nota.setDisable(!conta.usaPersistencia());
     }
@@ -161,7 +165,13 @@ final class FormularioMovimento {
             fimSerie.setDisable(!repetir);
             dividir.setDisable(repetir);
         });
-        dividir.selectedProperty().addListener((campo, antes, agora) -> frequencia.setDisable(agora));
+        // Se a série foi escolhida antes do PDF, ainda é preciso poder voltar a «Não se repete».
+        var comPdf = vista.lookup("#movement-pdf-remove").visibleProperty();
+        var semSerie = frequencia.valueProperty().isEqualTo(MovimentosController.SEM_REPETICAO);
+        frequencia.disableProperty().bind(dividir.selectedProperty().or(comPdf.and(semSerie)));
+        Node avisoPdf = opcoes.getContent().lookup("#movement-repeat-pdf-hint");
+        avisoPdf.visibleProperty().bind(comPdf);
+        avisoPdf.managedProperty().bind(comPdf);
     }
 
     private void prepararData() {
@@ -218,15 +228,12 @@ final class FormularioMovimento {
         rubrica.disableProperty().bind(tipo.valueProperty().isNull());
         necessario.visibleProperty().bind(tipo.valueProperty().isEqualTo(TipoRubrica.GASTO));
         necessario.managedProperty().bind(necessario.visibleProperty());
-        opcoes.setDisable(tipo.getValue() == null || !conta.usaPersistencia() || original != null);
         tipo.setOnAction(evento -> {
             filtrarRubricas();
-            boolean rendimento = TipoRubrica.RENDIMENTO.equals(tipo.getValue());
-            if (rendimento) {
+            if (TipoRubrica.RENDIMENTO.equals(tipo.getValue())) {
                 dividir.setSelected(false);
                 frequencia.setValue(MovimentosController.SEM_REPETICAO);
             }
-            opcoes.setDisable(rendimento || !conta.usaPersistencia() || original != null);
         });
     }
 
@@ -259,8 +266,6 @@ final class FormularioMovimento {
             nomeComercial.setText(anterior.nomeComercial());
             reporData(anterior.data());
             necessario.setSelected(anterior.necessaria());
-            dividir.setSelected(anterior.dividir());
-            metodoDivisao.setValue(anterior.metodo());
             nota.setText(anterior.nota());
         }
         if (original != null && originalDividido) {
@@ -320,7 +325,7 @@ final class FormularioMovimento {
     private Rascunho guardarRascunho(LeituraFatura.Anexo pdf) {
         return new Rascunho(original, destino.getValue(), tipo.getValue(), rubrica.getValue(),
                 descricao.getText(), valor.getText(), nomeComercial.getText(), data.getEditor().getText(),
-                necessario.isSelected(), dividir.isSelected(), metodoDivisao.getValue(),
+                necessario.isSelected(), dividir.isSelected() ? divisao.selecao() : null,
                 frequencia.getValue(), fimSerie.getEditor().getText(), fornecedor.dados(),
                 pdf, documento.original(), nota.getText(), false, false, null);
     }
@@ -401,7 +406,12 @@ final class FormularioMovimento {
         boolean partilha = novaDespesa() && !controlador.pessoal(participante) && dividir.isSelected();
         boolean gasto = TipoRubrica.GASTO.equals(tipo.getValue());
 
-        Revisao revisao = prepararRevisao(participante, montante, dia, partilha, dadosFornecedor);
+        DivisaoView.Escolha escolha = partilha ? divisao.rever(montante) : null;
+        if (partilha && escolha == null) {
+            opcoes.setExpanded(true);
+            return;
+        }
+        Revisao revisao = prepararRevisao(participante, montante, dia, escolha, dadosFornecedor);
         if (!MovimentosController.reverMovimento(vista, revisao, necessario, frequencia, fimSerie)) return;
 
         // A revisão pode mudar a classificação de uma despesa e a sua frequência.
@@ -411,20 +421,22 @@ final class FormularioMovimento {
         if (revisao.podeRepetir() && !MovimentosController.SEM_REPETICAO.equals(frequencia.getValue())) {
             guardarSerie(pedido);
         } else if (partilha) {
-            escolherDivisao(pedido);
+            ControlosView.executarConta(vista, guardar, estado,
+                    () -> pedido.guardarDivisao(conta.servicos(), documento, escolha, escolha.percentagens().isEmpty()),
+                    movimento -> abrirDetalhe(pedido, movimento));
         } else {
             guardarMovimento(pedido);
         }
     }
 
-    private Revisao prepararRevisao(Membro participante, BigDecimal montante, LocalDate dia, boolean partilha,
+    private Revisao prepararRevisao(Membro participante, BigDecimal montante, LocalDate dia, DivisaoView.Escolha escolha,
                                      FornecedorView.Dados dadosFornecedor) {
-        boolean permiteSerie = novaDespesa() && !opcoes.isDisabled() && !partilha;
+        boolean permiteSerie = novaDespesa() && !opcoes.isDisabled() && escolha == null;
         boolean temAnexo = documento.anexo() != null;
-        String divisao = partilha ? metodoDivisao.getValue() : null;
+        String resumoDivisao = escolha == null ? null : escolha.resumo();
         boolean recorrente = original != null && original.getDespesaRecorrente() != null;
         return new Revisao(controlador.nomeContexto(participante), tipo.getValue(), rubrica.getValue().getNome(),
-                descricao.getText(), controlador.moeda(montante), dia, divisao, recorrente, permiteSerie && !temAnexo,
+                descricao.getText(), controlador.moeda(montante), dia, resumoDivisao, recorrente, permiteSerie && !temAnexo,
                 nomeComercial.getText(), dadosFornecedor.nif(), dadosFornecedor.semAtividade(), documento.resumoAnexo());
     }
 
@@ -442,21 +454,31 @@ final class FormularioMovimento {
         }
     }
 
-    private void escolherDivisao(GravacaoMovimento pedido) {
-        Long agregadoId = pedido.getParticipante().getAgregado().getId();
-        boolean partesIguais = DIVISAO_IGUAL.equals(metodoDivisao.getValue());
-        ControlosView.executarConta(vista, guardar, estado,
-                () -> conta.servicos().agregados().consultarAgregadoPersistido(agregadoId),
-                detalhe -> guardarDivisao(pedido, detalhe.getMembrosAtivos(), partesIguais));
+    private void ligarParticipantes() {
+        // Uma consulta só quando a divisão é pedida. Percentagens e montantes mudam localmente.
+        if (anterior != null && anterior.partilha() != null && !bloquearDivisao()) {
+            metodoDivisao.setValue(anterior.partilha().metodo());
+            dividir.setSelected(true);
+            opcoes.setExpanded(true);
+            carregarParticipantes(anterior.partilha());
+        }
+        dividir.selectedProperty().addListener((campo, antes, agora) -> {
+            if (agora) carregarParticipantes(null);
+            else divisao.limpar();
+        });
+        destino.valueProperty().addListener((campo, antes, agora) -> {
+            if (dividir.isSelected()) carregarParticipantes(null);
+        });
     }
 
-    private void guardarDivisao(GravacaoMovimento pedido, List<Membro> membros, boolean partesIguais) {
-        DivisaoView.Escolha escolha = DivisaoView.escolher(vista, membros, partesIguais);
-        if (escolha == null) return;
-
-        ControlosView.executarConta(vista, guardar, estado,
-                () -> pedido.guardarDivisao(conta.servicos(), documento, escolha, partesIguais),
-                movimento -> abrirDetalhe(pedido, movimento));
+    private void carregarParticipantes(DivisaoView.Selecao anterior) {
+        if (bloquearDivisao()) {
+            dividir.setSelected(false);
+            return;
+        }
+        Long agregadoId = destino.getValue().getAgregado().getId();
+        divisao.carregar(vista, () -> conta.servicos().agregados()
+                .consultarAgregadoPersistido(agregadoId).getMembrosAtivos(), anterior);
     }
 
     private void abrirDetalhe(GravacaoMovimento pedido, Movimento movimento) {
@@ -519,6 +541,7 @@ final class FormularioMovimento {
     private void mostrarCatalogos(Catalogos catalogos) {
         documento.mostrar(catalogos.pdfOriginal(), anterior == null ? null : anterior.pdf());
         preencherDestinos(catalogos.destinos());
+        ligarParticipantes();
         periodicidades = catalogos.periodos();
         for (Periodicidade periodo : periodicidades) {
             frequencia.getItems().add(periodo.getDesignacao());

@@ -50,10 +50,32 @@
                 <TextArea id="movement-note" prefRowCount="2" wrapText="true"/>
                 <CheckBox id="movement-necessary" text="Marcar este gasto como necessário"/>
             </VBox>
-            <TitledPane id="movement-options" text="Opções adicionais · recorrência e partilha" expanded="false" styleClass="optional-section">
+            <TitledPane id="movement-options" text="Opções adicionais · partilha e recorrência" expanded="false" styleClass="optional-section">
                 <content><GridPane hgap="16" vgap="16" styleClass="responsive-grid">
-                    <VBox spacing="8" styleClass="card"><Label text="Recorrência" styleClass="section-title"/><Label text="Frequência" styleClass="caption, muted"/><ComboBox id="movement-recurrence" maxWidth="Infinity" styleClass="soft-field"/><Label text="Data de fim da série" styleClass="caption, muted"/><DatePicker id="movement-end-date" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                    <VBox spacing="8" styleClass="card" GridPane.columnIndex="1"><Label text="Partilha e divisão" styleClass="section-title"/><CheckBox id="movement-share-toggle" text="Dividir este gasto com o agregado"/><Label text="Método de divisão" styleClass="caption, muted"/><ComboBox id="movement-split" maxWidth="Infinity" styleClass="soft-field"/><CheckBox id="movement-visible" text="Visível para os outros membros do agregado" selected="true"/><Label text="A visibilidade define quem pode consultar o movimento. A divisão mantém-se." wrapText="true" styleClass="caption, muted"/></VBox>
+                    <VBox spacing="8" styleClass="card" minWidth="0">
+                        <Label text="Partilha e divisão" styleClass="section-title"/>
+                        <CheckBox id="movement-share-toggle" text="Dividir este gasto com o agregado" wrapText="true"/>
+                        <Label text="Método de divisão" styleClass="caption, muted"/>
+                        <ComboBox id="movement-split" minWidth="0" maxWidth="Infinity" styleClass="soft-field"/>
+                        <CheckBox id="movement-visible" text="Visível para os outros membros do agregado" selected="true" wrapText="true"/>
+                        <Label text="A visibilidade define quem pode consultar o movimento. A divisão mantém-se." wrapText="true" styleClass="caption, muted"/>
+                    </VBox>
+                    <VBox minWidth="0" GridPane.columnIndex="1">
+                        <VBox id="movement-repeat-panel" spacing="8" styleClass="card" VBox.vgrow="ALWAYS">
+                            <Label text="Recorrência" styleClass="section-title"/>
+                            <Label id="movement-repeat-pdf-hint" visible="false" managed="false" wrapText="true" styleClass="caption, muted"
+                                   text="A fatura pertence a um único gasto. Para criar uma série, retira o PDF e anexa-o depois ao gasto correspondente."/>
+                            <Label text="Frequência" styleClass="caption, muted"/>
+                            <ComboBox id="movement-recurrence" maxWidth="Infinity" styleClass="soft-field"/>
+                            <Label text="Data de fim da série" styleClass="caption, muted"/>
+                            <DatePicker id="movement-end-date" maxWidth="Infinity" styleClass="soft-field"/>
+                        </VBox>
+                        <VBox id="movement-split-panel" spacing="8" styleClass="card" visible="false" managed="false" VBox.vgrow="ALWAYS">
+                            <Label text="Participantes" styleClass="section-title"/>
+                            <VBox id="split-rows" spacing="8"/>
+                            <Label id="split-status" wrapText="true" styleClass="muted"/>
+                        </VBox>
+                    </VBox>
                 </GridPane></content>
             </TitledPane>
             <Label id="movement-form-status" wrapText="true" styleClass="small, muted"/><FlowPane hgap="12" vgap="8" styleClass="responsive-actions"><Button id="go-movements" text="Cancelar" styleClass="outline-button"/><Button id="movement-save" text="Rever movimento" styleClass="action-button"/></FlowPane>

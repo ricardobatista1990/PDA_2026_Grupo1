@@ -59,7 +59,7 @@ class DocumentoViewTest {
         ReferenciaPdf guardado = new ReferenciaPdf(9L, "original.pdf", "bd:pdf");
         var novo = LeituraFatura.lerParaAnexar(FaturaPdfTeste.criar(pasta, "Compra")).getAnexo();
         return new Rascunho(null, null, TipoRubrica.GASTO, rubrica,
-                "Compras", "5,25", "Café Central", "14/04/2026", true, false, "Divisão igual",
+                "Compras", "5,25", "Café Central", "14/04/2026", true, null,
                 MovimentosController.SEM_REPETICAO, "", new FornecedorView.Dados("503630330", "Loja", "47191"),
                 novo, guardado, "Nota pessoal", false, false, null);
     }

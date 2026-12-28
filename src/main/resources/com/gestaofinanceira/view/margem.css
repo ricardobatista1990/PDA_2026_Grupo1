@@ -197,13 +197,15 @@
 }
 
 .margem .action-button,
-.margem .outline-button {
+.margem .outline-button,
+.margem .danger-button {
     -fx-min-height: 38;
     -fx-background-radius: 8;
     -fx-border-radius: 8;
     -fx-padding: 6 13;
     -fx-font-size: 13px;
     -fx-font-weight: 600;
+    -fx-cursor: hand;
 }
 
 .margem .action-button {
@@ -226,8 +228,26 @@
     -fx-text-fill: -margem-action-hover;
 }
 
+.margem .danger-button {
+    -fx-background-color: -margem-card;
+    -fx-border-color: -margem-error-text;
+    -fx-text-fill: -margem-error-text;
+}
+
+.margem .danger-button:hover, .margem .danger-button:focused {
+    -fx-background-color: -margem-error-text;
+    -fx-text-fill: -margem-card;
+}
+
+.margem .danger-button:pressed {
+    -fx-background-color: derive(-margem-error-text, -20%);
+    -fx-text-fill: -margem-card;
+}
+
 .margem .action-button:focused,
-.margem .outline-button:focused {
+.margem .outline-button:focused,
+.margem .danger-button:focused,
+.margem .logout-button:focused {
     -fx-effect: dropshadow(gaussian, -margem-navigation, 5, 0.4, 0, 0);
 }
 
@@ -438,6 +458,7 @@
     -fx-min-height: 44;
 }
 
+.margem #logout:disabled,
 .margem .button:disabled {
     -fx-opacity: 0.58;
     -fx-cursor: default;
@@ -446,6 +467,7 @@
 /* Um único nível de atenuação, mesmo com a célula interna da ComboBox. */
 .margem .action-button:disabled,
 .margem .outline-button:disabled,
+.margem .danger-button:disabled,
 .margem .combo-box:disabled {
     -fx-opacity: 1;
     -fx-background-color: -margem-neutral;
@@ -868,20 +890,6 @@
 .margem .prototype-card {
     -fx-min-width: 0;
 }
-.margem .danger-title,
-.margem .danger-button {
-    -fx-text-fill: -margem-error-text;
-}
-.margem .danger-button {
-    -fx-background-color: -margem-error-bg;
-    -fx-background-radius: 8;
-    -fx-min-height: 44;
-    -fx-font-weight: 600;
-}
-.margem .danger-area .danger-button {
-    -fx-border-color: -margem-error-text;
-    -fx-border-radius: 8;
-}
 .margem .danger-area {
     -fx-padding: 12;
     -fx-background-color: -margem-error-bg;
@@ -916,17 +924,6 @@
     -fx-padding: 16 0 0;
     -fx-border-width: 1 0 0;
     -fx-border-color: -margem-border;
-}
-.margem .settings-risk .danger-button {
-    -fx-background-color: transparent;
-    -fx-min-height: 32;
-    -fx-padding: 4 0;
-    -fx-font-size: 14px;
-}
-.margem .settings-risk .danger-button:hover, .margem .settings-risk .danger-button:focused {
-    -fx-text-fill: -margem-error-text;
-    -fx-background-color: -margem-error-bg;
-    -fx-underline: true;
 }
 .margem .soft-field {
     -fx-prompt-text-fill: -margem-muted;
@@ -1027,6 +1024,9 @@
     -fx-padding: 20 24 26;
     -fx-spacing: 16;
 }
+.margem.narrow.short-window .budget-content {
+    -fx-padding: 20 12 26;
+}
 .margem.short-window .page-header {
     -fx-padding: 0 0 12;
 }
@@ -1124,10 +1124,6 @@
 }
 .margem .help-link:hover, .margem .help-link:focused { -fx-background-color: -margem-action; }
 .margem .text-link:hover, .margem .text-link:focused { -fx-text-fill: -margem-navigation; -fx-background-color: -margem-soft; -fx-underline: true; }
-.margem .text-link.danger-title { -fx-text-fill: -margem-error-text; }
-.margem .text-link.danger-title:hover, .margem .text-link.danger-title:focused {
-    -fx-background-color: -margem-error-bg;
-}
 .margem.short-window .auth-form { -fx-padding: 24 32; -fx-spacing: 14; }
 .margem.short-window .auth-form .page-body { -fx-spacing: 12; }
 .margem.narrow .auth-content { -fx-padding: 6 12; }
@@ -1138,7 +1134,7 @@
 .margem.narrow .auth-form .button { -fx-min-height: 36; -fx-padding: 5 10; }
 
 /* Atalhos do cabeçalho e pistas para o teclado. */
-.margem .action-button, .margem .outline-button, .margem .avatar, .margem .header-shortcut {
+.margem .avatar, .margem .header-shortcut {
     -fx-cursor: hand;
 }
 .margem .header-shortcut {
@@ -1221,10 +1217,6 @@
 .margem .traffic-panel.negative { -fx-background-color: -margem-error-bg; }
 .margem .traffic-panel.negative .label { -fx-text-fill: -margem-error-text; }
 .margem .margem-chart .chart-horizontal-zero-line { -fx-stroke: -margem-muted; }
-.margem .danger-button:hover, .margem .danger-button:focused {
-    -fx-background-color: -margem-error-text;
-    -fx-text-fill: -margem-card;
-}
 
 .margem .loading-panel {
     -fx-padding: 32;
@@ -1424,7 +1416,10 @@
     -fx-background-color: -margem-error-text;
     -fx-text-fill: white;
     -fx-background-radius: 8;
-    -fx-padding: 10 16;
+    -fx-border-color: derive(-margem-error-text, -20%);
+    -fx-border-radius: 8;
+    -fx-padding: 9 15;
+    -fx-underline: false;
     -fx-cursor: hand;
     -fx-alignment: center;
 }

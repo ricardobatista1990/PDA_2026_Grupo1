@@ -574,7 +574,8 @@ class NavegacaoIT {
             assertNull(vista.lookup("#budget-distribute"), "O rascunho é pessoal.");
             assertEquals("120,00", valor.getText());
             valor.setText("144,00");
-            valor.fireEvent(new javafx.event.ActionEvent());
+            ((Button) vista.lookup("#budget-line-apply")).fire();
+            assertTrue(((Label) vista.lookup("#budget-line-status")).getText().contains("Valor aplicado"));
             assertTrue(((Label) vista.lookup("#budget-draft-status")).getText().contains("Alterações por guardar"));
             HBox linha = (HBox) vista.lookup("#budget-detail-table .budget-row");
             Button editar = (Button) linha.getChildren().get(2);
@@ -1069,7 +1070,7 @@ class NavegacaoIT {
         // A nova fatura tem o mesmo NIF, mas a compra anterior tinha outro nome e categoria manual.
         Membro pessoal = conta.membroPersistido();
         var rascunho = new Rascunho(null, pessoal, TipoRubrica.GASTO, agua,
-                "Compra", "10,00", "Nome antigo", "01/02/2025", true, false, "Divisão igual",
+                "Compra", "10,00", "Nome antigo", "01/02/2025", true, null,
                 MovimentosController.SEM_REPETICAO, "", new FornecedorView.Dados(leitura.getNif(), "Nome antigo", "47191"),
                 leitura.getAnexo(), null, "Nota pessoal", false, false, null);
         BorderPane form = reverFatura(conta, rascunho, leitura, null, previa -> {
@@ -1106,7 +1107,52 @@ class NavegacaoIT {
             assertEquals(leitura.getNif(), ((TextField) form.lookup("#supplier-nif")).getText());
             return null;
         });
+        verificarDivisaoComFatura(conta, leitura);
         verificarTrocaDeLoja(conta, pdf, leitura, agua);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void verificarDivisaoComFatura(ContaController conta, LeituraFatura leitura) throws Exception {
+        Membro familia = conta.servicos().agregados().destinosDeDespesa().stream()
+                .filter(m -> !m.getId().equals(conta.membroPersistido().getId())).findFirst().orElseThrow();
+        for (boolean antesDoPdf : List.of(false, true)) {
+            var dados = new Rascunho(null, antesDoPdf ? familia : null, antesDoPdf ? TipoRubrica.GASTO : null,
+                    null, "", "", "", "", false, null, MovimentosController.SEM_REPETICAO, "",
+                    new FornecedorView.Dados("", "", ""), leitura.getAnexo(), null, "", false, false, null);
+            BorderPane form = reverFatura(conta, dados, leitura, null,
+                    previa -> ((Button) previa.lookup("#ocr-apply")).fire(), e -> fail(e));
+            Node opcoes = naInterface(() -> {
+                assertEquals(TipoRubrica.GASTO, ((ComboBox<?>) form.lookup("#movement-type")).getValue());
+                TitledPane painel = (TitledPane) form.lookup("#movement-options");
+                assertFalse(painel.isDisabled(), "O PDF já preencheu Gasto. Não é preciso mudar o tipo.");
+                painel.setExpanded(true);
+                Node conteudo = painel.getContent();
+                CheckBox dividir = (CheckBox) conteudo.lookup("#movement-share-toggle");
+                var destino = (ComboBox<Membro>) form.lookup("#movement-destination");
+                if (!antesDoPdf) {
+                    assertTrue(dividir.isDisabled());
+                    destino.setValue(destino.getItems().stream()
+                            .filter(m -> familia.getId().equals(m.getId())).findFirst().orElseThrow());
+                }
+                assertEquals(familia.getId(), destino.getValue().getId());
+                assertFalse(dividir.isDisabled());
+                assertTrue(conteudo.lookup("#movement-recurrence").isDisabled());
+                dividir.fire();
+                return conteudo;
+            });
+            aguardar(() -> opcoes.lookup("#split-rows .check-box") != null);
+            naInterface(() -> {
+                ((CheckBox) opcoes.lookup("#split-rows .check-box")).fire();
+                assertTrue(((Label) opcoes.lookup("#split-status")).getText().contains("Total"));
+                Button retirar = (Button) form.lookup("#movement-pdf-remove");
+                assertTrue(retirar.isVisible());
+                ((CheckBox) opcoes.lookup("#movement-share-toggle")).fire();
+                assertTrue(opcoes.lookup("#movement-recurrence").isDisabled());
+                retirar.fire();
+                assertFalse(opcoes.lookup("#movement-recurrence").isDisabled());
+                return null;
+            });
+        }
     }
 
     private BorderPane reverFatura(ContaController conta, Rascunho dados, LeituraFatura leitura,
@@ -1163,7 +1209,7 @@ class NavegacaoIT {
     private Rascunho editarCompra(Movimento original, ReferenciaPdf referencia, LeituraFatura.Anexo pdf) {
         // Há alterações por guardar que devem sobreviver ao cancelamento e à reposição.
         return new Rascunho(original, null, TipoRubrica.GASTO, original.getRubrica(),
-                "Compra por rever", "11,00", "Worten Centro", "01/02/2025", true, false, "Divisão igual",
+                "Compra por rever", "11,00", "Worten Centro", "01/02/2025", true, null,
                 MovimentosController.SEM_REPETICAO, "", new FornecedorView.Dados("503630330", "Worten", "47191"),
                 pdf, referencia, "Nota pessoal", false, false, null);
     }
@@ -1262,6 +1308,7 @@ class NavegacaoIT {
             assertEquals("Fornecedor de teste", ((TextField) form.lookup("#movement-commercial-name")).getText());
             assertEquals(leitura.getNif(), ((TextField) form.lookup("#supplier-nif")).getText());
             assertEquals("Manter original", ((Button) form.lookup("#movement-pdf-remove")).getText());
+            assertTrue(form.lookup("#movement-options").isDisabled(), "O movimento já estava guardado.");
             ComboBox<?> categoria = (ComboBox<?>) form.lookup("#movement-rubric");
             assertEquals("Outras despesas", ((Rubrica) categoria.getValue()).getNome());
             Platform.runLater(() -> javafx.stage.Window.getWindows().stream().map(w -> w.getScene().getRoot())
@@ -1954,8 +2001,51 @@ class NavegacaoIT {
                 .noneMatch(movimentoDaLista -> "Escolha de destino".equals(movimentoDaLista.getDescricao())));
         assertTrue(dao.listarPorAgregado(segundo.getId()).stream()
                 .noneMatch(m -> "Escolha de destino".equals(m.getDescricao())));
+        verificarDivisaoNoFormulario(conta, primeiro);
         verificarConviteInfantil(conta, primeiro);
         verificarPropostaRecebida(conta, primeiro, agua);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void verificarDivisaoNoFormulario(ContaController conta, Agregado familia) throws Exception {
+        MovimentosController movimentos = new MovimentosController(conta);
+        BorderPane form = carregar("registar-movimento", v -> movimentos.ligarFormulario(v, e -> fail(e)));
+        Node opcoes = naInterface(() -> {
+            ((ComboBox<String>) form.lookup("#movement-type")).setValue(TipoRubrica.GASTO);
+            ((TextField) form.lookup("#movement-amount")).setText("60,01");
+            ComboBox<Membro> destino = (ComboBox<Membro>) form.lookup("#movement-destination");
+            destino.setValue(destino.getItems().stream().filter(m -> familia.getId().equals(m.getAgregado().getId()))
+                    .findFirst().orElseThrow());
+            TitledPane painel = (TitledPane) form.lookup("#movement-options");
+            painel.setExpanded(true);
+            Node conteudo = painel.getContent();
+            ((CheckBox) conteudo.lookup("#movement-share-toggle")).fire();
+            assertTrue(conteudo.lookup("#movement-split-panel").isManaged());
+            assertFalse(conteudo.lookup("#movement-repeat-panel").isManaged());
+            return conteudo;
+        });
+        aguardar(() -> opcoes.lookup("#split-rows .check-box") != null);
+        naInterface(() -> {
+            Label estado = (Label) opcoes.lookup("#split-status");
+            ((CheckBox) opcoes.lookup("#split-rows .check-box")).fire();
+            assertTrue(estado.getText().contains("60,01"));
+            ((ComboBox<String>) opcoes.lookup("#movement-split")).setValue("Por percentagem");
+            TextField percentagem = (TextField) opcoes.lookup("#split-rows .text-field");
+            percentagem.setText("99");
+            assertTrue(estado.getText().contains("somar 100"));
+            percentagem.setText("100");
+            assertTrue(estado.getText().contains("60,01"));
+            ((TextField) form.lookup("#movement-amount")).setText("42");
+            assertTrue(estado.getText().contains("42,00"));
+            ComboBox<Membro> destino = (ComboBox<Membro>) form.lookup("#movement-destination");
+            destino.setValue(destino.getItems().stream().filter(m -> conta.membroPersistido().getId().equals(m.getId()))
+                    .findFirst().orElseThrow());
+            assertFalse(((CheckBox) opcoes.lookup("#movement-share-toggle")).isSelected());
+            assertFalse(opcoes.lookup("#movement-split-panel").isManaged());
+            assertTrue(opcoes.lookup("#movement-repeat-panel").isManaged());
+            assertNull(opcoes.lookup("#split-rows .check-box"));
+            return null;
+        });
     }
 
     private void verificarEstadoEntrada(ContaController conta, Agregado gerido, String presente, String ausente) throws Exception {

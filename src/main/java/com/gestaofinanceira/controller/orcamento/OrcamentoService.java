@@ -228,7 +228,7 @@ public final class OrcamentoService {
 
     public record OrcamentoDoAno(List<OrcamentoAnual> ativos, OrcamentoAnual orcamento,
                                  List<LinhaOrcamento> linhas, List<Rubrica> rubricasAtivas,
-                                 List<Integer> anosDesativados) {}
+                                 List<Integer> anosDesativados, Map<Integer, List<Rubrica>> categoriasParaCopia) {}
 
     /** A lista de propostas do gestor inclui os rascunhos que ainda pode recuperar. */
     public List<OrcamentoAnual> consultarRascunhos(Long agregadoId) {
@@ -276,17 +276,33 @@ public final class OrcamentoService {
                 escolhido = ativos.get(0); // O DAO devolve os anos por ordem decrescente.
             }
             if (escolhido == null || !escolhido.isAtivo()) {
-                return new OrcamentoDoAno(ativos, escolhido, List.of(), List.of(), desativados);
+                return new OrcamentoDoAno(ativos, escolhido, List.of(), List.of(), desativados, Map.of());
             }
             List<Rubrica> catalogo = rubricaDao.listarTodos();
-            List<LinhaOrcamento> linhas = consultarLinhas(membro, List.of(escolhido), catalogo);
+            boolean editar = gerir && escolhido.isEditavel() && !escolhido.isConfirmado();
+            boolean criar = consulta == ConsultaAno.RESUMO
+                    && PapelAgregado.GESTOR.equalsIgnoreCase(membro.getPapelAgregado().getDesignacao());
+            // Uma única leitura para o ano apresentado e as possíveis origens da cópia.
+            List<OrcamentoAnual> aLer = List.of(escolhido);
+            if (criar) aLer = ativos;
+            else if (editar) aLer = ativos.stream().filter(p -> p.getAno() == ano || p.getAno() == ano - 1).toList();
+            Map<Long, List<LinhaOrcamento>> grupos = linhaDao.listarPorOrcamentos(aLer, catalogo);
+            List<LinhaOrcamento> linhas = consultarDetalhe(membro, escolhido, grupos.get(escolhido.getId()));
+            Map<Integer, List<Rubrica>> paraCopia = new LinkedHashMap<>();
+            for (OrcamentoAnual base : aLer) {
+                if (!criar && base.getAno() == escolhido.getAno()) continue;
+                List<Rubrica> categorias = grupos.get(base.getId()).stream()
+                        .map(LinhaOrcamento::getRubrica).filter(Rubrica::isAtivo).toList();
+                if (!categorias.isEmpty()) paraCopia.put(base.getAno(), categorias);
+            }
             List<Rubrica> disponiveis = new ArrayList<>();
-            if (gerir && escolhido.isEditavel() && !escolhido.isConfirmado()) {
+            if (editar) {
                 for (Rubrica rubrica : catalogo) {
                     if (rubrica.isAtivo()) disponiveis.add(rubrica);
                 }
             }
-            return new OrcamentoDoAno(ativos, escolhido, linhas, List.copyOf(disponiveis), desativados);
+            return new OrcamentoDoAno(ativos, escolhido, linhas, List.copyOf(disponiveis), desativados,
+                    Map.copyOf(paraCopia));
         });
     }
 

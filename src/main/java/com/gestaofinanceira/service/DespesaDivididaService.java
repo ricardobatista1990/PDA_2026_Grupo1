@@ -410,8 +410,16 @@ public class DespesaDivididaService {
         return guardado;
     }
 
+    /** Pré-visualiza as parcelas com os mesmos arredondamentos da gravação. Mapa vazio indica divisão igual. */
+    public static List<BigDecimal> simularParcelas(BigDecimal total, int quantidade, Map<Utilizador, BigDecimal> percentagens) {
+        if (quantidade < 1) throw new IllegalArgumentException("Seleciona os participantes.");
+        if (percentagens.isEmpty()) return calcularValoresIguais(total, quantidade);
+        validarPercentagens(percentagens);
+        return calcularValores(total, new ArrayList<>(percentagens.values()));
+    }
+
     /** Reparte os cêntimos diretamente, porque arredondar a percentagem não deve alterar o valor da parcela. */
-    private List<BigDecimal> calcularValoresIguais(BigDecimal total, int quantidade) {
+    private static List<BigDecimal> calcularValoresIguais(BigDecimal total, int quantidade) {
         long centimos = total.movePointRight(2).longValueExact();
         long base = centimos / quantidade;
         long resto = centimos % quantidade;
@@ -430,7 +438,7 @@ public class DespesaDivididaService {
     }
 
     // Calcula o valor de cada parte (pela ordem das percentagens); os valores somam sempre o total
-    private List<BigDecimal> calcularValores(BigDecimal total, List<BigDecimal> percentagens) {
+    private static List<BigDecimal> calcularValores(BigDecimal total, List<BigDecimal> percentagens) {
         BigDecimal centimo = new BigDecimal("0.01");
         BigDecimal totalComDuasCasas = total.setScale(2);
         List<BigDecimal> valores = new ArrayList<>();
@@ -469,7 +477,7 @@ public class DespesaDivididaService {
     }
 
     // Devolve a posição do maior valor da lista (a primeira, em caso de empate)
-    private int indiceDoMaior(List<BigDecimal> lista) {
+    private static int indiceDoMaior(List<BigDecimal> lista) {
         int indice = 0;
         for (int i = 1; i < lista.size(); i++) {
             if (lista.get(i).compareTo(lista.get(indice)) > 0) {

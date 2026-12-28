@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -226,9 +227,9 @@ final class OrcamentosController {
     }
 
     private record DadosPlano(OrcamentoAnual plano, List<LinhaOrcamento> linhas, OrcamentoAnual anterior,
-                              List<Rubrica> rubricasAtivas) {}
+                              List<Rubrica> rubricasAtivas, List<Rubrica> categoriasAnteriores) {}
     private record DadosResumo(DadosPlano dados, List<OrcamentoAnual> planos, YearMonth periodo,
-                                List<Integer> anosDesativados) {}
+                                List<Integer> anosDesativados, Set<Integer> anosParaCopia) {}
 
     private DadosPlano lerPlano(boolean gerir) {
         if (movimentos.usaPersistencia()) {
@@ -237,7 +238,9 @@ final class OrcamentosController {
             OrcamentoAnual plano = dados.orcamento();
             OrcamentoAnual anterior = gerir && plano != null && plano.isEditavel() && !plano.isConfirmado()
                     ? planoDoAno(dados.ativos(), plano.getAno() - 1) : null;
-            return new DadosPlano(plano, dados.linhas(), anterior, dados.rubricasAtivas());
+            List<Rubrica> categorias = anterior == null ? List.of()
+                    : dados.categoriasParaCopia().getOrDefault(anterior.getAno(), List.of());
+            return new DadosPlano(plano, dados.linhas(), anterior, dados.rubricasAtivas(), categorias);
         }
         OrcamentoAnual plano = gerir ? planoParaGestao() : planoDoAno(planosPessoais(), periodo.getYear());
         boolean editar = gerir && plano != null && plano.isEditavel() && !plano.isConfirmado();
@@ -246,7 +249,7 @@ final class OrcamentosController {
             linhasDoAno = consultarLinhas(plano);
         }
         List<Rubrica> rubricasAtivas = editar ? movimentos.catalogo().listar(false) : List.of();
-        return new DadosPlano(plano, linhasDoAno, null, rubricasAtivas);
+        return new DadosPlano(plano, linhasDoAno, null, rubricasAtivas, List.of());
     }
 
     void ligarResumo(BorderPane vista, Consumer<String> navegar) {
@@ -266,6 +269,7 @@ final class OrcamentosController {
     private DadosResumo lerResumo(YearMonth pedido) {
         List<OrcamentoAnual> planos;
         List<Integer> desativados;
+        Set<Integer> anosParaCopia = Set.of();
         OrcamentoAnual plano;
         List<LinhaOrcamento> linhasDoAno;
         if (movimentos.usaPersistencia()) {
@@ -273,6 +277,7 @@ final class OrcamentosController {
                     pedido.getYear(), ConsultaAno.RESUMO);
             planos = ano.ativos();
             desativados = ano.anosDesativados();
+            anosParaCopia = ano.categoriasParaCopia().keySet();
             plano = ano.orcamento();
             linhasDoAno = ano.linhas();
         } else {
@@ -286,8 +291,8 @@ final class OrcamentosController {
             linhasDoAno = consultarLinhas(plano);
         }
         YearMonth referencia = plano == null ? pedido : pedido.withYear(plano.getAno());
-        DadosPlano dados = new DadosPlano(plano, linhasDoAno, null, List.of());
-        return new DadosResumo(dados, List.copyOf(planos), referencia, desativados);
+        DadosPlano dados = new DadosPlano(plano, linhasDoAno, null, List.of(), List.of());
+        return new DadosResumo(dados, List.copyOf(planos), referencia, desativados, anosParaCopia);
     }
 
     private void mostrarResumo(BorderPane vista, ComboBox<Integer> ano, Consumer<String> navegar, DadosResumo resultado) {
@@ -463,7 +468,7 @@ final class OrcamentosController {
             int ano = destino.getValue();
             boolean desativado = dados.anosDesativados().contains(ano);
             OrcamentoAnual base = planoDoAno(planos, ano - 1);
-            boolean copiar = !desativado && base != null && movimentos.usaPersistencia();
+            boolean copiar = !desativado && base != null && dados.anosParaCopia().contains(base.getAno());
             manual.setText(desativado ? "Abrir rascunho de " + ano : "Preparar manualmente");
             gerar.setVisible(copiar);
             gerar.setManaged(copiar);
@@ -476,7 +481,7 @@ final class OrcamentosController {
                 gerar.setText("Gerar a partir de " + base.getAno());
                 ControlosView.acao(gerar, () -> reverProposta(vista, gerar, estado, base, navegar));
             } else {
-                estado.setText("Sem orçamento disponível para copiar do ano anterior. Podes começar manualmente.");
+                estado.setText("Escolhe as categorias e os valores anuais no rascunho.");
             }
         };
         destino.setOnAction(evento -> atualizar.run());
@@ -655,9 +660,11 @@ final class OrcamentosController {
         private final Consumer<String> navegar;
         private final OrcamentoAnual plano;
         private final OrcamentoAnual anterior;
+        private final List<Rubrica> categoriasAnteriores;
         private final RascunhoOrcamento rascunho;
         private final CamposOrcamento campos;
         private final Button confirmar;
+        private Button importar;
         private final Label situacao = ControlosView.mensagem("");
 
         EditorOrcamento(BorderPane vista, DadosPlano dados, Label estado, Consumer<String> navegar) {
@@ -666,6 +673,7 @@ final class OrcamentosController {
             this.navegar = navegar;
             plano = dados.plano();
             anterior = dados.anterior();
+            categoriasAnteriores = dados.categoriasAnteriores();
             rascunho = new RascunhoOrcamento(plano, dados.linhas());
             campos = new CamposOrcamento(rascunho, dados.rubricasAtivas(), estado, this::atualizar, this::situacao);
             confirmar = botao("Confirmar orçamento", "action-button", this::confirmarPlano);
@@ -677,8 +685,10 @@ final class OrcamentosController {
             situacao.setId("budget-draft-status");
             editor.getChildren().add(situacao);
             if (anterior != null) {
-                Button importar = ControlosView.botao("Importar de " + anterior.getAno(), this::importar);
+                importar = ControlosView.botao("Importar de " + anterior.getAno(), this::importar);
                 importar.setId("budget-import");
+                importar.managedProperty().bind(importar.visibleProperty());
+                atualizarImportacao();
                 ControlosView.detalhe(importar, "Acrescenta apenas as categorias em falta. Mantém os valores que já definiste.");
                 editor.getChildren().add(importar);
             }
@@ -727,6 +737,7 @@ final class OrcamentosController {
 
         private void atualizar(Rubrica categoria) {
             List<LinhaOrcamento> atuais = rascunho.linhas();
+            atualizarImportacao();
             preencherResumo((VBox) vista.lookup("#budget-detail-summary"), atuais,
                     "Resumo anual · " + plano.getAno(), estadoPlano(plano), "Saldo orçamentado");
             // Conservar os botões evita perder o clique ao passar diretamente para outra linha.
@@ -744,8 +755,15 @@ final class OrcamentosController {
             situacao();
         }
 
+        private void atualizarImportacao() {
+            if (importar != null) {
+                importar.setVisible(categoriasAnteriores.stream().anyMatch(r -> rascunho.linha(r) == null));
+            }
+        }
+
         private void importar() {
-            if (!campos.aplicar() || !confirmar(vista, "Importar categorias", "Adicionar ao rascunho as categorias em falta de "
+            if (!campos.aplicar() || !importar.isVisible()) return;
+            if (!confirmar(vista, "Importar categorias", "Adicionar ao rascunho as categorias em falta de "
                     + anterior.getAno() + "? Os valores já definidos serão mantidos.", false)) return;
             List<LinhaOrcamento> existentes = rascunho.linhas();
             ControlosView.executarConta(vista, null, estado, () ->
