@@ -3,14 +3,19 @@ package com.gestaofinanceira.view;
 import com.gestaofinanceira.controller.analise.Indicadores;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.service.AmbienteExportacao;
 import com.gestaofinanceira.service.exportarexecucao.ExportarExecucaoService;
 import com.gestaofinanceira.service.exportarorcamento.ExportarOrcamentoService;
 
 import java.io.File;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
@@ -22,7 +27,7 @@ import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 
-/** Exporta a previsão do orçamento evento a execução apresentada na análise. */
+/** Exporta o orçamento ou a execução apresentada na análise. */
 final class ExportacaoOrcamentoView {
     private final OrcamentosController orcamentos;
     private final MovimentosController movimentos;
@@ -31,6 +36,10 @@ final class ExportacaoOrcamentoView {
     ExportacaoOrcamentoView(OrcamentosController orcamentos, MovimentosController movimentos) {
         this.orcamentos = orcamentos;
         this.movimentos = movimentos;
+    }
+
+    private AmbienteExportacao ambienteAtual() {
+        return movimentos.pessoal(movimentos.membro()) ? AmbienteExportacao.PESSOAL : AmbienteExportacao.AGREGADO;
     }
 
     void ligarExecucao(BorderPane vista, OrcamentoAnual plano, YearMonth mes) {
@@ -43,7 +52,7 @@ final class ExportacaoOrcamentoView {
         abrir.setVisible(plano != null);
         abrir.setManaged(plano != null);
         if (plano == null) return;
-        Label periodoExportado = new Label(mes == null ? "Ano " + plano.getAno() : mes.toString());
+        Label periodoExportado = new Label(periodoVisivel(plano, mes));
         periodoExportado.setId("execution-year");
         Label estado = ControlosView.mensagem("");
         estado.setId("execution-status");
@@ -71,9 +80,15 @@ final class ExportacaoOrcamentoView {
         });
     }
 
+    private static String periodoVisivel(OrcamentoAnual plano, YearMonth mes) {
+        return mes == null ? "Ano " + plano.getAno()
+                : mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", Locale.forLanguageTag("pt-PT")));
+    }
+
     private void exportarExecucao(BorderPane vista, Button botao, Label estado,
                                   OrcamentoAnual plano, YearMonth mes, String formato) {
         ExportarExecucaoService servico = movimentos.servicos().exportarExecucao;
+        AmbienteExportacao ambiente = ambienteAtual();
         ControlosView.executar(vista, botao, estado, () -> mes == null
                 ? servico.exportar(plano.getId(), false) : servico.exportarMes(plano.getId(), mes), resultado -> {
             if (resultado.getLinhas() == 0) {
@@ -81,11 +96,11 @@ final class ExportacaoOrcamentoView {
                 return;
             }
             String referencia = mes == null ? String.valueOf(resultado.getAno()) : mes.toString();
-            File destino = escolherDestino(vista, estado, "Exportar execução de " + referencia,
+            File destino = escolherDestino(vista, estado, "Exportar execução · " + periodoVisivel(plano, mes),
                     "execucao_" + referencia, formato, extensaoDoFormato(formato));
             if (destino != null) {
                 ControlosView.executar(vista, botao, estado,
-                        () -> servico.guardar(resultado, destino.toPath()),
+                        () -> servico.guardar(resultado, destino.toPath(), ambiente),
                         ficheiro -> estado.setText("Exportação guardada em " + ficheiro.getFileName() + "."));
             }
         });
@@ -95,42 +110,58 @@ final class ExportacaoOrcamentoView {
         VBox painel = (VBox) vista.lookup("#budget-export-state");
         Label estado = ControlosView.mensagem("");
         VBox previa = new VBox(10);
-        painel.getChildren().setAll(orcamentos.titulo("Resumo da exportação"), estado, previa);
-        orcamentos.texto(vista, "page-subtitle", "Exportação do orçamento anual · " + movimentos.nomeContexto(movimentos.membro()));
-        orcamentos.texto(vista, "budget-export-description", "O resumo inclui os valores anuais orçamentados por categoria. "
-                + "Podes acrescentar a repartição pelos doze meses.");
+        previa.setMinWidth(0);
+        estado.managedProperty().bind(estado.textProperty().isNotEmpty());
+        painel.getChildren().setAll(estado, previa);
+        painel.visibleProperty().bind(estado.managedProperty().or(Bindings.isNotEmpty(previa.getChildren())));
+        painel.managedProperty().bind(painel.visibleProperty());
+        orcamentos.texto(vista, "page-subtitle", "Orçamento anual · " + periodo.getYear()
+                + " · " + movimentos.nomeContexto(movimentos.membro()));
         ComboBox<String> formato = orcamentos.escolha(vista, "export-format");
         formato.getItems().setAll("CSV", "PDF");
         if (movimentos.usaPersistencia()) formato.getItems().add("Excel");
         formato.setValue("CSV");
-        ComboBox<String> periodos = orcamentos.escolha(vista, "export-period");
-        String ano = "Ano completo · " + periodo.getYear();
-        periodos.getItems().setAll(ano);
-        periodos.setValue(ano);
-        vista.lookup("#budget-export-annual").setDisable(true);
+        Button visualizar = orcamentos.botao(vista, "budget-export-preview");
+        Button guardar = orcamentos.botao(vista, "budget-export-save");
         if (plano == null || linhasDoAno.isEmpty()) {
             estado.setText("Não há categorias orçamentadas no ano escolhido.");
+            visualizar.setDisable(true);
+            guardar.setDisable(true);
             return;
         }
+        if (movimentos.gestorAtual() && plano.isEditavel() && !plano.isConfirmado()) {
+            orcamentos.botao(vista, "go-orcamento-detalhe").setText("Voltar ao rascunho");
+        }
+        // Só durante esta visita ao ecrã, um PDF por opção de repartição.
+        AmbienteExportacao ambiente = ambienteAtual();
+        var documentos = new HashMap<Boolean, byte[]>();
+        Function<Boolean, byte[]> pdf = mensal -> documentos.computeIfAbsent(mensal,
+                incluirMeses -> exportacao.gerarPdf(plano, linhasDoAno, incluirMeses, ambiente));
         CheckBox meses = (CheckBox) vista.lookup("#budget-export-monthly");
         Runnable limpar = () -> {
             previa.getChildren().clear();
+            previa.setAlignment(Pos.TOP_LEFT);
+            estado.getStyleClass().remove("feedback-error");
             estado.setText("");
+            orcamentos.texto(vista, "budget-export-description", "Excel".equals(formato.getValue())
+                    ? "O Excel inclui o orçamento, a execução e os desvios por categoria."
+                    : meses.isSelected() ? "O ficheiro inclui os valores anuais e mensais por categoria."
+                    : "O ficheiro inclui os valores anuais por categoria.");
         };
+        limpar.run();
         formato.setOnAction(evento -> limpar.run());
         meses.setOnAction(evento -> limpar.run());
-        Button visualizar = orcamentos.botao(vista, "budget-export-preview");
         ControlosView.acao(visualizar, () -> {
             limpar.run();
-            mostrarPrevia(vista, previa, estado, plano, linhasDoAno, formato.getValue(), meses.isSelected());
+            mostrarPrevia(vista, previa, estado, plano, linhasDoAno, formato.getValue(), meses.isSelected(), pdf);
         });
-        Button guardar = orcamentos.botao(vista, "budget-export-save");
-        ControlosView.acao(guardar,
-                () -> guardarOrcamento(vista, estado, plano, linhasDoAno, formato.getValue(), meses.isSelected()));
+        ControlosView.acao(guardar, () ->
+                guardarOrcamento(vista, estado, plano, linhasDoAno, formato.getValue(), meses.isSelected(), pdf));
     }
 
     private void mostrarPrevia(BorderPane vista, VBox previa, Label estado, OrcamentoAnual plano,
-                               List<LinhaOrcamento> linhasDoAno, String formato, boolean mensal) {
+                               List<LinhaOrcamento> linhasDoAno, String formato, boolean mensal,
+                               Function<Boolean, byte[]> pdf) {
         Button visualizar = orcamentos.botao(vista, "budget-export-preview");
         if ("Excel".equals(formato)) {
             ControlosView.executarConta(vista, visualizar, estado,
@@ -139,16 +170,17 @@ final class ExportacaoOrcamentoView {
                         Indicadores resumo = resultado.getTotaisDoAno();
                         previa.getChildren().addAll(orcamentos.titulo("Orçamento · Execução · Desvios"),
                                 ControlosView.linhaValores("Saldo orçamentado", orcamentos.moeda(resumo.saldoOrcamentado())),
-                                ControlosView.linhaValores("Saldo realizado", orcamentos.moeda(resumo.saldo())),
+                                ControlosView.linhaValores("Saldo real", orcamentos.moeda(resumo.saldo())),
                                 ControlosView.linhaValores("Desvio", movimentos.comSinal(resumo.desvioTotal())));
                     });
         } else if ("PDF".equals(formato)) {
             ControlosView.executarConta(vista, visualizar, estado,
-                    () -> new PreviaOrcamentoPdf(exportacao.gerarPdf(plano, linhasDoAno, mensal), 0),
+                    () -> new PreviaOrcamentoPdf(pdf.apply(mensal), 0),
                     documento -> documento.mostrar(vista, previa, estado));
         } else {
             TextArea csv = new TextArea(exportacao.exportarOrcamentos(List.of(plano), linhasDoAno, mensal).strip());
             csv.setEditable(false);
+            csv.setAccessibleText("Pré-visualização do CSV");
             previa.getChildren().add(csv);
         }
     }
@@ -164,8 +196,10 @@ final class ExportacaoOrcamentoView {
     }
 
     private void guardarOrcamento(BorderPane vista, Label estado, OrcamentoAnual plano,
-                                  List<LinhaOrcamento> linhasDoAno, String formato, boolean mensal) {
+                                  List<LinhaOrcamento> linhasDoAno, String formato, boolean mensal,
+                               Function<Boolean, byte[]> pdf) {
         Button guardar = orcamentos.botao(vista, "budget-export-save");
+        AmbienteExportacao ambiente = ambienteAtual();
         String extensao = extensaoDoFormato(formato);
         File destino = escolherDestino(vista, estado, "Exportar orçamento anual",
                 "orcamento-" + plano.getAno(), "Ficheiro " + formato, extensao);
@@ -175,10 +209,10 @@ final class ExportacaoOrcamentoView {
         ControlosView.executarConta(vista, guardar, estado, () -> {
             if ("Excel".equals(formato)) {
                 ExportarExecucaoService servico = movimentos.servicos().exportarExecucao;
-                return servico.guardar(servico.exportar(plano.getId(), mensal), destino.toPath());
+                return servico.guardar(servico.exportar(plano.getId(), mensal), destino.toPath(), ambiente);
             }
             if ("PDF".equals(formato)) {
-                return exportacao.guardarPdf(exportacao.gerarPdf(plano, linhasDoAno, mensal), destino.toPath());
+                return exportacao.guardarPdf(pdf.apply(mensal), destino.toPath());
             }
             String csv = exportacao.exportarOrcamentos(List.of(plano), linhasDoAno, mensal);
             return exportacao.guardar(csv, destino.toPath());
@@ -196,7 +230,7 @@ final class ExportacaoOrcamentoView {
             return null;
         }
         if (!destino.getName().toLowerCase(Locale.ROOT).endsWith(extensao)) {
-            estado.setText("Escolhe um nome terminado em " + extensao);
+            estado.setText("Escolhe um nome terminado em " + extensao + ".");
             return null;
         }
         return destino;

@@ -22,26 +22,25 @@
                     <Label text="Metas em curso" styleClass="section-title"/>
                     <Label id="savings-goals" text="2" styleClass="goal-year"/>
                     <Region HBox.hgrow="ALWAYS"/>
-                    <Button id="goal-new" text="+  Nova meta" styleClass="action-button" visible="false" managed="false"/>
+                    <Button id="goal-new" text="+ Nova meta" styleClass="action-button" visible="false" managed="false"/>
                 </HBox>
                 <Label id="goal-notice" visible="false" managed="false" wrapText="true" styleClass="muted"/>
                 <VBox id="create-goal" spacing="12" styleClass="card, create-goal-panel" visible="false" managed="false">
-                    <HBox alignment="CENTER_LEFT">
-                        <Label text="Nova meta" styleClass="section-title"/>
-                        <Region HBox.hgrow="ALWAYS"/>
-                        <Button id="goal-cancel" text="Cancelar" styleClass="text-link"/>
-                    </HBox>
+                    <Label text="Nova meta" styleClass="section-title"/>
                     <GridPane hgap="12" vgap="8" styleClass="goal-form-grid">
                         <VBox spacing="6" GridPane.columnIndex="0"><Label text="Nome" styleClass="caption, muted"/><TextField id="goal-description" promptText="Nome da meta" styleClass="soft-field"/></VBox>
-                        <VBox spacing="6" GridPane.columnIndex="1"><Label text="Valor alvo (€)" styleClass="caption, muted"/><TextField id="goal-target" promptText="0,00" styleClass="soft-field"/></VBox>
-                        <VBox spacing="6" GridPane.columnIndex="2"><Label text="Prazo" styleClass="caption, muted"/><DatePicker id="goal-deadline" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                        <Button GridPane.valignment="BOTTOM" maxWidth="Infinity" wrapText="true" id="goal-save" text="Criar meta" GridPane.columnIndex="3" styleClass="action-button"/>
+                        <VBox spacing="6" GridPane.columnIndex="1"><Label text="Valor da meta (€)" styleClass="caption, muted"/><TextField id="goal-target" promptText="0,00" styleClass="soft-field"/></VBox>
+                        <VBox spacing="6" GridPane.columnIndex="2"><Label text="Prazo" styleClass="caption, muted"/><DatePicker id="goal-deadline" promptText="dd/mm/aaaa" maxWidth="Infinity" styleClass="soft-field"/></VBox>
                     </GridPane>
-                    <Label id="goal-status" wrapText="true" styleClass="small, muted"/>
+                    <HBox alignment="CENTER_RIGHT" spacing="12">
+                        <Label id="goal-status" wrapText="true" minWidth="0" maxWidth="Infinity" HBox.hgrow="ALWAYS" styleClass="small, muted"/>
+                        <Button id="goal-cancel" text="Cancelar" minWidth="-Infinity" styleClass="text-link"/>
+                        <Button id="goal-save" text="Criar meta" minWidth="-Infinity" styleClass="action-button"/>
+                    </HBox>
                 </VBox>
                 <VBox id="goal-cards" spacing="12">
-                    <Label text="Fundo de emergência · 1 000 €" styleClass="card"/>
-                    <Label text="Viagem · 1 500 €" styleClass="card"/>
+                    <Label text="Fundo de emergência · 1 000,00 €" styleClass="card"/>
+                    <Label text="Viagem · 1 500,00 €" styleClass="card"/>
                 </VBox>
                 <VBox id="goal-inactive" spacing="12" visible="false" managed="false"/>
                 <VBox id="goal-history" spacing="12" visible="false" managed="false"/>

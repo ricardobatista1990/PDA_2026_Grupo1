@@ -42,7 +42,7 @@ import javafx.scene.layout.VBox;
 import static com.gestaofinanceira.view.ControlosView.*;
 
 final class AgregadosController {
-    private static final DateTimeFormatter DATA_CONVITE = DateTimeFormatter.ofPattern("dd/MM/uuuu");
+    private static final DateTimeFormatter DATA = DateTimeFormatter.ofPattern("dd/MM/uuuu");
     private static final String AVISO_DESATIVACAO_CRIANCA =
             " A conta da criança será desativada definitivamente. O e-mail ficará reservado.";
     private String avisoConvite;
@@ -273,7 +273,7 @@ final class AgregadosController {
         mostrarRecebidos(vista, estado, painel, dados, recarregar);
         if (conta.adulto()) {
             mostrarEntradas(painel, dados.caixa(), true);
-            painel.getChildren().add(botao("Propostas de orçamento", () -> navegar.accept("propostas")));
+            painel.getChildren().add(botao(tituloPropostas(), () -> navegar.accept("propostas")));
         }
         if (souGestor(atual)) {
             Long grupoId = atual.getAgregado().getId();
@@ -330,7 +330,7 @@ final class AgregadosController {
         GerirConvitesService servico = dados.servico();
         for (ConviteRecebido convite : dados.caixa().recebidos()) {
             String grupo = convite.agregado();
-            VBox linha = linhaConvite("invite-received", grupo, "Por responder · " + DATA_CONVITE.format(convite.dataEnvio()));
+            VBox linha = linhaConvite("invite-received", grupo, "Por responder · " + DATA.format(convite.dataEnvio()));
             String proximo = conta.adulto() ? "A entrada só fica concluída quando aceitares a proposta de orçamento."
                     : "Ao aceitar, entras no agregado.";
             linha.getChildren().add(mensagem(proximo));
@@ -343,6 +343,10 @@ final class AgregadosController {
             linha.getChildren().add(new FlowPane(16, 8, aceitar, recusar));
             painel.getChildren().add(linha);
         }
+    }
+
+    private String tituloPropostas() {
+        return PropostasController.tituloLista(movimentos.gestorAtual());
     }
 
     private void mostrarEntradas(VBox painel, CaixaConvites caixa, boolean proprias) {
@@ -358,7 +362,7 @@ final class AgregadosController {
             String instrucoes;
             if (proprias) {
                 classe = pronta ? "entry-review-budget" : "entry-awaiting-budget";
-                instrucoes = pronta ? "Abre «Propostas de orçamento» para aceitar ou recusar a entrada."
+                instrucoes = pronta ? "Abre «" + tituloPropostas() + "» para aceitar ou recusar a entrada."
                         : "Aguarda que o gestor confirme um orçamento.";
             } else {
                 classe = pronta ? "manager-awaiting-answer" : "manager-awaiting-budget";
@@ -391,7 +395,7 @@ final class AgregadosController {
             String email = convite.getEmail();
             boolean crianca = servico.isConviteCrianca(convite);
             VBox linha = linhaConvite("invite-sent", email, (crianca ? "Criança" : "Adulto")
-                    + " · A aguardar resposta · " + DATA_CONVITE.format(convite.getDataEnvio()));
+                    + " · A aguardar resposta · " + DATA.format(convite.getDataEnvio()));
             Button reenviar = new Button("Reenviar");
             reenviar.getStyleClass().add("outline-button");
             Label estadoReenvio = estadoConvite();
@@ -418,10 +422,8 @@ final class AgregadosController {
         email.setId("invite-email");
         TextField nome = new TextField();
         nome.setPromptText("Nome da criança");
-        PasswordField senha = new PasswordField();
-        senha.setPromptText("Palavra-passe inicial");
+        CampoSenha senha = new CampoSenha("invite-password", "Palavra-passe inicial", "Pelo menos 8 caracteres");
         nome.getStyleClass().add("soft-field");
-        senha.getStyleClass().add("soft-field");
         VBox dados = new VBox(8, nome, senha);
         dados.visibleProperty().bind(papel.valueProperty().isEqualTo("Criança"));
         dados.managedProperty().bind(dados.visibleProperty());
@@ -436,7 +438,7 @@ final class AgregadosController {
         acao(enviar, () -> {
             String destino = email.getText();
             String nomeCrianca = nome.getText();
-            String inicial = senha.getText();
+            String inicial = senha.campo().getText();
             boolean crianca = dados.isVisible();
             executarConta(vista, enviar, estado, () -> {
                 if (crianca) return servico.convidarCriancaPersistida(grupoId, nomeCrianca, destino, inicial);
@@ -446,21 +448,17 @@ final class AgregadosController {
     }
 
     private void concluirEnvio(ResultadoEnvio resultado, Runnable recarregar) {
-        avisoConvite = resultado.enviado() ? "O servidor de e-mail aceitou o convite."
-                : "Convite guardado. Envio por e-mail não confirmado. Podes usar Reenviar.";
+        avisoConvite = resultado.enviado() ? "Convite enviado por e-mail. A aguardar resposta."
+                : "Convite guardado. Não foi possível confirmar o envio por e-mail. Escolhe «Reenviar» para tentar de novo.";
         recarregar.run();
     }
 
     private void mostrarRecuperacao(BorderPane vista, VBox formulario, Membro membro) {
         Utilizador crianca = membro.getUtilizador();
-        PasswordField nova = new PasswordField();
-        nova.setId("child-password");
-        nova.setPromptText("Nova palavra-passe");
-        nova.getStyleClass().add("soft-field");
-        PasswordField confirmar = new PasswordField();
-        confirmar.setId("child-password-confirm");
-        confirmar.setPromptText("Confirmar palavra-passe");
-        confirmar.getStyleClass().add("soft-field");
+        CampoSenha novaSenha = new CampoSenha("child-password", "Nova palavra-passe", "Pelo menos 8 caracteres");
+        CampoSenha confirmacao = new CampoSenha("child-password-confirm", "Confirmar palavra-passe", "Repete a palavra-passe");
+        PasswordField nova = novaSenha.campo();
+        PasswordField confirmar = confirmacao.campo();
         Label estado = mensagem("");
         estado.setId("child-password-status");
         Button guardar = new Button("Guardar nova palavra-passe");
@@ -487,7 +485,7 @@ final class AgregadosController {
         });
         Button cancelar = botao("Cancelar", () -> formulario.getChildren().clear());
         formulario.getChildren().setAll(mensagem("Redefinir a palavra-passe de " + crianca.getNome()),
-                nova, confirmar, new FlowPane(8, 6, guardar, cancelar), estado);
+                novaSenha, confirmacao, new FlowPane(8, 6, guardar, cancelar), estado);
         nova.requestFocus();
     }
 
@@ -566,7 +564,7 @@ final class AgregadosController {
         if (parcelas.isEmpty()) despesas.getChildren().add(mensagem("Sem parcelas por responder."));
         for (ParcelaPendente parcela : parcelas) {
             String percentagem = parcela.percentagem().stripTrailingZeros().toPlainString().replace('.', ',');
-            String descricao = parcela.descricao() + " · " + parcela.dataDocumento()
+            String descricao = parcela.descricao() + " · " + DATA.format(parcela.dataDocumento())
                     + " · " + percentagem + "% · " + movimentos.moeda(parcela.valor());
             despesas.getChildren().add(mensagem(descricao));
             FlowPane acoes = new FlowPane(8, 6);

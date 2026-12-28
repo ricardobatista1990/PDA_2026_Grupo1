@@ -14,6 +14,7 @@ import com.gestaofinanceira.model.movimentos.Movimento;
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
 import com.gestaofinanceira.service.AgregadoService;
+import com.gestaofinanceira.service.AmbienteExportacao;
 import com.gestaofinanceira.service.AuthService;
 import com.gestaofinanceira.service.Sessao;
 
@@ -185,7 +186,11 @@ public class ExportarExecucaoService {
      * @throws IllegalStateException    se não for possível gravar
      */
     public Path guardar(ResultadoExecucao resultado, Path ficheiro) {
-        if (resultado == null || ficheiro == null) {
+        return guardar(resultado, ficheiro, AmbienteExportacao.PESSOAL);
+    }
+
+    public Path guardar(ResultadoExecucao resultado, Path ficheiro, AmbienteExportacao ambiente) {
+        if (resultado == null || ficheiro == null || ambiente == null) {
             throw new IllegalArgumentException("Indica a exportação e o ficheiro.");
         }
         Path destino = ficheiro.toAbsolutePath();
@@ -200,14 +205,14 @@ public class ExportarExecucaoService {
         try {
             temporario = Files.createTempFile(pasta, "exportacao-", ".tmp");
             if (destino.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".xlsx")) {
-                ExcelExecucao.escrever(resultado, temporario);
+                ExcelExecucao.escrever(resultado, temporario, ambiente);
             } else {
                 Files.writeString(temporario, resultado.getConteudo(), StandardCharsets.UTF_8);
             }
             mover(temporario, destino);
             return destino;
         } catch (IOException e) {
-            throw new IllegalStateException("Não foi possível gravar o ficheiro " + destino + ".", e);
+            throw new IllegalStateException("Não foi possível guardar o ficheiro " + destino + ".", e);
         } finally {
             apagarSeExistir(temporario);
         }

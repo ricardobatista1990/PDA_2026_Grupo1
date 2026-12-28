@@ -67,7 +67,7 @@ public class ObjetivoPoupanca implements EntidadeIdentificavel {
 
     public void setOrcamentoAnual(OrcamentoAnual orcamentoAnual) {
         if (orcamentoAnual == null) {
-            throw new IllegalArgumentException("O objetivo tem de pertencer a um orcamento anual.");
+            throw new IllegalArgumentException("O objetivo tem de pertencer a um orçamento anual.");
         }
         this.orcamentoAnual = orcamentoAnual;
     }
@@ -76,14 +76,14 @@ public class ObjetivoPoupanca implements EntidadeIdentificavel {
 
     public void setDescricao(String descricao) {
         if (descricao == null) {
-            throw new IllegalArgumentException("A descricao do objetivo e obrigatoria.");
+            throw new IllegalArgumentException("A descrição do objetivo é obrigatória.");
         }
         String limpa = descricao.trim();
         if (limpa.isEmpty()) {
-            throw new IllegalArgumentException("A descricao do objetivo e obrigatoria.");
+            throw new IllegalArgumentException("A descrição do objetivo é obrigatória.");
         }
         if (limpa.length() > DESCRICAO_MAX) {
-            throw new IllegalArgumentException("A descricao nao pode ter mais de " + DESCRICAO_MAX + " carateres.");
+            throw new IllegalArgumentException("A descrição não pode ter mais de " + DESCRICAO_MAX + " caracteres.");
         }
         this.descricao = limpa;
     }
@@ -92,13 +92,13 @@ public class ObjetivoPoupanca implements EntidadeIdentificavel {
 
     public void setValorAlvo(BigDecimal valorAlvo) {
         if (valorAlvo == null) {
-            throw new IllegalArgumentException("O valor alvo e obrigatorio.");
+            throw new IllegalArgumentException("O valor alvo é obrigatório.");
         }
         if (valorAlvo.signum() <= 0) {   // signum(): -1 se negativo, 0 se zero, 1 se positivo
-            throw new IllegalArgumentException("O valor alvo tem de ser positivo.");
+            throw new IllegalArgumentException("O valor alvo tem de ser maior que zero.");
         }
         if (valorAlvo.stripTrailingZeros().scale() > 2 || valorAlvo.compareTo(new BigDecimal("9999999999.99")) > 0) {
-            throw new IllegalArgumentException("O campo valorAlvo excede o limite ou a precisão permitida.");
+            throw new IllegalArgumentException("Verifica o valor alvo. O máximo é 9 999 999 999,99 € e só podes usar duas casas decimais.");
         }
         this.valorAlvo = valorAlvo;
     }
@@ -107,7 +107,7 @@ public class ObjetivoPoupanca implements EntidadeIdentificavel {
 
     public void setPrazo(LocalDate prazo) {
         if (prazo == null) {
-            throw new IllegalArgumentException("O prazo e obrigatorio.");
+            throw new IllegalArgumentException("O prazo do objetivo é obrigatório.");
         }
         this.prazo = prazo;
     }

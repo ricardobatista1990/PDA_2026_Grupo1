@@ -110,7 +110,7 @@ public final class AplicacaoPda extends Application {
         }
         janela.setMinWidth(650);
         janela.setMinHeight(400);
-        janela.setTitle(demonstracao ? "PDA — Pré-visualização da View" : "Margem — PDA");
+        janela.setTitle(demonstracao ? "Margem — Pré-visualização" : "Margem — PDA");
         if (DatabaseConnection.demonstracaoLocal()) {
             janela.setTitle("Margem — Demonstração local");
         }
@@ -151,13 +151,14 @@ public final class AplicacaoPda extends Application {
             movimentos.limparSelecao();
         }
 
+        String origem = ecraAtivo;
         vistaAtiva = vista;
         ecraAtivo = destino;
         definirTitulo(vista, destino);
         marcarNavegacao(vista, destino);
         ligarNavegacao(vista, cena);
         if (!demonstracao) {
-            ligarEcra(vista, destino, cena, autenticado);
+            ligarEcra(vista, destino, origem, cena, autenticado);
             configurarConta(vista, destino, autenticado);
         } else if (destino.equals("membros")) {
             PreVisualizacao.ligarSelecaoMembro(vista);
@@ -244,6 +245,9 @@ public final class AplicacaoPda extends Application {
             definirContextoAgregado(vista);
             vista.getStyleClass().add("agregado");
         }
+        if (!demonstracao && conta.administrador() && vista.lookup("#dashboard-sidebar") instanceof VBox menu) {
+            prepararMenuAdministrativo(menu);
+        }
         configurarControlos(vista);
         if (demonstracao) {
             PreVisualizacao.preencherGraficosDemo(vista);
@@ -254,7 +258,25 @@ public final class AplicacaoPda extends Application {
         desativarAcoesSemLigacao(vista);
     }
 
+    /** Nesta sessão o administrador não tem um ambiente pessoal ou familiar. */
+    private static void prepararMenuAdministrativo(VBox menu) {
+        menu.getChildren().removeAll(menu.lookup("#context-caption"), menu.lookup(".sidebar-context-gap"),
+                menu.lookup("#active-context"), menu.lookup(".sidebar-section-gap"));
+        definirTexto(menu, "#menu-caption", "ADMINISTRAÇÃO");
+        VBox atalhos = (VBox) menu.lookup(".sidebar-menu");
+        Node utilizadores = atalhos.lookup("#nav-group");
+        utilizadores.setId("nav-users");
+        utilizadores.setAccessibleText("Abrir utilizadores e permissões");
+        definirTexto(utilizadores, ".menu-text", "Utilizadores");
+        atalhos.getChildren().setAll(utilizadores);
+    }
+
     private void configurarConta(BorderPane vista, String nomeEcra, boolean autenticado) {
+        if (autenticado && (!conta.usaPersistencia() || !conta.adulto())
+                && vista.lookup("#go-recuperar-senha") instanceof Button recuperar) {
+            recuperar.setManaged(false);
+            recuperar.setVisible(false);
+        }
         if (autenticado && !conta.administrador() && List.of("settings", "movements", "analysis", "budget").contains(nomeEcra)) {
             preferenciaFecho().ligar(vista, nomeEcra, movimentos.gestorAtual());
         } else if (vista.lookup("#settings-close-section") instanceof VBox bloco) {
@@ -324,7 +346,7 @@ public final class AplicacaoPda extends Application {
         }
     }
 
-    private void ligarEcra(BorderPane vista, String ecra, Scene cena, boolean autenticado) {
+    private void ligarEcra(BorderPane vista, String ecra, String origem, Scene cena, boolean autenticado) {
         Consumer<String> navegar = destino -> this.navegar(destino, cena);
         if (contextoAgregado && movimentos.partilhado() == null && List.of("movements", "registar-movimento", "movimento-detalhe", "analysis",
                 "budget", "orcamento-detalhe", "orcamento-exportar", "ocr-preview", "fecho", "goals").contains(ecra)) {
@@ -337,7 +359,7 @@ public final class AplicacaoPda extends Application {
         }
         switch (ecra) {
             case "propostas", "proposta-detalhe", "proposta-criar" -> {
-                if (conta.usaPersistencia()) propostas.ligar(vista, ecra, navegar);
+                if (conta.usaPersistencia()) propostas.ligar(vista, ecra, origem, navegar);
                 else mostrarIndisponivel(vista, ecra);
             }
             case "group", "membros" -> {
@@ -393,6 +415,7 @@ public final class AplicacaoPda extends Application {
         if (autenticado) {
             Button voltar = (Button) vista.lookup("#login-submit");
             voltar.setText("Voltar à sessão");
+            definirTexto(vista, "#login-status", "Já tens sessão iniciada.");
             ControlosView.acao(voltar, () -> navegar.accept("dashboard"));
             vista.lookup("#login-email").setDisable(true);
             vista.lookup("#login-password").setDisable(true);
@@ -417,8 +440,17 @@ public final class AplicacaoPda extends Application {
         definirTexto(vista, "#page-subtitle", "Preferências financeiras, avisos e segurança da conta");
         Node atalho = vista.lookup(conta.administrador() ? "#go-membros" : "#go-utilizadores-admin");
         ((GridPane) atalho.getParent()).getChildren().remove(atalho);
-        definicoes.ligarPreferencias(vista, contextoAgregado);
-        conta.ligarDesativacao(vista, navegar);
+        if (conta.administrador()) {
+            definirTexto(vista, "#page-subtitle", "Administração e segurança da conta");
+            for (String seletor : List.of("#settings-financial", ".settings-risk")) {
+                Node bloco = vista.lookup(seletor);
+                bloco.setVisible(false);
+                bloco.setManaged(false);
+            }
+        } else {
+            definicoes.ligarPreferencias(vista, contextoAgregado);
+            conta.ligarDesativacao(vista, navegar);
+        }
         ligarSaida(vista, navegar);
     }
 
@@ -511,9 +543,9 @@ public final class AplicacaoPda extends Application {
             case "perfil" -> "Perfil";
             case "notifications" -> "Notificações";
             case "membros" -> "Membros e convites";
-            case "propostas" -> "Propostas de orçamento";
+            case "propostas" -> "Rascunhos e propostas";
             case "proposta-detalhe" -> "Rever proposta de orçamento";
-            case "proposta-criar" -> "Criar ou alterar proposta";
+            case "proposta-criar" -> "Distribuir rendimento";
             case "orcamento-detalhe" -> "Detalhe do orçamento";
             case "registar-movimento" -> "Registar movimento";
             case "movimento-detalhe" -> "Detalhe do movimento";
@@ -550,7 +582,7 @@ public final class AplicacaoPda extends Application {
                 case "orcamento-detalhe" -> "2026 · orçamento anual por categoria e média mensal";
                 case "budget" -> "Plano anual por categoria · dados de demonstração";
                 case "registar-movimento" -> "Dados de exemplo · o PDF é opcional e não é enviado nem guardado";
-                case "movimento-detalhe" -> "Dados demonstrativos · nenhum valor é gravado";
+                case "movimento-detalhe" -> "Dados de demonstração · os valores não são guardados";
                 case "fecho" -> "Fecho mensal e anual são ações separadas";
                 case "rubricas" -> "Classifica cada categoria como gasto ou rendimento · gravação ainda desligada";
                 case "orcamento-exportar" -> "Resumo anual · formato e conteúdos";
@@ -586,6 +618,7 @@ public final class AplicacaoPda extends Application {
         String selecionado = switch (nomeEcra) {
             case "dashboard", "group" -> "nav-dashboard";
             case "membros" -> "nav-group";
+            case "utilizadores-admin" -> "nav-users";
             case "movements", "registar-movimento", "movimento-detalhe", "ocr-preview" -> "nav-movements";
             case "budget", "propostas", "proposta-detalhe", "proposta-criar", "orcamento-detalhe", "orcamento-exportar" -> "nav-budget";
             case "goals" -> "nav-goals";
@@ -594,7 +627,7 @@ public final class AplicacaoPda extends Application {
             default -> "";
         };
 
-        for (String id : List.of("nav-dashboard", "nav-movements", "nav-budget", "nav-goals", "nav-analysis", "nav-group", "nav-help")) {
+        for (String id : List.of("nav-dashboard", "nav-movements", "nav-budget", "nav-goals", "nav-analysis", "nav-group", "nav-users", "nav-help")) {
             Node item = vista.lookup("#" + id);
             if (item != null) {
                 item.getStyleClass().remove("nav-selected");
@@ -730,6 +763,7 @@ public final class AplicacaoPda extends Application {
                 Map.entry("nav-goals", "goals"),
                 Map.entry("nav-analysis", "analysis"),
                 Map.entry("nav-group", "membros"),
+                Map.entry("nav-users", "utilizadores-admin"),
                 Map.entry("nav-help", "help"),
                 Map.entry("go-dashboard", "dashboard"),
                 Map.entry("go-movements", "movements"),
@@ -797,8 +831,7 @@ public final class AplicacaoPda extends Application {
         definirOpcoes(vista, "budget-alert-mode", List.of("Ativados", "Desativados"), "Ativados");
         definirOpcoes(vista, "proposal-year", List.of("2025", "2026", "2027"), "2026");
         definirOpcoes(vista, "rubric-type", List.of(TipoRubrica.GASTO, TipoRubrica.RENDIMENTO), TipoRubrica.GASTO);
-        definirOpcoes(vista, "export-format", List.of("PDF", "Excel"), "PDF");
-        definirOpcoes(vista, "export-period", List.of("Ano completo · 2026", "Novembro · 2026"), "Ano completo · 2026");
+        definirOpcoes(vista, "export-format", List.of("CSV", "PDF", "Excel"), "CSV");
 
         configurarValidacoes(vista);
         ligarCamposMovimento(vista);
@@ -910,7 +943,8 @@ public final class AplicacaoPda extends Application {
             contextoAgregado = contextoAnterior;
             if (movimentos.partilhado() != membroAnterior) movimentos.selecionarAgregado(membroAnterior);
             Alert alerta = new Alert(Alert.AlertType.ERROR);
-            alerta.initOwner(cena.getWindow());
+            ControlosView.prepararAviso(vistaAnterior, alerta, "Fechar");
+            alerta.setTitle("Margem");
             alerta.setHeaderText("Não foi possível abrir o ecrã.");
             alerta.setContentText(erro instanceof SecurityException ? erro.getMessage()
                     : "Verifica a ligação e tenta novamente.");

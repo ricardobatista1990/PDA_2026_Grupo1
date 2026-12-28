@@ -17,7 +17,7 @@
         <VBox spacing="16" VBox.vgrow="ALWAYS" styleClass="page-body">
             <GridPane id="settings-grid" hgap="16" vgap="16" styleClass="responsive-grid">
                 <VBox id="settings-preferences" GridPane.valignment="TOP" maxHeight="-Infinity" spacing="16">
-                    <VBox spacing="16" styleClass="card, settings-card">
+                    <VBox id="settings-financial" spacing="16" styleClass="card, settings-card">
                         <HBox alignment="CENTER_LEFT" spacing="8">
                             <Label text="Preferências" styleClass="section-title"/>
                             <Region HBox.hgrow="ALWAYS"/>
@@ -25,12 +25,12 @@
                         </HBox>
                         <VBox id="settings-close-section" spacing="6">
                             <CheckBox id="settings-close" text="Usar fecho mensal manual" wrapText="true"/>
-                            <Label text="Mostra o fecho do mês e do ano em Movimentos e Análise. A escolha é guardada de imediato neste dispositivo. Desativar não reabre períodos fechados." wrapText="true" styleClass="caption, muted"/>
+                            <Label text="Mostra os atalhos em Movimentos e Análise no ambiente pessoal e nos agregados em que és gestor. Esta preferência fica guardada neste dispositivo. Desativá-la mantém os períodos fechados." wrapText="true" styleClass="caption, muted"/>
                         </VBox>
                         <VBox id="settings-fields" spacing="20">
                             <GridPane hgap="16" vgap="12" styleClass="form-grid">
-                                <VBox spacing="4"><Label text="Tipo de trabalhador" styleClass="caption, muted"/><ComboBox id="settings-worker-type" maxWidth="Infinity" styleClass="soft-field"/></VBox>
-                                <VBox spacing="4" GridPane.columnIndex="1"><Label text="Rendimento habitual (€)" styleClass="caption, muted"/><TextField id="settings-income" text="2400,00" promptText="0,00" styleClass="soft-field"/></VBox>
+                                <VBox spacing="4"><Label text="Tipo de trabalhador (opcional)" styleClass="caption, muted"/><ComboBox id="settings-worker-type" maxWidth="Infinity" styleClass="soft-field"/></VBox>
+                                <VBox spacing="4" GridPane.columnIndex="1"><Label text="Rendimento mensal (opcional, €)" styleClass="caption, muted"/><TextField id="settings-income" text="2400,00" promptText="0,00" styleClass="soft-field"/></VBox>
                             </GridPane>
                             <VBox spacing="8">
                                 <Label text="Avisos de orçamento" styleClass="section-title"/>

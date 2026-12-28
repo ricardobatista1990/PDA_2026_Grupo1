@@ -36,7 +36,7 @@ public class EmailConvite {
             throw new IllegalArgumentException("O serviço de envio de e-mail é obrigatório.");
         }
         if (templateConvite == null) {
-            throw new IllegalArgumentException("O template do e-mail de convite é obrigatório.");
+            throw new IllegalArgumentException("O modelo do e-mail de convite é obrigatório.");
         }
         this.envioEmail = envioEmail;
         this.templateConvite = templateConvite;

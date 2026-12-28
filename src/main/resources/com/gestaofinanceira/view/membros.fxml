@@ -18,12 +18,12 @@
 
             <GridPane hgap="16" vgap="16" styleClass="responsive-grid">
                 <VBox id="members-active" spacing="10" styleClass="card"><Label text="Membros ativos" styleClass="section-title"/>
-                    <HBox id="member-row-ryan" accessibleRole="BUTTON" accessibleText="Editar os dados opcionais de Ryan Possan Rubi" focusTraversable="true" styleClass="data-row, member-row"><Label text="Ryan Possan Rubi · Administrador"/><Region HBox.hgrow="ALWAYS"/><Label text="Ativo" styleClass="positive"/></HBox>
-                    <HBox id="member-row-sebastian" accessibleRole="BUTTON" accessibleText="Editar os dados opcionais de Sebastian" focusTraversable="true" styleClass="data-row, member-row, member-selected"><VBox spacing="4"><Label text="Sebastian · Membro"/><Label text="Trabalhador por conta de outrem · 1.250 €/mês" styleClass="caption, muted"/></VBox><Region HBox.hgrow="ALWAYS"/><Label text="Ativo" styleClass="positive"/></HBox>
+                    <HBox id="member-row-ryan" accessibleRole="BUTTON" accessibleText="Editar os dados opcionais de Ryan Possan Rubi" focusTraversable="true" styleClass="data-row, member-row"><Label text="Ryan Possan Rubi · Gestor"/><Region HBox.hgrow="ALWAYS"/><Label text="Ativo" minWidth="-Infinity" styleClass="positive"/></HBox>
+                    <HBox id="member-row-sebastian" accessibleRole="BUTTON" accessibleText="Editar os dados opcionais de Sebastian" focusTraversable="true" styleClass="data-row, member-row, member-selected"><VBox spacing="4"><Label text="Sebastian · Membro"/><Label wrapText="true" text="Trabalhador por conta de outrem · 1 250,00 €/mês" styleClass="caption, muted"/></VBox><Region HBox.hgrow="ALWAYS"/><Label text="Ativo" minWidth="-Infinity" styleClass="positive"/></HBox>
                 </VBox>
                 <VBox id="members-invites" spacing="10" styleClass="card" GridPane.columnIndex="1"><Label text="Convites pendentes" styleClass="section-title"/>
                     <HBox styleClass="data-row"><Label text="ana@exemplo.pt"/><Region HBox.hgrow="ALWAYS"/><Label text="A aguardar" styleClass="warning"/></HBox>
-                    <GridPane id="invite-form" hgap="10" vgap="8" styleClass="form-grid"><VBox spacing="5"><Label text="E-mail" styleClass="caption, muted"/><TextField promptText="pessoa@exemplo.pt" styleClass="soft-field"/></VBox><VBox spacing="5" GridPane.columnIndex="1"><Label text="Papel no agregado" styleClass="caption, muted"/><ComboBox id="member-role" promptText="Escolher papel" maxWidth="Infinity" styleClass="soft-field"/></VBox></GridPane>
+                    <GridPane id="invite-form" hgap="10" vgap="8" styleClass="form-grid"><VBox spacing="5"><Label text="E-mail" styleClass="caption, muted"/><TextField promptText="pessoa@exemplo.pt" styleClass="soft-field"/></VBox><VBox spacing="5" GridPane.columnIndex="1"><Label text="Tipo de conta" styleClass="caption, muted"/><ComboBox id="member-role" promptText="Escolher tipo" maxWidth="Infinity" styleClass="soft-field"/></VBox></GridPane>
                     <Button text="Enviar convite" styleClass="action-button"/>
                 </VBox>
             </GridPane>

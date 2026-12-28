@@ -60,7 +60,7 @@ public class ObjetivosPoupancaService {
     private static final int CASAS_DECIMAIS = 2;
     private static final int DESCRICAO_MAX = 255;
 
-    private static final String SESSAO_INVALIDA = "Sessao invalida ou terminada: inicia sessao para ";
+    private static final String SESSAO_INVALIDA = "Inicia sessão para ";
 
     /**
      * Contrato para obter os dados de arranque (ex.: repositorio/BD) sem permitir
@@ -142,7 +142,7 @@ public class ObjetivosPoupancaService {
         for (OrcamentoAnual orcamento : orcamentos) {
             OrcamentoAnual copia = copiarOrcamento(Objects.requireNonNull(orcamento, "Orcamento nulo na lista."));
             if (!idsOrcamentos.add(copia.getId())) {
-                throw new IllegalArgumentException("Existem orcamentos com o mesmo identificador: " + copia.getId() + ".");
+                throw new IllegalArgumentException("Existem orçamentos com o mesmo identificador: " + copia.getId() + ".");
             }
             this.orcamentos.add(copia);
         }
@@ -176,7 +176,7 @@ public class ObjetivosPoupancaService {
 
     public synchronized List<OrcamentoAnual> listarOrcamentosAcessiveis(Sessao sessao) {
         return ler(() -> {
-            List<Participacao> atuais = participacoesAtuais(sessao, "consultar orcamentos anuais");
+            List<Participacao> atuais = participacoesAtuais(sessao, "consultar orçamentos anuais");
 
             List<OrcamentoAnual> resultado = new ArrayList<>();
             for (OrcamentoAnual orcamento : lerOrcamentos(atuais)) {
@@ -197,10 +197,9 @@ public class ObjetivosPoupancaService {
             boolean incluirInativos
     ) {
         return ler(() -> {
-            List<Participacao> atuais = participacoesAtuais(sessao, "consultar objetivos de poupanca");
+            List<Participacao> atuais = participacoesAtuais(sessao, "consultar objetivos de poupança");
             if (agregadoFiltroId != null && participacaoNoAgregado(atuais, agregadoFiltroId) == null) {
-                throw new SecurityException("Acesso negado: o utilizador nao tem participacao ativa no agregado "
-                        + agregadoFiltroId + " ao consultar objetivos de poupanca.");
+                throw new SecurityException("Só podes consultar os objetivos de um agregado a que pertences.");
             }
 
             List<ObjetivoPoupanca> resultado = new ArrayList<>();
@@ -242,16 +241,16 @@ public class ObjetivosPoupancaService {
         if (orcamentoDao == null) {
             return criarInterno(sessao, orcamento, descricao, valorAlvo, prazo);
         }
-        validarSessao(sessao, "criar objetivos de poupanca");
+        validarSessao(sessao, "criar objetivos de poupança");
         OrcamentoAnual guardado = exigirOrcamentoExistente(orcamento);
         return gravarComBloqueios(List.of(guardado), () -> criarInterno(sessao, guardado, descricao, valorAlvo, prazo));
     }
 
     private ObjetivoPoupanca criarInterno(Sessao sessao, OrcamentoAnual orcamento, String descricao,
                                           BigDecimal valorAlvo, LocalDate prazo) {
-        List<Participacao> atuais = participacoesAtuais(sessao, "criar objetivos de poupanca");
+        List<Participacao> atuais = participacoesAtuais(sessao, "criar objetivos de poupança");
         OrcamentoAnual orcamentoInterno = exigirOrcamentoValido(orcamento);
-        exigirGestor(atuais, orcamentoInterno.getAgregado(), "criar objetivos de poupanca");
+        exigirGestor(atuais, orcamentoInterno.getAgregado(), "criar objetivos de poupança");
 
         String descricaoLimpa = validarDescricao(descricao);
         BigDecimal valorValidado = validarValorAlvo(valorAlvo);
@@ -286,7 +285,7 @@ public class ObjetivosPoupancaService {
             BigDecimal novoValorAlvo,
             LocalDate novoPrazo
     ) {
-        String acao = "editar objetivos de poupanca";
+        String acao = "editar objetivos de poupança";
         validarSessao(sessao, acao);
         if (orcamentoDao == null) {
             editarInterno(sessao, exigirObjetivoExistente(objetivo), novoOrcamento, novaDescricao, novoValorAlvo, novoPrazo);
@@ -299,9 +298,9 @@ public class ObjetivosPoupancaService {
 
     private void editarInterno(Sessao sessao, ObjetivoPoupanca atual, OrcamentoAnual novoOrcamento,
                                String novaDescricao, BigDecimal novoValorAlvo, LocalDate novoPrazo) {
-        List<Participacao> atuais = participacoesAtuais(sessao, "editar objetivos de poupanca");
+        List<Participacao> atuais = participacoesAtuais(sessao, "editar objetivos de poupança");
         OrcamentoAnual orcamentoAtual = exigirOrcamentoValido(atual.getOrcamentoAnual());
-        exigirGestor(atuais, orcamentoAtual.getAgregado(), "editar objetivos de poupanca");
+        exigirGestor(atuais, orcamentoAtual.getAgregado(), "editar objetivos de poupança");
 
         OrcamentoAnual orcamentoDestino = exigirOrcamentoValido(novoOrcamento);
         if (!mesmoAgregado(orcamentoDestino.getAgregado(), orcamentoAtual.getAgregado())) {
@@ -325,7 +324,7 @@ public class ObjetivosPoupancaService {
 
     /** Ativa/desativa um objetivo (UC38). Só o Gestor. */
     public synchronized void alternarAtivo(Sessao sessao, ObjetivoPoupanca objetivo) {
-        String acao = "alterar o estado de objetivos de poupanca";
+        String acao = "alterar o estado de objetivos de poupança";
         validarSessao(sessao, acao);
         if (orcamentoDao == null) {
             alternarAtivoInterno(sessao, exigirObjetivoExistente(objetivo));
@@ -335,9 +334,9 @@ public class ObjetivosPoupancaService {
     }
 
     private void alternarAtivoInterno(Sessao sessao, ObjetivoPoupanca atual) {
-        List<Participacao> atuais = participacoesAtuais(sessao, "alterar o estado de objetivos de poupanca");
+        List<Participacao> atuais = participacoesAtuais(sessao, "alterar o estado de objetivos de poupança");
         OrcamentoAnual orcamento = exigirOrcamentoValido(atual.getOrcamentoAnual());
-        exigirGestor(atuais, orcamento.getAgregado(), "alterar o estado de objetivos de poupanca");
+        exigirGestor(atuais, orcamento.getAgregado(), "alterar o estado de objetivos de poupança");
 
         ObjetivoPoupanca candidato = new ObjetivoPoupanca(
                 atual.getId(),
@@ -407,10 +406,10 @@ public class ObjetivosPoupancaService {
             throw new SecurityException(SESSAO_INVALIDA + acao + ".");
         }
         if (!utilizador.isAtivo()) {
-            throw new SecurityException("Utilizador inativo sem permissao para " + acao + ".");
+            throw new SecurityException("A tua conta está inativa. Não podes " + acao + ".");
         }
         if (utilizador.isBloqueado()) {
-            throw new SecurityException("Utilizador bloqueado sem permissao para " + acao + ".");
+            throw new SecurityException("A tua conta está bloqueada. Não podes " + acao + ".");
         }
         if (orcamentoDao != null) {
             Utilizador guardado = new com.gestaofinanceira.dao.utilizador.UtilizadorDaoImpl()
@@ -433,7 +432,7 @@ public class ObjetivosPoupancaService {
         Long utilizadorId = validarSessao(sessao, acao).getId();
         List<Participacao> lidas = fonteParticipacoes.participacoesAtivasDe(utilizadorId);
         if (lidas == null) {
-            throw new IllegalStateException("A fonte de participacoes nao devolveu dados.");
+            throw new IllegalStateException("Não foi possível consultar os agregados da tua conta.");
         }
         List<Participacao> doUtilizador = new ArrayList<>();
         for (Participacao participacao : lidas) {
@@ -458,11 +457,11 @@ public class ObjetivosPoupancaService {
     private static void exigirGestor(List<Participacao> atuais, Agregado agregado, String acao) {
         Objects.requireNonNull(agregado, "O agregado e obrigatorio.");
         if (!agregado.isAtivo()) {
-            throw new IllegalStateException("O agregado selecionado esta desativado.");
+            throw new IllegalStateException("O agregado selecionado está desativado.");
         }
         Participacao participacao = participacaoNoAgregado(atuais, agregado.getId());
         if (participacao == null || !participacao.gestor()) {
-            throw new SecurityException("Acesso negado: apenas o Gestor do agregado pode " + acao + ".");
+            throw new SecurityException("Só o gestor do agregado pode " + acao + ".");
         }
     }
 
@@ -502,7 +501,7 @@ public class ObjetivosPoupancaService {
 
     private ObjetivoPoupanca exigirObjetivoExistente(ObjetivoPoupanca objetivo) {
         if (objetivo == null || objetivo.getId() == null) {
-            throw new IllegalArgumentException("Seleciona um objetivo na tabela.");
+            throw new IllegalArgumentException("Seleciona um objetivo.");
         }
         if (objetivoDao != null) {
             Optional<ObjetivoPoupanca> guardado = objetivoDao.procurarPorId(objetivo.getId());
@@ -538,30 +537,30 @@ public class ObjetivosPoupancaService {
     /** Lê o orçamento na fonte de confiança pelo ID recebido. */
     private OrcamentoAnual exigirOrcamentoExistente(OrcamentoAnual orcamento) {
         if (orcamento == null || orcamento.getId() == null) {
-            throw new IllegalArgumentException("Seleciona um orcamento anual valido.");
+            throw new IllegalArgumentException("Seleciona um orçamento anual válido.");
         }
         if (orcamentoDao != null) {
             Optional<OrcamentoAnual> guardado = orcamentoDao.procurarPorId(orcamento.getId());
             if (guardado.isPresent()) {
                 return guardado.get();
             }
-            throw new IllegalArgumentException("O orçamento anual indicado não existe na base de dados.");
+            throw new IllegalArgumentException("O orçamento anual indicado não existe.");
         }
         for (OrcamentoAnual interno : orcamentos) {
             if (interno.getId().equals(orcamento.getId())) {
                 return interno;
             }
         }
-        throw new IllegalArgumentException("O orcamento anual indicado nao existe na fonte de dados.");
+        throw new IllegalArgumentException("O orçamento anual indicado não existe.");
     }
 
     private OrcamentoAnual exigirOrcamentoValido(OrcamentoAnual orcamento) {
         OrcamentoAnual interno = exigirOrcamentoExistente(orcamento);
         if (!interno.isAtivo() || !interno.isEditavel()) {
-            throw new IllegalStateException("O orcamento anual selecionado esta inativo ou fechado.");
+            throw new IllegalStateException("O orçamento anual selecionado está inativo ou fechado.");
         }
         if (!interno.getAgregado().isAtivo()) {
-            throw new IllegalStateException("O agregado do orcamento anual selecionado esta desativado.");
+            throw new IllegalStateException("O agregado do orçamento anual selecionado está desativado.");
         }
         return interno;
     }
@@ -570,7 +569,7 @@ public class ObjetivosPoupancaService {
 
     private static OrcamentoAnual copiarOrcamento(OrcamentoAnual orcamento) {
         if (orcamento.getId() == null) {
-            throw new IllegalArgumentException("Os orcamentos anuais tem de ter identificador.");
+            throw new IllegalArgumentException("Os orçamentos anuais têm de ter identificador.");
         }
         return new OrcamentoAnual(
                 orcamento.getId(),
@@ -605,11 +604,11 @@ public class ObjetivosPoupancaService {
 
     private static String validarDescricao(String descricao) {
         if (descricao == null || descricao.isBlank()) {
-            throw new IllegalArgumentException("A descricao do objetivo e obrigatoria.");
+            throw new IllegalArgumentException("A descrição do objetivo é obrigatória.");
         }
         String limpa = descricao.trim();
         if (limpa.length() > DESCRICAO_MAX) {
-            throw new IllegalArgumentException("A descricao nao pode ter mais de " + DESCRICAO_MAX + " caracteres.");
+            throw new IllegalArgumentException("A descrição não pode ter mais de " + DESCRICAO_MAX + " caracteres.");
         }
         return limpa;
     }
@@ -617,26 +616,26 @@ public class ObjetivosPoupancaService {
     /** Positivo, no máximo 2 casas decimais e até DECIMAL(12,2). Recusa 1.001 em vez de arredondar. */
     private static BigDecimal validarValorAlvo(BigDecimal valor) {
         if (valor == null) {
-            throw new IllegalArgumentException("O valor alvo e obrigatorio.");
+            throw new IllegalArgumentException("O valor alvo é obrigatório.");
         }
         BigDecimal normalizado;
         try {
             normalizado = valor.setScale(CASAS_DECIMAIS, RoundingMode.UNNECESSARY);
         } catch (ArithmeticException e) {
-            throw new IllegalArgumentException("O valor alvo so pode ter " + CASAS_DECIMAIS + " casas decimais.", e);
+            throw new IllegalArgumentException("O valor alvo pode ter, no máximo, " + CASAS_DECIMAIS + " casas decimais.", e);
         }
         if (normalizado.signum() <= 0) {
             throw new IllegalArgumentException("O valor alvo tem de ser maior que zero.");
         }
         if (normalizado.compareTo(VALOR_MAXIMO) > 0) {
-            throw new IllegalArgumentException("O valor alvo nao pode ser superior a " + VALOR_MAXIMO + ".");
+            throw new IllegalArgumentException("O valor alvo não pode ser superior a " + VALOR_MAXIMO.toPlainString().replace('.', ',') + " €.");
         }
         return normalizado;
     }
 
     private static LocalDate validarPrazo(LocalDate prazo) {
         if (prazo == null) {
-            throw new IllegalArgumentException("O prazo do objetivo e obrigatorio.");
+            throw new IllegalArgumentException("O prazo do objetivo é obrigatório.");
         }
         return prazo;
     }

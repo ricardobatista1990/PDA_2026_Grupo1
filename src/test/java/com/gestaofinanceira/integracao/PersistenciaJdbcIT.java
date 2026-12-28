@@ -556,8 +556,18 @@ class PersistenciaJdbcIT {
         List<LinhaOrcamento> atuais = planos.consultarDetalhe(plano.getId());
         BigDecimal limite = new BigDecimal("80.00");
         List<LinhaOrcamento> previa = propostas.gerarEmPartesIguais(plano, atuais, limite, rubricas);
-        assertEquals(new BigDecimal("4800.60"), previa.get(0).getValorPrevisto());
-        assertEquals(new BigDecimal("4798.80"), previa.get(2).getValorPrevisto());
+        for (LinhaOrcamento linha : previa) assertEquals(new BigDecimal("4800.00"), linha.getValorPrevisto());
+        assertEquals(limite, previa.stream().map(LinhaOrcamento::getPercentagemRendimento)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        var rendimento = new LinhaOrcamento(plano, salario, new BigDecimal("319719.25"));
+        var metade = new BigDecimal("50");
+        var tres = propostas.gerarEmPartesIguais(plano, List.of(rendimento), metade, rubricas);
+        assertEquals(List.of(new BigDecimal("53286.55"), new BigDecimal("53286.54"), new BigDecimal("53286.54")),
+                tres.stream().map(LinhaOrcamento::getValorPrevisto).toList());
+        assertEquals(new BigDecimal("159859.63"), tres.stream().map(LinhaOrcamento::getValorPrevisto)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertThrows(IllegalArgumentException.class,
+                () -> propostas.gerarEmPartesIguais(plano, atuais, metade, List.of()));
         LinkedHashMap<Rubrica, BigDecimal> partes = new java.util.LinkedHashMap<Rubrica, BigDecimal>();
         partes.put(agua, new BigDecimal("15.50"));
         assertEquals(new BigDecimal("2790.00"),

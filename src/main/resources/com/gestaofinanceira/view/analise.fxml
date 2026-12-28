@@ -78,28 +78,27 @@
                         <Region HBox.hgrow="ALWAYS"/>
                     </HBox>
                     <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
-                        <HBox alignment="CENTER_LEFT"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="83% · Atenção" styleClass="caption, warning"/></HBox>
+                        <HBox alignment="CENTER_LEFT"><Label text="Habitação"/><Region HBox.hgrow="ALWAYS"/><Label text="83% · Aviso" styleClass="caption, warning"/></HBox>
                         <ProgressBar progress="0.83" maxWidth="Infinity" styleClass="warning"/>
                     </VBox>
                     <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
-                        <HBox alignment="CENTER_LEFT"><Label text="Alimentação"/><Region HBox.hgrow="ALWAYS"/><Label text="71% · Dentro do limite" styleClass="caption, positive"/></HBox>
+                        <HBox alignment="CENTER_LEFT"><Label text="Alimentação"/><Region HBox.hgrow="ALWAYS"/><Label text="71% · Normal" styleClass="caption, positive"/></HBox>
                         <ProgressBar progress="0.71" maxWidth="Infinity" styleClass="positive"/>
                     </VBox>
                     <VBox spacing="8" VBox.vgrow="ALWAYS" styleClass="budget-row">
-                        <HBox alignment="CENTER_LEFT"><Label text="Transportes"/><Region HBox.hgrow="ALWAYS"/><Label text="73% · Dentro do limite" styleClass="caption, positive"/></HBox>
+                        <HBox alignment="CENTER_LEFT"><Label text="Transportes"/><Region HBox.hgrow="ALWAYS"/><Label text="73% · Normal" styleClass="caption, positive"/></HBox>
                         <ProgressBar progress="0.73" maxWidth="Infinity" styleClass="positive"/>
                     </VBox>
                 </VBox>
                 <VBox id="forecast-alerts" GridPane.fillHeight="true" maxHeight="Infinity" GridPane.rowIndex="0" GridPane.columnIndex="2" spacing="16" styleClass="card, alert-panel">
                     <Label id="forecast-heading" text="Alertas e previsão" styleClass="section-title"/>
                     <Label text="Habitação · 83%" styleClass="warning"/>
-                    <Label text="Estás perto do limite de 900 €." wrapText="true" styleClass="caption, muted"/>
+                    <Label text="Estás perto do limite de 900,00 €." wrapText="true" styleClass="caption, muted"/>
                     <Region VBox.vgrow="ALWAYS"/>
                     <VBox spacing="6" styleClass="soft-summary">
-                        <Label text="Previsão de fim do mês" styleClass="caption, muted"/><Label text="2.144,12 €" styleClass="section-title"/>
+                        <Label text="Previsão de gastos para o fim do mês" wrapText="true" styleClass="caption, muted"/><Label text="2 144,12 €" styleClass="section-title"/>
                     </VBox>
-                    <Label text="Previsão: extrapolação da média diária até 30/11, dados de 17/11." wrapText="true" styleClass="caption, muted"/>
-                    <Button text="Simular um excesso" maxWidth="Infinity" styleClass="action-button"/>
+                    <Label text="Estimativa até 30/11 com base na média diária de gastos até 17/11." wrapText="true" styleClass="caption, muted"/>
                 </VBox>
                 <Button id="analysis-expand" GridPane.rowIndex="1" GridPane.columnSpan="3"
                         GridPane.halignment="CENTER" styleClass="text-link" visible="false" managed="false"/>

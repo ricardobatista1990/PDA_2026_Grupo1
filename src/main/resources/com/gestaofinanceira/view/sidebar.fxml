@@ -16,7 +16,7 @@
     <Label text="m." styleClass="logo, menu-short"/>
     <Region styleClass="logo-underline, menu-text"/>
     <Region prefHeight="58" styleClass="sidebar-brand-gap"/>
-    <Label text="AMBIENTE ATIVO" styleClass="side-caption, menu-text"/>
+    <Label id="context-caption" text="AMBIENTE ATIVO" styleClass="side-caption, menu-text"/>
     <Region prefHeight="12" styleClass="sidebar-context-gap"/>
     <VBox id="active-context" spacing="9" styleClass="active-context"
           accessibleRole="BUTTON" accessibleText="Ambiente ativo. Alternar entre Pessoal e Agregado."
@@ -30,7 +30,7 @@
         <Label id="context-subtitle" text="As minhas finanças" styleClass="side-caption, menu-text"/>
     </VBox>
     <Region prefHeight="33" styleClass="sidebar-section-gap"/>
-    <Label text="MENU PRINCIPAL" styleClass="side-caption, menu-text"/>
+    <Label id="menu-caption" text="MENU PRINCIPAL" styleClass="side-caption, menu-text"/>
     <Region prefHeight="17" styleClass="sidebar-menu-gap"/>
     <VBox spacing="13" styleClass="sidebar-menu">
         <HBox id="nav-dashboard" accessibleRole="BUTTON" accessibleText="Abrir visão geral" focusTraversable="true" alignment="CENTER_LEFT" spacing="14" styleClass="nav-item">

@@ -28,6 +28,11 @@ final class ValidacaoFormulario {
         if (emCorrecao) verificar(false);
     };
 
+    /** Para formulários curtos que mostram os erros apenas junto aos campos. */
+    ValidacaoFormulario() {
+        this(null);
+    }
+
     ValidacaoFormulario(Label estado) {
         this.estado = estado;
     }
@@ -80,8 +85,10 @@ final class ValidacaoFormulario {
             limparAviso();
             return true;
         }
-        aviso = erros == 1 ? mensagem : erros + " campos por corrigir. " + mensagem;
-        ControlosView.erro(estado, aviso);
+        if (estado != null) {
+            aviso = erros == 1 ? mensagem : erros + " campos por corrigir. " + mensagem;
+            ControlosView.erro(estado, aviso);
+        }
         if (avancar) focar(primeiro);
         return false;
     }

@@ -49,14 +49,14 @@ public class MotivoJustificacao implements EntidadeIdentificavel {
 
     public void setDesignacao(String designacao) {
         if (designacao == null) {
-            throw new IllegalArgumentException("A designacao do motivo e obrigatoria.");
+            throw new IllegalArgumentException("A designação do motivo é obrigatória.");
         }
         String limpa = designacao.trim();
         if (limpa.isEmpty()) {
-            throw new IllegalArgumentException("A designacao do motivo e obrigatoria.");
+            throw new IllegalArgumentException("A designação do motivo é obrigatória.");
         }
         if (limpa.length() > DESIGNACAO_MAX) {
-            throw new IllegalArgumentException("A designacao nao pode ter mais de " + DESIGNACAO_MAX + " carateres.");
+            throw new IllegalArgumentException("A designação não pode ter mais de " + DESIGNACAO_MAX + " caracteres.");
         }
         this.designacao = limpa;
     }
@@ -65,14 +65,14 @@ public class MotivoJustificacao implements EntidadeIdentificavel {
 
     public void setDescricao(String descricao) {
         if (descricao == null) {
-            throw new IllegalArgumentException("A descricao do motivo e obrigatoria.");
+            throw new IllegalArgumentException("A descrição do motivo é obrigatória.");
         }
         String limpa = descricao.trim();
         if (limpa.isEmpty()) {
-            throw new IllegalArgumentException("A descricao do motivo e obrigatoria.");
+            throw new IllegalArgumentException("A descrição do motivo é obrigatória.");
         }
         if (limpa.length() > DESCRICAO_MAX) {
-            throw new IllegalArgumentException("A descricao nao pode ter mais de " + DESCRICAO_MAX + " carateres.");
+            throw new IllegalArgumentException("A descrição não pode ter mais de " + DESCRICAO_MAX + " caracteres.");
         }
         this.descricao = limpa;
     }

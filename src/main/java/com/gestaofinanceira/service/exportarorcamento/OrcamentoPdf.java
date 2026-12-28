@@ -2,14 +2,17 @@ package com.gestaofinanceira.service.exportarorcamento;
 
 import com.gestaofinanceira.model.orcamento.LinhaOrcamento;
 import com.gestaofinanceira.model.orcamento.OrcamentoAnual;
+import com.gestaofinanceira.service.AmbienteExportacao;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -19,17 +22,28 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 
 /** Apresentação em A4 dos valores anuais e da repartição calculada pelo Model. */
 final class OrcamentoPdf {
-    private static final Color VERDE = new Color(0x005B55);
-    private static final Color TINTA = new Color(0x172E43);
-    private static final Color CINZA = new Color(0x506779);
-    private static final Color FUNDO = new Color(0xEFF6F4);
-
+    private static final int TOPO_TABELA = 680;
+    private static final Color TINTA = new Color(0x17191D);
+    private static final Color CINZA = new Color(0x59666F);
+    private final AmbienteExportacao ambiente;
+    private final NumberFormat montante = NumberFormat.getNumberInstance(Locale.forLanguageTag("pt-PT"));
     private final PDType0Font normal;
     private final PDType0Font destaque;
+    private final PDType0Font marca;
+    private final PDType0Font titulo;
 
-    private OrcamentoPdf(PDDocument documento) throws IOException {
+    private OrcamentoPdf(PDDocument documento, AmbienteExportacao ambiente) throws IOException {
+        this.ambiente = ambiente;
+        montante.setMinimumFractionDigits(2);
+        montante.setMaximumFractionDigits(2);
         normal = fonte(documento, "Inter-Regular");
         destaque = fonte(documento, "Inter-SemiBold");
+        marca = fonte(documento, "PlusJakartaSans-SemiBold");
+        titulo = fonte(documento, "Poppins-SemiBold");
+    }
+
+    private String valor(BigDecimal euros) {
+        return montante.format(euros).replace('\u00a0', ' ').replace('\u202f', ' ');
     }
 
     private static PDType0Font fonte(PDDocument documento, String nome) throws IOException {
@@ -40,21 +54,27 @@ final class OrcamentoPdf {
         }
     }
 
-    static byte[] gerar(OrcamentoAnual plano, List<LinhaOrcamento> linhas, boolean meses) throws IOException {
+    static byte[] gerar(OrcamentoAnual plano, List<LinhaOrcamento> linhas, boolean meses,
+                        AmbienteExportacao ambiente) throws IOException {
         try (PDDocument documento = new PDDocument(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-            OrcamentoPdf pdf = new OrcamentoPdf(documento);
+            OrcamentoPdf pdf = new OrcamentoPdf(documento, ambiente);
+            documento.getDocumentInformation().setTitle("Orçamento de " + plano.getAno() + " · " + ambiente.nome());
+            documento.getDocumentInformation().setCreator("margem.");
             int indice = 0;
             while (indice < linhas.size()) {
                 PDPage pagina = new PDPage(PDRectangle.A4);
                 documento.addPage(pagina);
                 try (PDPageContentStream folha = new PDPageContentStream(documento, pagina)) {
                     pdf.cabecalho(folha, plano, documento.getNumberOfPages(), meses);
-                    int y = 714;
+                    int y = TOPO_TABELA;
                     while (indice < linhas.size()) {
                         LinhaOrcamento linha = linhas.get(indice);
                         List<String> nome = pdf.dividirNome(linha.getRubrica().getNome());
                         int altura = (meses ? 118 : 40) + 15 * (nome.size() - 1);
-                        if (y - altura < 42) break;
+                        if (y - altura < 46) {
+                            if (y == TOPO_TABELA) throw new IOException("O nome da categoria não cabe numa página.");
+                            break;
+                        }
                         pdf.rubrica(folha, linha, nome, y, meses);
                         y -= altura;
                         indice++;
@@ -68,15 +88,26 @@ final class OrcamentoPdf {
 
     private void cabecalho(PDPageContentStream folha, OrcamentoAnual plano, int pagina, boolean meses)
             throws IOException {
-        texto(folha, destaque, 11, VERDE, 40, 794, "MARGEM");
-        direita(folha, normal, 10, CINZA, 555, 794, ExportarOrcamentoService.nomeEstado(plano));
-        texto(folha, destaque, 23, TINTA, 40, 758, "Orçamento de " + plano.getAno());
-        texto(folha, normal, 10, CINZA, 40, 738, meses
+        folha.setNonStrokingColor(ambiente.navegacao());
+        folha.addRect(0, 776, PDRectangle.A4.getWidth(), PDRectangle.A4.getHeight() - 776);
+        folha.fill();
+        texto(folha, marca, 22, Color.WHITE, 40, 806, "margem.");
+        folha.setNonStrokingColor(ambiente.acao());
+        folha.addRect(40, 790, 76, 3);
+        folha.fill();
+        direita(folha, destaque, 11, Color.WHITE, 555, 812, ambiente.nome());
+        direita(folha, normal, 10, Color.WHITE, 555, 794, ExportarOrcamentoService.estadoApresentacao(plano));
+
+        texto(folha, titulo, 21, TINTA, 40, 740, "Orçamento de " + plano.getAno());
+        texto(folha, normal, 10, CINZA, 40, 720, meses
                 ? "Valores anuais e repartição mensal em euros" : "Valores anuais em euros");
-        texto(folha, destaque, 9, CINZA, 50, 720, "Categoria");
-        texto(folha, destaque, 9, CINZA, 330, 720, "Tipo");
-        direita(folha, destaque, 9, CINZA, 545, 720, "Orçamentado (€)");
-        direita(folha, normal, 9, CINZA, 555, 28, "Página " + pagina);
+        texto(folha, destaque, 9, CINZA, 50, 690, "Tipo");
+        texto(folha, destaque, 9, CINZA, 153, 690, "Categoria");
+        direita(folha, destaque, 9, CINZA, 545, 690, "Orçamentado (€)");
+        folha.setNonStrokingColor(new Color(0xD9E2E8));
+        folha.addRect(40, 45, 515, 1);
+        folha.fill();
+        direita(folha, normal, 9, CINZA, 555, 26, "Página " + pagina);
     }
 
     private List<String> dividirNome(String nome) throws IOException {
@@ -96,13 +127,13 @@ final class OrcamentoPdf {
 
     private void rubrica(PDPageContentStream folha, LinhaOrcamento linha, List<String> nome, int y,
                          boolean meses) throws IOException {
-        folha.setNonStrokingColor(FUNDO);
+        folha.setNonStrokingColor(ambiente.fundo());
         folha.addRect(40, y - 15 * nome.size() - 13, 515, 15 * nome.size() + 13);
         folha.fill();
-        texto(folha, normal, 9, CINZA, 330, y - 18, linha.getRubrica().getTipoRubrica().getDesignacao());
-        direita(folha, destaque, 11, VERDE, 545, y - 18, FormatoCsv.dinheiro(linha.getValorPrevisto()) + " €");
+        texto(folha, normal, 9, CINZA, 50, y - 18, linha.getRubrica().getTipoRubrica().getDesignacao());
+        direita(folha, destaque, 11, ambiente.navegacao(), 545, y - 18, valor(linha.getValorPrevisto()) + " €");
         for (String parte : nome) {
-            texto(folha, destaque, 11, TINTA, 50, y - 18, parte);
+            texto(folha, destaque, 11, TINTA, 153, y - 18, parte);
             y -= 15;
         }
         if (!meses) return;
@@ -111,7 +142,7 @@ final class OrcamentoPdf {
             int coluna = 119 + (i % 6) * 85;
             int topo = y - 29 - (i / 6) * 36;
             direita(folha, normal, 8, CINZA, coluna, topo, ExportarOrcamentoService.mes(i));
-            direita(folha, normal, 9, TINTA, coluna, topo - 13, FormatoCsv.dinheiro(valores.get(i)));
+            direita(folha, normal, 9, TINTA, coluna, topo - 13, valor(valores.get(i)));
         }
     }
 

@@ -93,7 +93,7 @@ public final class PropostaOrcamento {
      * as primeiras, para a soma dar exatamente o valor a distribuir.
      *
      * <p>Exemplo: rendimentos de 18 000 €/ano, distribuir 80 % = 14 400 € por 3 categorias
-     * (Habitação, Supermercado, Lazer) → 4 800 € cada. Os outros 20 % ficam para poupança.
+     * (Habitação, Supermercado, Lazer) → 4 800 € cada. O restante mantém-se no saldo do orçamento.
      *
      * @param orcamento              orçamento em preparação (rascunho, ativo e aberto)
      * @param linhasExistentes       linhas que o orçamento já tem (tem de incluir os RENDIMENTOS)
@@ -113,15 +113,15 @@ public final class PropostaOrcamento {
 
         List<Rubrica> categorias = escolherCategorias(linhasExistentes, rubricasEscolhidas, todasAsRubricas);
 
-        BigDecimal totalADistribuir = rendimentoAnual.multiply(percentagem)
-                .divide(CEM, CASAS_DECIMAIS, RoundingMode.HALF_UP);
-        List<BigDecimal> valores = repartirEmPartesIguais(totalADistribuir, categorias.size());
-        BigDecimal percentagemPorCategoria = percentagem
-                .divide(BigDecimal.valueOf(categorias.size()), CASAS_DECIMAIS, RoundingMode.HALF_UP);
+        // A percentagem por categoria é indicativa. Arredondá-la antes de dividir os euros
+        // faria a última categoria receber menos, sobretudo com rendimentos elevados.
+        BigDecimal total = montanteADistribuir(rendimentoAnual, percentagem);
+        List<BigDecimal> valores = repartirEmPartesIguais(total, categorias.size());
+        List<BigDecimal> percentagens = repartirEmPartesIguais(percentagem, categorias.size());
 
         List<LinhaOrcamento> proposta = new ArrayList<>();
         for (int i = 0; i < categorias.size(); i++) {
-            proposta.add(new LinhaOrcamento(orcamento, categorias.get(i), valores.get(i), percentagemPorCategoria));
+            proposta.add(new LinhaOrcamento(orcamento, categorias.get(i), valores.get(i), percentagens.get(i)));
         }
         return List.copyOf(proposta);
     }
@@ -133,7 +133,7 @@ public final class PropostaOrcamento {
      * a soma das percentagens das rubricas não pode ultrapassar a percentagem a distribuir.
      *
      * <p>Exemplo: rendimentos de 18 000 €/ano, distribuir 80 %: Habitação 30 % → 5 400 €,
-     * Supermercado 20 % → 3 600 €, Lazer 30 % → 5 400 €. Os outros 20 % ficam para poupança.
+     * Supermercado 20 % → 3 600 €, Lazer 30 % → 5 400 €. O restante mantém-se no saldo do orçamento.
      *
      * @param percentagensPorRubrica rubrica de gasto → percentagem do rendimento (maior que 0)
      * @return as novas linhas de gasto, pela ordem do mapa recebido, ainda não gravadas
@@ -247,6 +247,11 @@ public final class PropostaOrcamento {
             throw new IllegalArgumentException("Não há categorias de gastos disponíveis para distribuir.");
         }
         return categorias;
+    }
+
+    /** Converte a percentagem do rendimento anual em euros, arredondando o total uma única vez. */
+    public static BigDecimal montanteADistribuir(BigDecimal rendimentoAnual, BigDecimal percentagem) {
+        return rendimentoAnual.multiply(percentagem).divide(CEM, CASAS_DECIMAIS, RoundingMode.HALF_UP);
     }
 
     /** Divide em partes iguais; os cêntimos que sobram vão para as primeiras partes. */

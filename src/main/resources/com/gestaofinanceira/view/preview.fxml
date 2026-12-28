@@ -80,7 +80,7 @@
                         <StackPane styleClass="transaction-icon"><ImageView fitWidth="24" fitHeight="24" preserveRatio="true"><Image url="@icons/alimentacao.png"/></ImageView></StackPane>
                         <VBox spacing="4">
                             <Label text="Mercado Central" styleClass="small"/>
-                            <Label text="17 nov · Alimentação" styleClass="caption"/>
+                            <Label text="17/11/2026 · Alimentação" styleClass="caption"/>
                         </VBox>
                         <Region HBox.hgrow="ALWAYS"/>
                         <Label text="−42,50 €" minWidth="0" maxWidth="Infinity" wrapText="true" styleClass="transaction-value"/>
@@ -89,10 +89,10 @@
                         <StackPane styleClass="transaction-icon"><ImageView fitWidth="24" fitHeight="24" preserveRatio="true"><Image url="@icons/salario.png"/></ImageView></StackPane>
                         <VBox spacing="4">
                             <Label text="Salário" styleClass="small"/>
-                            <Label text="15 nov · Trabalho" styleClass="caption"/>
+                            <Label text="15/11/2026 · Trabalho" styleClass="caption"/>
                         </VBox>
                         <Region HBox.hgrow="ALWAYS"/>
-                        <Label text="+1.200,00 €" minWidth="0" maxWidth="Infinity" wrapText="true" styleClass="transaction-value, positive"/>
+                        <Label text="+1 200,00 €" minWidth="0" maxWidth="Infinity" wrapText="true" styleClass="transaction-value, positive"/>
                     </HBox>
                     <Region VBox.vgrow="ALWAYS"/>
                     <Button id="go-movements" text="Ver todos os movimentos" wrapText="true" maxWidth="Infinity" styleClass="outline-button"/>

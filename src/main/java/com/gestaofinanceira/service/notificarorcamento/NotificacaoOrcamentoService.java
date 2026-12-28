@@ -70,7 +70,7 @@ public class NotificacaoOrcamentoService {
         if (definicao.getId() == null || edicao.getId() == null || eliminacao.getId() == null
                 || definicao.getId().equals(edicao.getId()) || definicao.getId().equals(eliminacao.getId())
                 || edicao.getId().equals(eliminacao.getId())) {
-            throw new IllegalArgumentException("É necessário um template distinto para cada evento do orçamento.");
+            throw new IllegalArgumentException("É necessário um modelo distinto para cada evento do orçamento.");
         }
         return new NotificacaoOrcamentoService(notificacoes, definicao, edicao, eliminacao);
     }
@@ -135,10 +135,10 @@ public class NotificacaoOrcamentoService {
 
     private static void validarTemplate(TemplateNotificacao template, String situacao) {
         if (template == null) {
-            throw new IllegalArgumentException("O template de " + situacao + " do orçamento é obrigatório.");
+            throw new IllegalArgumentException("O modelo de " + situacao + " do orçamento é obrigatório.");
         }
         if (template.getTipoNotificacao() == null) {
-            throw new IllegalArgumentException("O template de " + situacao + " tem de ter um tipo de notificação.");
+            throw new IllegalArgumentException("O modelo de " + situacao + " tem de ter um tipo de notificação.");
         }
     }
 

@@ -23,7 +23,7 @@
                         </VBox>
                         <Button id="recovery-send" text="Enviar código" maxWidth="Infinity" styleClass="action-button"/>
                         <Label id="recovery-status" text="" wrapText="true" maxWidth="Infinity" styleClass="auth-status"/>
-                        <Button id="go-entrar" text="Voltar a iniciar sessão" maxWidth="Infinity" styleClass="text-link"/>
+                        <Button id="go-entrar" text="Voltar ao início de sessão" maxWidth="Infinity" styleClass="text-link"/>
                     </VBox>
                 </VBox>
             </GridPane>

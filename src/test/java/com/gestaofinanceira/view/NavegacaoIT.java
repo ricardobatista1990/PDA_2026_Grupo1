@@ -271,44 +271,147 @@ class NavegacaoIT {
                 && texto.isVisible() && texto.getText().equals(senha.getText()));
     }
 
+    private void verificarVoltarDistribuicao(PropostasController propostas, String origem, String rotulo) throws Exception {
+        CompletableFuture<String> rota = new CompletableFuture<>();
+        BorderPane vista = carregar("proposta-criar", v -> propostas.ligar(v, "proposta-criar", origem, rota::complete));
+        naInterface(() -> {
+            Button voltar = (Button) vista.lookup("#distribution-back");
+            assertEquals(rotulo, voltar.getText());
+            assertEquals(2, vista.lookupAll(".page-body .button").stream()
+                    .filter(n -> n instanceof Button b && b.isManaged() && b.isVisible()).count());
+            ((TextField) vista.lookup("#distribution-percent")).setText("10");
+            ((CheckBox) vista.lookup("#distribution-categories .check-box")).fire();
+            assertFalse(vista.lookup("#distribution-save").isDisabled());
+            voltar.fire();
+            return null;
+        });
+        assertEquals(origem, rota.get(5, TimeUnit.SECONDS));
+    }
+
     private void verificarCamposProposta(ContaController conta) throws Exception {
         var grupo = conta.servicos().agregados().criarAgregadoPersistido("Proposta de teste");
-        conta.servicos().orcamentos.criarOrcamento(grupo.getAgregado().getId(), LocalDate.now().getYear());
+        var servico = conta.servicos().orcamentos;
+        int ano = LocalDate.now().getYear();
+        Long casa = grupo.getAgregado().getId();
+        Long plano = servico.criarOrcamento(casa, ano).getId();
+        Long vazio = servico.criarOrcamento(casa, ano + 1).getId();
+        RubricaDaoImpl dao = new RubricaDaoImpl();
+        Rubrica agua = dao.procurarPorNome("Água").orElseThrow();
+        Rubrica salario = dao.procurarPorNome("Salário").orElseThrow();
+        for (int i = 1; i <= 9; i++) dao.inserir(new Rubrica("Opção " + i, agua.getTipoRubrica()));
+        servico.adicionarLinha(plano, salario.getId(), new java.math.BigDecimal("319719.25"));
+        servico.adicionarLinha(plano, agua.getId(), new java.math.BigDecimal("84225.68"));
         MovimentosController movimentos = new MovimentosController(conta);
         movimentos.selecionarAgregado(grupo.getMembroGestor());
-        PropostasController propostas = new PropostasController(movimentos, new OrcamentosController(movimentos));
-        BorderPane vista = carregar("proposta-criar", v -> propostas.ligar(v, "proposta-criar", e -> fail(e)));
+        OrcamentosController editor = new OrcamentosController(movimentos);
+        PropostasController propostas = new PropostasController(movimentos, editor);
+        CompletableFuture<String> destino = new CompletableFuture<>();
+        CompletableFuture<String> rota = new CompletableFuture<>();
+        BorderPane lista = carregar("propostas", v -> propostas.ligar(v, "propostas", "budget", rota::complete));
         naInterface(() -> {
-            Node corpo = vista.lookup(".page-body");
-            TextField total = (TextField) corpo.lookup(".text-field");
-            List<CheckBox> opcoes = corpo.lookupAll(".check-box").stream().map(CheckBox.class::cast).toList();
-            List<TextField> parcelas = corpo.lookupAll(".text-field").stream().map(TextField.class::cast)
-                    .filter(c -> "%".equals(c.getPromptText())).toList();
-            corpo.lookupAll(".button").stream().map(Button.class::cast)
-                    .filter(b -> "Pré-visualizar proposta".equals(b.getText())).findFirst().orElseThrow().fire();
-            assertEquals(2, corpo.lookupAll(".input-invalid").size());
-            assertSame(total, vista.getScene().getFocusOwner());
-            total.setText("65");
+            ComboBox<?> anos = (ComboBox<?>) lista.lookup("#draft-year");
+            assertEquals(2, anos.getItems().size());
+            assertEquals(String.valueOf(ano), anos.getValue());
+            assertEquals(1, lista.lookupAll("#draft-open").size());
+            anos.getSelectionModel().select(anos.getItems().indexOf(String.valueOf(ano + 1)));
+            ((Button) lista.lookup("#draft-open")).fire();
+            return null;
+        });
+        assertEquals("orcamento-detalhe", rota.get(5, TimeUnit.SECONDS));
+        assertEquals(ano + 1, editor.anoSelecionado());
+        editor.selecionarAno(ano);
+        verificarVoltarDistribuicao(propostas, "budget", "Voltar ao resumo");
+        verificarVoltarDistribuicao(propostas, "orcamento-detalhe", "Voltar ao rascunho");
+        assertEquals(2, servico.consultarDetalhe(plano).size());
+        BorderPane vista = carregar("proposta-criar", v -> propostas.ligar(v, "proposta-criar", "orcamento-detalhe", destino::complete));
+        naInterface(() -> {
+            ComboBox<Integer> anos = editor.escolha(vista, "proposal-year");
+            assertEquals(ano, anos.getValue());
+            TextField total = (TextField) vista.lookup("#distribution-percent");
+            Button adicionar = (Button) vista.lookup("#distribution-save");
+            assertTrue(adicionar.isDisabled());
+            List<CheckBox> opcoes = vista.lookupAll("#distribution-categories .check-box")
+                    .stream().map(CheckBox.class::cast).toList();
+            assertTrue(opcoes.stream().noneMatch(c -> c.getText().equals("Água") || c.getText().equals("Salário")));
+            List<TextField> parcelas = vista.lookupAll("#distribution-categories .text-field")
+                    .stream().map(TextField.class::cast).toList();
+            TextField pesquisa = (TextField) vista.lookup("#distribution-search");
+            pesquisa.setText("opcao 9");
+            assertEquals(1, vista.lookupAll("#distribution-categories .check-box").size());
+            CheckBox resultado = (CheckBox) vista.lookup("#distribution-categories .check-box");
+            assertEquals("Opção 9", resultado.getText());
+            resultado.fire();
+            pesquisa.setText("nada");
+            assertSame(resultado, vista.lookup("#distribution-categories .check-box"));
+            resultado.fire();
+            assertNull(vista.lookup("#distribution-categories .check-box"));
+            pesquisa.clear();
+            assertEquals(opcoes.size(), vista.lookupAll("#distribution-categories .check-box").size());
+            CheckBox individual = (CheckBox) vista.lookup("#distribution-individual");
+            assertFalse(individual.isSelected());
+            total.setText("50");
+            assertTrue(((Label) vista.lookup("#distribution-amount")).getText()
+                    .contains(editor.moeda(new java.math.BigDecimal("159859.63"))));
             opcoes.get(0).fire();
+            assertFalse(adicionar.isDisabled());
             opcoes.get(1).fire();
-            opcoes.get(2).fire();
+            assertTrue(temValor(vista, "distribution-new", editor.moeda(new java.math.BigDecimal("79929.82"))));
+            assertTrue(temValor(vista, "distribution-new", editor.moeda(new java.math.BigDecimal("79929.81"))));
+            individual.fire();
+            assertTrue(adicionar.isDisabled());
+            assertTrue(((Label) vista.lookup("#distribution-status")).getText().contains(opcoes.get(0).getText()));
+            assertTrue(temValor(vista, "distribution-added", "—"));
+            assertTrue(vista.lookupAll(".distribution-share").stream().allMatch(n -> !n.isManaged()));
+            parcelas.get(0).setText("10");
+            parcelas.get(1).setText("20");
+            assertTrue(temValor(vista, "distribution-added", "+ " + editor.moeda(new java.math.BigDecimal("95915.78"))));
+            total.setText("65");
             parcelas.get(0).setText("25,");
             parcelas.get(1).setText("101");
-            corpo.lookupAll(".button").stream().map(Button.class::cast)
-                    .filter(b -> "Distribuir por categoria".equals(b.getText())).findFirst().orElseThrow().fire();
-            assertEquals(2, corpo.lookupAll(".input-invalid").size());
-            assertFalse(vista.isDisabled());
-            opcoes.get(0).fire();
-            assertTrue(corpo.lookupAll(".input-invalid").isEmpty());
-            opcoes.get(0).fire();
+            assertEquals(2, vista.lookupAll(".input-invalid").size());
+            assertTrue(adicionar.isDisabled());
+            individual.fire();
+            assertTrue(vista.lookupAll(".input-invalid").isEmpty());
+            assertFalse(adicionar.isDisabled());
+            individual.fire();
             assertEquals("25,", parcelas.get(0).getText());
             parcelas.get(0).setText("30");
             parcelas.get(1).setText("40");
             assertTrue(total.getStyleClass().contains("input-invalid"));
             parcelas.get(1).setText("35");
-            assertTrue(corpo.lookupAll(".input-invalid").isEmpty());
+            assertTrue(vista.lookupAll(".input-invalid").isEmpty());
+            assertEquals(2, vista.lookupAll("#distribution-new .data-row").size());
+            individual.fire();
+            opcoes.get(1).fire();
+            total.setText("100");
+            assertNotNull(vista.lookup("#distribution-balance.deficit"));
+            total.setText("50");
+            assertNotNull(vista.lookup("#distribution-balance.surplus"));
+            assertTrue(temValor(vista, "distribution-added", "+ " + editor.moeda(new java.math.BigDecimal("159859.63"))));
+            assertTrue(temValor(vista, "distribution-balance", editor.moeda(new java.math.BigDecimal("75633.94"))));
+            ComboBox<?> periodo = (ComboBox<?>) vista.lookup("#distribution-period");
+            periodo.getSelectionModel().select(1);
+            assertFalse(temValor(vista, "distribution-new", editor.moeda(new java.math.BigDecimal("159859.63"))));
+            assertTrue(temValor(vista, "distribution-balance", editor.moeda(new java.math.BigDecimal("75633.94"))));
+            anos.setValue(ano + 1);
+            assertNull(vista.lookup("#distribution-save"));
+            anos.setValue(ano);
+            assertEquals("50", ((TextField) vista.lookup("#distribution-percent")).getText());
+            assertFalse(adicionar.isDisabled());
             return null;
         });
+        assertEquals(2, servico.consultarDetalhe(plano).size());
+        naInterface(() -> { ((Button) vista.lookup("#distribution-save")).fire(); return null; });
+        assertEquals("orcamento-detalhe", destino.get(5, TimeUnit.SECONDS));
+        var finais = servico.consultarDetalhe(plano);
+        assertEquals(3, finais.size());
+        assertEquals(new java.math.BigDecimal("244085.31"), servico.calcularResumo(finais).totalGastos());
+        assertTrue(finais.stream().anyMatch(l -> new java.math.BigDecimal("50.00").equals(l.getPercentagemRendimento())));
+        assertTrue(servico.consultarDetalhe(vazio).isEmpty());
+    }
+
+    private boolean temValor(BorderPane vista, String painel, String valor) {
+        return vista.lookupAll("#" + painel + " .label").stream().anyMatch(n -> ((Label) n).getText().equals(valor));
     }
 
     private void verificarRubricas() throws Exception {
@@ -405,9 +508,9 @@ class NavegacaoIT {
                 .anyMatch(n -> "Inativa".equals(((Label) n).getText())));
         verificarCatalogoAoEntrar(movimentos, orcamentos, false);
         PropostasController propostas = new PropostasController(movimentos, orcamentos);
-        BorderPane lista = carregar("propostas", v -> propostas.ligar(v, "propostas", e -> {}));
+        BorderPane lista = carregar("propostas", v -> propostas.ligar(v, "propostas", "budget", e -> {}));
         assertTrue(naInterface(() -> lista.lookupAll(".button").stream()
-                .anyMatch(n -> n instanceof Button b && b.getText().contains("Rever proposta"))));
+                .anyMatch(n -> n instanceof Button b && b.getText().contains("Abrir rascunho"))));
         servico.confirmarOrcamento(plano.getId());
         new MovimentoService(auth).registarMovimento(casa, agua, new java.math.BigDecimal("13.20"),
                 java.time.LocalDate.now(), "Fatura", "Loja", true);
@@ -468,6 +571,7 @@ class NavegacaoIT {
         BorderPane vista = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, e -> fail(e)));
         TextField valor = naInterface(() -> (TextField) vista.lookup("#budget-line-value"));
         naInterface(() -> {
+            assertNull(vista.lookup("#budget-distribute"), "O rascunho é pessoal.");
             assertEquals("120,00", valor.getText());
             valor.setText("144,00");
             valor.fireEvent(new javafx.event.ActionEvent());
@@ -574,6 +678,64 @@ class NavegacaoIT {
             return null;
         });
         verificarRecuperacaoDoRascunho(conta, casa, categoria);
+        verificarAtalhoDistribuicao(conta, categoria);
+    }
+
+    private void verificarAtalhoDistribuicao(ContaController conta, Rubrica categoria) throws Exception {
+        var grupo = conta.servicos().agregados().criarAgregadoPersistido("Teste de distribuição");
+        Long casa = grupo.getAgregado().getId();
+        int ano = LocalDate.now().getYear();
+        OrcamentoService planos = conta.servicos().orcamentos;
+        Long confirmado = planos.criarOrcamento(casa, ano).getId();
+        planos.adicionarLinha(confirmado, categoria.getId(), new java.math.BigDecimal("120.00"));
+        planos.confirmarOrcamento(confirmado);
+        planos.criarOrcamento(casa, ano + 1);
+        MovimentosController movimentos = new MovimentosController(conta);
+        movimentos.selecionarAgregado(grupo.getMembroGestor());
+        OrcamentosController editor = new OrcamentosController(movimentos);
+        BorderPane bloqueado = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, e -> fail(e)));
+        assertNull(naInterface(() -> bloqueado.lookup("#budget-distribute")));
+
+        CompletableFuture<String> rota = new CompletableFuture<>();
+        BorderPane resumo = carregar("orcamento", v -> editor.ligarResumo(v, rota::complete));
+        assertNull(naInterface(() -> resumo.lookup("#budget-distribute")));
+        for (int destino : new int[]{ano + 1, ano, ano + 1}) {
+            naInterface(() -> {
+                editor.<Integer>escolha(resumo, "budget-year").setValue(destino);
+                return null;
+            });
+            aguardar(() -> resumo.lookup("#page-load-status") == null);
+            naInterface(() -> {
+                assertEquals(destino, editor.anoSelecionado());
+                assertEquals(destino == ano ? 0 : 1, resumo.lookupAll("#budget-distribute").size());
+                return null;
+            });
+        }
+        naInterface(() -> {
+            assertEquals("Editar rascunho", ((Button) resumo.lookup("#go-orcamento-detalhe")).getText());
+            assertEquals("Rascunhos e propostas", ((Button) resumo.lookup("#go-propostas")).getText());
+            for (int largura : new int[]{790, 1000, 1200}) {
+                new LayoutResponsivo().atualizar(resumo, "budget", largura);
+                assertTrue(GridPane.getRowIndex(resumo.lookup("#annual-plan"))
+                        <= GridPane.getRowIndex(resumo.lookup("#budget-execution")));
+            }
+            ((Button) resumo.lookup("#budget-distribute")).fire();
+            return null;
+        });
+        assertEquals("proposta-criar", rota.get(5, TimeUnit.SECONDS));
+
+        CompletableFuture<String> atalho = new CompletableFuture<>();
+        BorderPane detalhe = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, atalho::complete));
+        naInterface(() -> {
+            assertNull(detalhe.lookup("#go-propostas"));
+            assertNotNull(detalhe.lookup("#budget-import"));
+            Button botao = (Button) detalhe.lookup("#budget-distribute");
+            assertTrue(botao.isVisible() && botao.isManaged());
+            assertEquals(ano + 1, editor.anoSelecionado());
+            botao.fire();
+            return null;
+        });
+        assertEquals("proposta-criar", atalho.get(5, TimeUnit.SECONDS));
     }
 
     private void verificarRecuperacaoDoRascunho(ContaController conta, Agregado casa, Rubrica categoria) throws Exception {
@@ -618,11 +780,17 @@ class NavegacaoIT {
 
         PropostasController propostas = new PropostasController(movimentos, editor);
         CompletableFuture<String> atalho = new CompletableFuture<>();
-        BorderPane lista = carregar("propostas", v -> propostas.ligar(v, "propostas", atalho::complete));
+        BorderPane lista = carregar("propostas", v -> propostas.ligar(v, "propostas", "budget", atalho::complete));
         naInterface(() -> {
             editor.selecionarAno(ano - 1);
-            lista.lookupAll(".button").stream().filter(Button.class::isInstance).map(Button.class::cast)
-                    .filter(b -> b.getText().contains(ano + " · Abrir rascunho desativado")).findFirst().orElseThrow().fire();
+            if (lista.lookup("#draft-year") instanceof ComboBox<?> anos) {
+                int indice = anos.getItems().indexOf(ano + " · desativado");
+                assertTrue(indice >= 0);
+                anos.getSelectionModel().select(indice);
+            } else {
+                assertTrue(temValor(lista, "draft-open-row", ano + " · desativado"));
+            }
+            ((Button) lista.lookup("#draft-open")).fire();
             return null;
         });
         assertEquals("orcamento-detalhe", atalho.get(5, TimeUnit.SECONDS));
@@ -840,7 +1008,10 @@ class NavegacaoIT {
 
     private void verificarMetas(ContaController conta) throws Exception {
         MovimentosController movimentos = new MovimentosController(conta);
-        BorderPane vista = carregar("objetivos", movimentos::ligarPoupanca);
+        BorderPane vista = carregar("objetivos", v -> {
+            ValidacaoCampos.configurarData(v, "goal-deadline", null);
+            movimentos.ligarPoupanca(v);
+        });
         naInterface(() -> {
             Button nova = (javafx.scene.control.Button) vista.lookup("#goal-new");
             Node formulario = vista.lookup("#create-goal");
@@ -853,6 +1024,22 @@ class NavegacaoIT {
             nova.fire();
             assertTrue(formulario.isVisible());
             assertFalse(nova.isManaged());
+            ((Button) vista.lookup("#goal-save")).fire();
+            assertEquals(3, formulario.lookupAll(".input-error-message").stream().filter(Node::isVisible).count());
+            assertEquals("Orçamento de " + LocalDate.now().getYear(), ((Label) vista.lookup("#goal-status")).getText());
+            ((TextField) vista.lookup("#goal-description")).setText("Viagem");
+            DatePicker prazo = (DatePicker) vista.lookup("#goal-deadline");
+            prazo.getEditor().setText("31/02/2028");
+            assertTrue(prazo.getStyleClass().contains("input-invalid"));
+            prazo.getEditor().setText("31/12/" + (LocalDate.now().getYear() + 1));
+            assertEquals(1, formulario.lookupAll(".input-error-message").stream().filter(Node::isVisible).count());
+            ((TextField) vista.lookup("#goal-target")).setText("250,50");
+            assertTrue(formulario.lookupAll(".input-invalid").isEmpty());
+            ((TextField) vista.lookup("#goal-target")).clear();
+            ((Button) vista.lookup("#goal-save")).fire();
+            ((Button) vista.lookup("#goal-cancel")).fire();
+            nova.fire();
+            assertTrue(formulario.lookupAll(".input-invalid").isEmpty());
             ((javafx.scene.control.Button) vista.lookup("#goal-cancel")).fire();
             assertFalse(formulario.isManaged());
             assertTrue(nova.isVisible());
@@ -1587,7 +1774,8 @@ class NavegacaoIT {
             assertTrue(meses.isManaged());
             assertTrue(((Label) analise.lookup("#page-subtitle")).getText().startsWith("abril "));
             assertEquals(1, analise.lookupAll("#execution-state").size());
-            assertTrue(((Label) analise.lookup("#execution-year")).getText().endsWith("-04"));
+            assertEquals(((Label) analise.lookup("#page-subtitle")).getText().split(" · ")[0],
+                    ((Label) analise.lookup("#execution-year")).getText());
             meses.getSelectionModel().selectFirst();
             ((Button) analise.lookup("#go-fecho")).fire();
             assertEquals(6, grafico.getData().get(0).getData().size());
@@ -1597,6 +1785,7 @@ class NavegacaoIT {
         naInterface(() -> {
             ComboBox<?> periodos = (ComboBox<?>) fechoAnalise.lookup("#close-period");
             assertEquals(java.time.YearMonth.now().withMonth(1), periodos.getValue());
+            assertEquals("janeiro " + LocalDate.now().getYear(), periodoSelecionado(periodos));
             periodos.getSelectionModel().selectFirst();
             return null;
         });
@@ -1853,14 +2042,14 @@ class NavegacaoIT {
         MovimentosController movimentos = new MovimentosController(convidado);
         PropostasController propostas = new PropostasController(movimentos, new OrcamentosController(movimentos));
         CompletableFuture<String> destino = new CompletableFuture<>();
-        BorderPane lista = carregar("propostas", v -> propostas.ligar(v, "propostas", destino::complete));
+        BorderPane lista = carregar("propostas", v -> propostas.ligar(v, "propostas", "budget", destino::complete));
         naInterface(() -> {
             lista.lookupAll(".button").stream().filter(Button.class::isInstance).map(Button.class::cast)
-                    .filter(b -> b.getText().equals(casa.getNome() + " · " + plano.getAno())).findFirst().orElseThrow().fire();
+                    .filter(b -> b.getText().equals("Ver proposta · " + casa.getNome() + " · " + plano.getAno())).findFirst().orElseThrow().fire();
             return null;
         });
         assertEquals("proposta-detalhe", destino.get(5, TimeUnit.SECONDS));
-        BorderPane detalhe = carregar("proposta-detalhe", v -> propostas.ligar(v, "proposta-detalhe", e -> {}));
+        BorderPane detalhe = carregar("proposta-detalhe", v -> propostas.ligar(v, "proposta-detalhe", "propostas", e -> {}));
         aguardar(() -> detalhe.lookup("#proposal-actions .button") != null);
         naInterface(() -> {
             Node corpo = detalhe.lookup(".page-body");
@@ -1871,13 +2060,23 @@ class NavegacaoIT {
             assertEquals(1, corpo.lookupAll(".combo-box").size());
             ComboBox<?> periodo = (ComboBox<?>) corpo.lookup(".combo-box");
             assertEquals(13, periodo.getItems().size());
-            assertTrue(corpo.lookupAll(".label").stream()
-                    .anyMatch(n -> ((Label) n).getText().startsWith(categoria.getNome() + " · 360,00")));
+            assertEquals("Janeiro", periodo.getItems().get(1));
+            verificarLinhaProposta(corpo, categoria.getNome(), "360,00");
             periodo.getSelectionModel().select(1);
-            assertTrue(corpo.lookupAll(".label").stream()
-                    .anyMatch(n -> ((Label) n).getText().startsWith(categoria.getNome() + " · 30,00")));
+            verificarLinhaProposta(corpo, categoria.getNome(), "30,00");
             return null;
         });
+    }
+
+    private static <T> String periodoSelecionado(ComboBox<T> seletor) {
+        return seletor.getConverter().toString(seletor.getValue());
+    }
+
+    private static void verificarLinhaProposta(Node corpo, String categoria, String valor) {
+        assertTrue(corpo.lookupAll(".budget-row").stream().anyMatch(linha -> {
+            List<String> campos = linha.lookupAll(".label").stream().map(no -> ((Label) no).getText()).toList();
+            return campos.contains(categoria) && campos.stream().anyMatch(c -> c.startsWith(valor) && c.endsWith("€"));
+        }));
     }
 
     private void verificarConviteInfantil(ContaController gestor, Agregado casa) throws Exception {
@@ -1899,7 +2098,8 @@ class NavegacaoIT {
                     .map(no -> ((Button) no).getText()).toList();
             assertTrue(acoes.contains("Aceitar"));
             assertTrue(acoes.contains("Recusar"));
-            assertFalse(acoes.contains("Propostas de orçamento"));
+            assertFalse(acoes.contains("Rascunhos e propostas"));
+            assertFalse(acoes.contains("Propostas recebidas"));
             assertNotNull(vista.lookup(".invite-received"));
             assertNull(vista.lookup(".entry-awaiting-budget"));
             assertNull(vista.lookup(".entry-review-budget"));

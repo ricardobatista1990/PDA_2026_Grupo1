@@ -114,13 +114,13 @@ public class DespesaDividida implements EntidadeIdentificavel {
     // Guarda uma percentagem válida entre zero e cem.
     public void setPercentagem(BigDecimal percentagem) {
         if (percentagem == null) {
-            throw new IllegalArgumentException("A percentagem da divisão não pode ser nula.");
+            throw new IllegalArgumentException("A percentagem da divisão é obrigatória.");
         }
         if (percentagem.compareTo(BigDecimal.ZERO) <= 0 || percentagem.compareTo(CEM) > 0) {
-            throw new IllegalArgumentException("A percentagem da divisão deve ser superior a 0 e inferior ou igual a 100.");
+            throw new IllegalArgumentException("A percentagem da divisão tem de ser superior a 0 % e não pode ultrapassar 100 %.");
         }
         if (percentagem.stripTrailingZeros().scale() > 2 || percentagem.compareTo(new BigDecimal("100")) > 0) {
-            throw new IllegalArgumentException("O campo percentagem excede o limite ou a precisão permitida.");
+            throw new IllegalArgumentException("A percentagem da divisão pode ter, no máximo, duas casas decimais.");
         }
         this.percentagem = percentagem;
     }
@@ -133,13 +133,13 @@ public class DespesaDividida implements EntidadeIdentificavel {
     // Guarda um valor monetário positivo.
     public void setValor(BigDecimal valor) {
         if (valor == null) {
-            throw new IllegalArgumentException("O valor da parcela dividida não pode ser nulo.");
+            throw new IllegalArgumentException("O valor da parcela é obrigatório.");
         }
         if (valor.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("O valor monetário imputado deve ser estritamente superior a zero.");
+            throw new IllegalArgumentException("O valor da parcela tem de ser maior que zero.");
         }
         if (valor.stripTrailingZeros().scale() > 2 || valor.compareTo(new BigDecimal("9999999999.99")) > 0) {
-            throw new IllegalArgumentException("O campo valor excede o limite ou a precisão permitida.");
+            throw new IllegalArgumentException("Verifica o valor da parcela. O máximo é 9 999 999 999,99 € e só podes usar duas casas decimais.");
         }
         this.valor = valor;
     }

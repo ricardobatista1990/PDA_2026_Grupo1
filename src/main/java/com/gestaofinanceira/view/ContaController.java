@@ -211,8 +211,8 @@ final class ContaController {
         }
         if (emailRegistado != null) {
             email.setText(emailRegistado);
-            estado.setText(persistencia ? "Conta guardada. Introduz a palavra-passe para entrar."
-                    : "Conta criada para esta execução. Introduz a palavra-passe para entrar.");
+            estado.setText(persistencia ? "Conta criada. Introduz a palavra-passe para iniciar sessão."
+                    : "Conta criada até fechares a aplicação. Introduz a palavra-passe para iniciar sessão.");
             emailRegistado = null;
         }
         ValidacaoFormulario campos = new ValidacaoFormulario(estado);

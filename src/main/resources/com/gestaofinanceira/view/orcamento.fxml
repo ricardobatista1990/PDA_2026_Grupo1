@@ -49,17 +49,16 @@
                     <VBox id="budget-balance" GridPane.columnIndex="2" spacing="8" styleClass="card, annual-metric">
                         <Label text="Saldo orçamentado" styleClass="section-title"/><Label id="budget-annual-balance" text="10 200,00 €" styleClass="metric-value, compact-value"/><Region VBox.vgrow="ALWAYS"/><Region styleClass="status-line"/>
                     </VBox>
-                    <VBox id="budget-execution" GridPane.rowIndex="1" spacing="22" styleClass="card, dashboard-panel">
-                        <Label text="Orçamentado" styleClass="section-title"/>
-                    </VBox>
                     <VBox id="annual-plan" GridPane.valignment="TOP" maxHeight="-Infinity" GridPane.rowIndex="1" GridPane.columnIndex="2" alignment="TOP_LEFT" spacing="14" styleClass="card, annual-plan">
                         <Label id="budget-annual-title" text="Orçamento anual · 2026" styleClass="section-title"/>
-                        <Label text="Em «Gerir orçamento», consulta o valor anual e a média mensal de cada categoria." wrapText="true" styleClass="small, muted"/>
                         <Label id="budget-annual-status" text="Orçamento confirmado · edição bloqueada" wrapText="true" styleClass="caption, muted"/>
-                        <VBox spacing="8">
-                            <Button maxWidth="Infinity" id="go-orcamento-detalhe" text="Gerir orçamento" styleClass="outline-button"/>
-                            <Button maxWidth="Infinity" id="go-propostas" text="Ver propostas" styleClass="outline-button"/>
+                        <VBox id="budget-actions" spacing="8">
+                            <Button maxWidth="Infinity" id="go-orcamento-detalhe" text="Ver orçamento" styleClass="action-button"/>
+                            <Button maxWidth="Infinity" id="go-propostas" text="Rascunhos e propostas" styleClass="text-link"/>
                         </VBox>
+                    </VBox>
+                    <VBox id="budget-execution" GridPane.rowIndex="1" spacing="22" styleClass="card, dashboard-panel">
+                        <Label text="Orçamentado" styleClass="section-title"/>
                     </VBox>
                 </GridPane>
             </VBox>

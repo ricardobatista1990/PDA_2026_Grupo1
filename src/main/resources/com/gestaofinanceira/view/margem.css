@@ -800,10 +800,6 @@
     -fx-padding: 12;
 }
 
-.margem.narrow .goal-form-grid .button {
-    -fx-max-width: Infinity;
-}
-
 .margem.compact .nav-item {
     -fx-padding: 0 8;
 }
@@ -1323,7 +1319,6 @@
     -fx-text-fill: -margem-navigation;
     -fx-font-size: 13px;
 }
-.margem .goal-current .goal-year { -fx-background-color: -margem-action; -fx-text-fill: white; }
 .margem .goal-archive {
     -fx-background-color: -margem-card;
     -fx-background-radius: 12;
@@ -1343,7 +1338,7 @@
 .margem.narrow .goal-columns, .margem.narrow .goal-record { -fx-spacing: 8; }
 
 .margem #goals-grid .section-title { -fx-font-family: "Poppins SemiBold"; -fx-font-size: 17px; }
-.margem .goal-entry .button { -fx-padding: 6 12; }
+.margem .goal-entry .button { -fx-padding: 6 12; -fx-min-height: 38; }
 .margem .goal-date { -fx-pref-width: 88; -fx-text-fill: -margem-muted; }
 .margem .goal-archive .goal-year { -fx-pref-width: 56; -fx-alignment: center; }
 .margem .goal-columns .label {
@@ -1502,7 +1497,7 @@
 .margem.deactivate-dialog .button { -fx-min-height: 40; -fx-font-size: 13px; }
 .margem.deactivate-dialog .outline-button:focused { -fx-effect: null; -fx-border-width: 1.5; }
 
-.margem #budget-execution .budget-section {
+.margem .budget-section {
     -fx-font-family: "Poppins SemiBold";
     -fx-font-size: 16px;
     -fx-padding: 8 12;
@@ -1543,3 +1538,57 @@
 .margem.narrow .budget-type { -fx-min-width: 88; -fx-pref-width: 88; }
 
 .margem #settings-close-section { -fx-padding: 12; -fx-background-color: -margem-soft; -fx-background-radius: 8; }
+
+/* Distribuição do rendimento de um rascunho do agregado. */
+.margem .distribution .distribution-choice {
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-border-color: -margem-border;
+    -fx-padding: 4 8;
+    -fx-min-height: 38;
+}
+.margem.narrow .distribution > .card { -fx-padding: 12; }
+.margem.narrow .distribution .distribution-choice .text-field {
+    -fx-min-width: 64;
+    -fx-pref-width: 64;
+    -fx-padding: 6 5;
+}
+.margem .distribution .distribution-choice:hover { -fx-border-color: -margem-action; }
+.margem .distribution .distribution-choice.chosen {
+    -fx-background-color: -margem-soft;
+    -fx-border-color: -margem-action;
+}
+.margem .distribution .distribution-choice.chosen .check-box { -fx-text-fill: -margem-action-hover; }
+.margem .distribution #distribution-percent { -fx-font-family: "Inter SemiBold"; -fx-min-width: 88; }
+.margem .distribution .distribution-share { -fx-padding: 0 0 0 26; }
+.margem .distribution #distribution-amount,
+.margem .distribution .distribution-share,
+.margem .distribution #distribution-added .label {
+    -fx-font-family: "Inter SemiBold";
+    -fx-text-fill: -margem-action-hover;
+}
+.margem .distribution #distribution-balance {
+    -fx-padding: 12;
+    -fx-border-width: 0;
+    -fx-background-radius: 8;
+}
+.margem .distribution #distribution-balance .label { -fx-font-size: 15px; -fx-font-family: "Inter SemiBold"; }
+.margem .distribution .surplus { -fx-background-color: -margem-success-bg; }
+.margem .distribution .surplus .label { -fx-text-fill: -margem-success-text; }
+.margem .distribution .deficit { -fx-background-color: -margem-error-bg; }
+.margem .distribution .deficit .label { -fx-text-fill: -margem-error-text; }
+.margem .distribution .titled-pane > .title {
+    -fx-background-color: -margem-soft;
+    -fx-background-radius: 8;
+    -fx-padding: 10 12;
+}
+.margem .distribution .titled-pane:hover > .title,
+.margem .distribution .titled-pane:focused > .title {
+    -fx-border-color: -margem-action;
+    -fx-border-radius: 8;
+}
+.margem .distribution .titled-pane > .content {
+    -fx-background-color: -margem-card;
+    -fx-border-width: 0;
+    -fx-padding: 8 0 0;
+}

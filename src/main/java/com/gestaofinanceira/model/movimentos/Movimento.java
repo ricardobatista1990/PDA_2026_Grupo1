@@ -190,13 +190,13 @@ public class Movimento implements EntidadeIdentificavel {
     // Guarda um valor positivo para o movimento.
     public void setValor(BigDecimal valor) {
         if (valor == null) {
-            throw new IllegalArgumentException("O montante do movimento não pode ser nulo.");
+            throw new IllegalArgumentException("O valor do movimento é obrigatório.");
         }
         if (valor.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("O montante do movimento deve ser estritamente superior a zero.");
+            throw new IllegalArgumentException("O valor do movimento tem de ser maior que zero.");
         }
         if (valor.stripTrailingZeros().scale() > 2 || valor.compareTo(new BigDecimal("9999999999.99")) > 0) {
-            throw new IllegalArgumentException("O campo valor excede o limite ou a precisão permitida.");
+            throw new IllegalArgumentException("Verifica o valor do movimento. O máximo é 9 999 999 999,99 € e só podes usar duas casas decimais.");
         }
         this.valor = valor;
     }
@@ -237,7 +237,7 @@ public class Movimento implements EntidadeIdentificavel {
         }
         String texto = descricao.trim();
         if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
-            throw new IllegalArgumentException("O campo descricao excede 255 caracteres.");
+            throw new IllegalArgumentException("A descrição não pode ter mais de 255 caracteres.");
         }
         this.descricao = texto;
     }
@@ -251,7 +251,7 @@ public class Movimento implements EntidadeIdentificavel {
     public void setNomeComercial(String nomeComercial) {
         String texto = (nomeComercial != null && !nomeComercial.trim().isEmpty()) ? nomeComercial.trim() : null;
         if (texto != null && texto.codePointCount(0, texto.length()) > 255) {
-            throw new IllegalArgumentException("O campo nomeComercial excede 255 caracteres.");
+            throw new IllegalArgumentException("O nome comercial não pode ter mais de 255 caracteres.");
         }
         this.nomeComercial = texto;
     }

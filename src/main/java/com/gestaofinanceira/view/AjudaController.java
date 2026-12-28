@@ -89,7 +89,7 @@ final class AjudaController {
         filtro.getStyleClass().add("soft-field");
         filtro.disableProperty().bind(pesquisar.disabledProperty());
         pesquisa.disableProperty().bind(pesquisar.disabledProperty());
-        Button limpar = ControlosView.botao("Limpar filtros", () -> {
+        Button limpar = ControlosView.botao("Limpar tudo", () -> {
             filtro.getSelectionModel().clearSelection();
             pesquisa.clear();
             pesquisar.fire();
@@ -131,7 +131,7 @@ final class AjudaController {
             return false;
         }
         if (consulta.perguntas().isEmpty()) {
-            estado.setText("Sem resultados. Altera a pesquisa ou limpa os filtros.");
+            estado.setText("Sem resultados. Altera a pesquisa ou escolhe «Limpar tudo».");
             return false;
         }
         return true;
@@ -194,7 +194,7 @@ final class AjudaController {
         if (!ajuda.isIntegracaoSuporteDisponivel()) {
             mensagem.setDisable(true);
             enviar.setDisable(true);
-            estado.setText("O canal de envio de mensagens ainda não está configurado.");
+            estado.setText("O envio de mensagens ao suporte ainda não está configurado.");
             return;
         }
         TextField contacto = new TextField();
@@ -204,12 +204,12 @@ final class AjudaController {
             contacto.getStyleClass().add("soft-field");
             painel.getChildren().add(painel.getChildren().indexOf(mensagem), contacto);
         }
-        estado.setText(sessao == null ? "" : "O suporte receberá o e-mail da tua conta para responder.");
+        estado.setText(sessao == null ? "" : "O suporte vai responder para o e-mail da tua conta.");
         ControlosView.acao(enviar, () -> {
             String texto = mensagem.getText();
             String email = sessao == null ? contacto.getText() : null;
             ControlosView.executar(vista, enviar, estado,
-                    () -> ajuda.enviarContactoSuporte(sessao, email, "Pedido de suporte PDA", texto), pedido -> {
+                    () -> ajuda.enviarContactoSuporte(sessao, email, NotificacaoService.ASSUNTO_SUPORTE, texto), pedido -> {
                         if (pedido.estadoEntrega() == AjudaESuporteService.EstadoEntregaSuporte.ENVIADO) {
                             mensagem.clear();
                             estado.setText("Mensagem enviada ao suporte.");

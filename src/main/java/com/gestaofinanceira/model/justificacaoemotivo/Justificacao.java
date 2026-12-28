@@ -58,7 +58,7 @@ public class Justificacao implements EntidadeIdentificavel {
 
     public void setMovimento(Movimento movimento) {
         if (movimento == null) {
-            throw new IllegalArgumentException("A justificacao tem de pertencer a um movimento.");
+            throw new IllegalArgumentException("A justificação tem de pertencer a um movimento.");
         }
         this.movimento = movimento;
     }
@@ -67,7 +67,7 @@ public class Justificacao implements EntidadeIdentificavel {
 
     public void setMotivoJustificacao(MotivoJustificacao motivoJustificacao) {
         if (motivoJustificacao == null) {
-            throw new IllegalArgumentException("A justificacao tem de ter um motivo.");
+            throw new IllegalArgumentException("A justificação tem de ter um motivo.");
         }
         this.motivoJustificacao = motivoJustificacao;
     }
@@ -90,7 +90,7 @@ public class Justificacao implements EntidadeIdentificavel {
 
     public void setData(LocalDateTime data) {
         if (data == null) {
-            throw new IllegalArgumentException("A data da justificacao e obrigatoria.");
+            throw new IllegalArgumentException("A data da justificação é obrigatória.");
         }
         this.data = data;
     }

@@ -25,9 +25,9 @@ final class PreVisualizacao {
             Map.entry("dashboard-transaction-market", new MovimentoDemo(
                     "Mercado Central", TipoRubrica.GASTO, "17 nov 2026", "−42,50 €", "Alimentação", "Sem anexo", "Não partilhada")),
             Map.entry("movement-row-salary", new MovimentoDemo(
-                    "Salário", TipoRubrica.RENDIMENTO, "15 nov 2026", "+1.200,00 €", "Trabalho", "Sem anexo", "Não partilhada")),
+                    "Salário", TipoRubrica.RENDIMENTO, "15 nov 2026", "+1 200,00 €", "Trabalho", "Sem anexo", "Não partilhada")),
             Map.entry("dashboard-transaction-salary", new MovimentoDemo(
-                    "Salário", TipoRubrica.RENDIMENTO, "15 nov 2026", "+1.200,00 €", "Trabalho", "Sem anexo", "Não partilhada")),
+                    "Salário", TipoRubrica.RENDIMENTO, "15 nov 2026", "+1 200,00 €", "Trabalho", "Sem anexo", "Não partilhada")),
             Map.entry("movement-row-transport", new MovimentoDemo(
                     "Transportes", TipoRubrica.GASTO, "12 nov 2026", "−18,00 €", "Transportes", "Sem anexo", "Não partilhada")),
             Map.entry("movement-row-subscription", new MovimentoDemo(
