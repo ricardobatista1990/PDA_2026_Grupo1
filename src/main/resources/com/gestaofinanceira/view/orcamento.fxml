@@ -28,8 +28,8 @@
                 <VBox id="budget-creation" spacing="12" visible="false" managed="false" styleClass="card">
                     <Label text="Preparar um orçamento" styleClass="section-title"/>
                     <FlowPane hgap="12" vgap="8" alignment="CENTER_LEFT">
-                        <Label text="Ano a criar" styleClass="small, muted"/>
-                        <ComboBox id="budget-new-year" accessibleText="Ano do novo orçamento" styleClass="soft-field"/>
+                        <Label text="Ano do orçamento" styleClass="small, muted"/>
+                        <ComboBox id="budget-new-year" accessibleText="Ano do orçamento a criar ou reativar" styleClass="soft-field"/>
                         <Button id="budget-generate" text="Gerar proposta" styleClass="action-button"/>
                         <Button id="budget-manual" text="Preparar manualmente" styleClass="outline-button"/>
                     </FlowPane>

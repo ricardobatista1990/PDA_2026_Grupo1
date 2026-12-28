@@ -53,7 +53,7 @@ public final class AvisosFinanceiros {
         String texto = switch (evento) {
             case DEFINICAO -> "Orçamento confirmado";
             case EDICAO -> "Orçamento alterado";
-            case ELIMINACAO -> "Orçamento desativado";
+            case ELIMINACAO -> "Rascunho apagado";
         };
         // Se a escrita dos avisos falhar, os destinatários e modelos já lidos permitem tentar o e-mail.
         List<Membro> destinos = new ArrayList<>();
@@ -79,7 +79,7 @@ public final class AvisosFinanceiros {
         try {
             NotificacaoOrcamentoService servico = NotificacaoOrcamentoService.comTemplatesGuardados(
                     NotificacaoService.paraSmtp(), modelos,
-                    "Orçamento confirmado", "Orçamento alterado", "Orçamento desativado");
+                    "Orçamento confirmado", "Orçamento alterado", "Rascunho apagado");
             for (Membro membro : destinos) {
                 try {
                     switch (evento) {
@@ -99,7 +99,17 @@ public final class AvisosFinanceiros {
 
     private static List<TemplateNotificacao> modelosOrcamento() {
         try {
-            return new CatalogoNotificacoes().listarAtivos(CatalogoNotificacoes.TIPO_ORCAMENTO);
+            List<TemplateNotificacao> modelos = new CatalogoNotificacoes().listarAtivos(CatalogoNotificacoes.TIPO_ORCAMENTO);
+            // Compatibilidade com o catálogo anterior, sem alterar a base de dados da equipa.
+            if (modelos.stream().noneMatch(m -> "Rascunho apagado".equals(m.getAssunto()))) {
+                for (TemplateNotificacao modelo : modelos) {
+                    if ("Orçamento desativado".equals(modelo.getAssunto())) {
+                        modelo.setAssunto("Rascunho apagado");
+                        modelo.setConteudo("O rascunho de {ano} de {agregado} foi apagado.");
+                    }
+                }
+            }
+            return modelos;
         } catch (RuntimeException erro) {
             // A falta de modelos é assinalada após guardar os avisos internos.
             return List.of();

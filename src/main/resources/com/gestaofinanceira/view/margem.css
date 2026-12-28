@@ -1083,6 +1083,27 @@
     -fx-spacing: 20;
 }
 .margem .auth-form .page-body { -fx-spacing: 14; }
+.margem .password-input { -fx-padding: 6 42 6 10; }
+.margem .password-toggle {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-border-color: transparent;
+    -fx-border-radius: 6;
+    -fx-padding: 0;
+    -fx-pref-width: 38;
+    -fx-pref-height: 34;
+    -fx-cursor: hand;
+}
+.margem .password-toggle SVGPath {
+    -fx-fill: transparent;
+    -fx-stroke: -margem-muted;
+    -fx-stroke-width: 1.7;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-line-join: round;
+}
+.margem .password-toggle:hover SVGPath,
+.margem .password-toggle:selected SVGPath { -fx-stroke: -margem-action; }
+.margem .password-toggle:focused { -fx-border-color: -margem-action; }
 .margem .field-label {
     -fx-font-size: 14px;
     -fx-text-fill: -margem-text;
@@ -1503,6 +1524,21 @@
     -fx-pref-width: 136;
     -fx-alignment: center-right;
 }
+.margem .budget-edit-value, .margem #budget-row-value {
+    -fx-padding: 4 3;
+    -fx-min-width: 164;
+    -fx-pref-width: 164;
+    -fx-min-height: 34;
+    -fx-pref-height: 34;
+}
+.margem .budget-edit-value {
+    -fx-graphic-text-gap: 7;
+    -fx-alignment: center-right;
+}
+.margem .budget-edit-value:hover, .margem .budget-edit-value:focused {
+    -fx-background-color: -margem-card;
+}
+.margem .budget-pencil { -fx-fill: -margem-action-hover; }
 .margem.narrow #budget-detail-table { -fx-padding: 8; }
 .margem.narrow .budget-type { -fx-min-width: 88; -fx-pref-width: 88; }
 

@@ -46,7 +46,7 @@ Na importação, a aplicação lê para memória uma cópia do PDF de até 10 MB
 
 A Visão geral distingue «Gasto previsto» de «Gasto orçamentado» e identifica rendimentos e gastos por texto, ícone e cor. Na Análise, o total realizado identifica os gastos reais do período. Nos desvios, um valor positivo significa um resultado favorável e um valor negativo indica um resultado desfavorável.
 
-No orçamento, a ação para confirmar fica separada de desativar o rascunho e de descartar alterações locais. As dicas explicam o que acontece ao importar ou retirar categorias. Nas confirmações de risco revistas, a opção inicial permite voltar atrás. No detalhe de uma despesa recorrente, desativar a ocorrência afeta só o registo selecionado. Terminar a série afeta esse registo e os seguintes.
+O gestor pode apagar definitivamente um rascunho e as respetivas linhas após confirmação. O ano volta a ficar disponível. A aplicação protege orçamentos confirmados, fechados, com objetivos associados ou alterados noutra sessão. Os rascunhos desativados em versões anteriores continuam recuperáveis. Descartar alterações locais conserva a versão guardada. Nas confirmações de risco, a opção inicial permite voltar atrás. No detalhe de uma despesa recorrente, desativar a ocorrência afeta só o registo selecionado. Terminar a série afeta esse registo e os seguintes.
 
 ### Membros e convites · ponto 17
 

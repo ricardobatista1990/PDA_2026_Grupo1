@@ -184,12 +184,10 @@ final class ContaController {
     }
 
     private static String erroNovaSenha(String valor) {
-        if (valor.isBlank()) return "Indica a palavra-passe.";
         int minimo = AuthService.MIN_TAMANHO_PALAVRA_PASSE;
         int maximo = AuthService.MAX_TAMANHO_PALAVRA_PASSE_TEXTO;
-        if (valor.length() < minimo || valor.length() > maximo) {
-            return "Usa entre " + minimo + " e " + maximo + " caracteres.";
-        }
+        if (valor.length() > maximo) return "A palavra-passe não pode exceder " + maximo + " caracteres.";
+        if (valor.isBlank() || valor.length() < minimo) return "Pelo menos " + minimo + " caracteres";
         return null;
     }
 

@@ -36,10 +36,13 @@ final class ValidacaoCampos {
             BigDecimal maximo,
             BigDecimal minimo,
             boolean obrigatorio) {
-        if (!(vista.lookup("#" + id) instanceof TextField campo)) {
-            return;
+        if (vista.lookup("#" + id) instanceof TextField campo) {
+            configurarCampoNumerico(campo, decimal, maximoAlgarismos, maximo, minimo, obrigatorio);
         }
+    }
 
+    static void configurarCampoNumerico(TextField campo, boolean decimal, int maximoAlgarismos,
+                                        BigDecimal maximo, BigDecimal minimo, boolean obrigatorio) {
         String padrao = decimal
                 ? "\\d{0," + maximoAlgarismos + "}(?:,\\d{0,2})?"
                 : "\\d{0," + maximoAlgarismos + "}";
@@ -116,6 +119,14 @@ final class ValidacaoCampos {
     }
 
     private record Aviso(Label texto, String ajudaAnterior) {}
+
+    /** Um campo temporário sai da vista juntamente com a mensagem inserida na linha seguinte. */
+    static void retirarAviso(Control campo) {
+        if (campo.getProperties().remove(Aviso.class) instanceof Aviso aviso
+                && aviso.texto().getParent() instanceof VBox caixa) {
+            caixa.getChildren().remove(aviso.texto());
+        }
+    }
 
     static void mostrarErro(Control campo, String mensagem) {
         Aviso aviso = (Aviso) campo.getProperties().get(Aviso.class);

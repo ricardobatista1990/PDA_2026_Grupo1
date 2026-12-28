@@ -77,7 +77,7 @@ CREATE TABLE objetivo_poupanca (
     descricao VARCHAR(255) NOT NULL, valor_alvo DECIMAL(12,2) NOT NULL, prazo DATE NOT NULL, ativo BOOLEAN NOT NULL
 );
 CREATE TABLE linha_orcamento (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY, orcamento_anual_id BIGINT NOT NULL REFERENCES orcamento_anual(id),
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, orcamento_anual_id BIGINT NOT NULL REFERENCES orcamento_anual(id) ON DELETE CASCADE,
     rubrica_id BIGINT NOT NULL REFERENCES rubrica(id), valor_previsto DECIMAL(12,2) NOT NULL,
     percentagem_rendimento DECIMAL(8,2), UNIQUE (orcamento_anual_id, rubrica_id)
 );

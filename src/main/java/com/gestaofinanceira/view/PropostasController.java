@@ -75,19 +75,17 @@ final class PropostasController {
             }
             record Listas(List<OrcamentoAnual> rascunhos, List<PropostaPendente> recebidas) {}
             carregarPagina(vista, true, () -> {
-                List<OrcamentoAnual> rascunhos = new ArrayList<>();
-                if (gerir) {
-                    for (OrcamentoAnual plano : orcamentos.planosPessoais()) {
-                        if (plano.isEditavel() && !plano.isConfirmado()) rascunhos.add(plano);
-                    }
-                }
-                return new Listas(List.copyOf(rascunhos), servico.listarPropostasPendentes());
+                List<OrcamentoAnual> rascunhos = gerir
+                        ? movimentos.servicos().orcamentos.consultarRascunhos(movimentos.membro().getAgregado().getId())
+                        : List.of();
+                return new Listas(rascunhos, servico.listarPropostasPendentes());
             }, listas -> {
                 if (gerir) {
-                    cartao.getChildren().add(titulo("Em preparação"));
+                    cartao.getChildren().add(titulo("Rascunhos"));
                     if (listas.rascunhos().isEmpty()) cartao.getChildren().add(mensagem("Sem rascunhos neste ambiente."));
                     for (OrcamentoAnual plano : listas.rascunhos()) {
-                        cartao.getChildren().add(botao(movimentos.nomeContexto(plano.getAgregado()) + " · " + plano.getAno() + " · Rever proposta", () -> {
+                        String acao = plano.isAtivo() ? "Rever proposta" : "Abrir rascunho desativado";
+                        cartao.getChildren().add(botao(movimentos.nomeContexto(plano.getAgregado()) + " · " + plano.getAno() + " · " + acao, () -> {
                             orcamentos.selecionarAno(plano.getAno());
                             navegar.accept("orcamento-detalhe");
                         }));

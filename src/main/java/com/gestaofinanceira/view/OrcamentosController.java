@@ -22,10 +22,13 @@ import java.text.NumberFormat;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
@@ -37,6 +40,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
@@ -45,6 +49,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.SVGPath;
 
 final class OrcamentosController {
     private static final Locale PORTUGAL = Locale.forLanguageTag("pt-PT");
@@ -213,7 +218,8 @@ final class OrcamentosController {
 
     private record DadosPlano(OrcamentoAnual plano, List<LinhaOrcamento> linhas, OrcamentoAnual anterior,
                               List<Rubrica> rubricasAtivas) {}
-    private record DadosResumo(DadosPlano dados, List<OrcamentoAnual> planos, YearMonth periodo) {}
+    private record DadosResumo(DadosPlano dados, List<OrcamentoAnual> planos, YearMonth periodo,
+                                List<Integer> anosDesativados) {}
 
     private DadosPlano lerPlano(boolean gerir) {
         if (movimentos.usaPersistencia()) {
@@ -250,16 +256,19 @@ final class OrcamentosController {
 
     private DadosResumo lerResumo(YearMonth pedido) {
         List<OrcamentoAnual> planos;
+        List<Integer> desativados;
         OrcamentoAnual plano;
         List<LinhaOrcamento> linhasDoAno;
         if (movimentos.usaPersistencia()) {
             OrcamentoDoAno ano = orcamentosPersistidos().consultarAno(movimentos.membro().getAgregado().getId(),
                     pedido.getYear(), ConsultaAno.RESUMO);
             planos = ano.ativos();
+            desativados = ano.anosDesativados();
             plano = ano.orcamento();
             linhasDoAno = ano.linhas();
         } else {
             planos = new ArrayList<>(planosPessoais());
+            desativados = orcamentos.anosDesativados(movimentos.membro(), this.planos);
             planos.sort(Comparator.comparingInt(OrcamentoAnual::getAno).reversed());
             plano = planoDoAno(planos, pedido.getYear());
             if (plano == null && !planos.isEmpty()) {
@@ -269,7 +278,7 @@ final class OrcamentosController {
         }
         YearMonth referencia = plano == null ? pedido : pedido.withYear(plano.getAno());
         DadosPlano dados = new DadosPlano(plano, linhasDoAno, null, List.of());
-        return new DadosResumo(dados, List.copyOf(planos), referencia);
+        return new DadosResumo(dados, List.copyOf(planos), referencia, desativados);
     }
 
     private void mostrarResumo(BorderPane vista, ComboBox<Integer> ano, Consumer<String> navegar, DadosResumo resultado) {
@@ -285,7 +294,7 @@ final class OrcamentosController {
         ano.setValue(ano.getItems().isEmpty() ? null : periodo.getYear());
         ano.setOnAction(aoMudarAno);
         if (movimentos.gestorAtual()) {
-            prepararCriacao(vista, resultado.planos(), navegar);
+            prepararCriacao(vista, resultado, navegar);
         }
 
         OrcamentoAnual plano = resultado.dados().plano();
@@ -296,8 +305,8 @@ final class OrcamentosController {
         VBox painel = (VBox) vista.lookup("#budget-execution");
         painel.getChildren().remove(1, painel.getChildren().size());
         if (linhasDoAno.isEmpty()) painel.getChildren().add(ControlosView.mensagem("Sem categorias orçamentadas para este ano."));
-        mostrarGrupo(painel, linhasDoAno, TipoRubrica.RENDIMENTO, false);
-        mostrarGrupo(painel, linhasDoAno, TipoRubrica.GASTO, false);
+        mostrarGrupo(painel, linhasDoAno, TipoRubrica.RENDIMENTO, this::linhaResumo);
+        mostrarGrupo(painel, linhasDoAno, TipoRubrica.GASTO, this::linhaResumo);
         FiltroExecucaoView.alternarFundos(painel);
         texto(vista, "budget-annual-title", "Orçamento anual · " + periodo.getYear());
         texto(vista, "budget-annual-balance", plano == null ? "—" : moeda(resumo.saldoPrevisto()));
@@ -310,7 +319,12 @@ final class OrcamentosController {
                 : estadoPlano(plano) + (resumo.isDeficitario() ? " · saldo negativo" : ""));
     }
 
-    private void mostrarGrupo(VBox painel, List<LinhaOrcamento> linhasDoAno, String tipo, boolean detalhe) {
+    private HBox linhaResumo(LinhaOrcamento linha) {
+        return ControlosView.linhaValores(linha.getRubrica().getNome(), moeda(linha.getValorPrevisto()));
+    }
+
+    private void mostrarGrupo(VBox painel, List<LinhaOrcamento> linhasDoAno, String tipo,
+                              Function<LinhaOrcamento, HBox> criarLinha) {
         List<LinhaOrcamento> grupo = new ArrayList<>();
         for (LinhaOrcamento linha : linhasDoAno) {
             if (tipo.equals(linha.getRubrica().getTipoRubrica().getDesignacao())) {
@@ -327,8 +341,7 @@ final class OrcamentosController {
         VBox.setMargin(cabecalho, new Insets(painel.getChildren().size() > 1 ? 16 : 8, 0, 8, 0));
         painel.getChildren().add(cabecalho);
         for (LinhaOrcamento linha : grupo) {
-            HBox item = detalhe ? linhaDetalhe(linha)
-                    : ControlosView.linhaValores(linha.getRubrica().getNome(), moeda(linha.getValorPrevisto()));
+            HBox item = criarLinha.apply(linha);
             item.getStyleClass().add("budget-row");
             painel.getChildren().add(item);
         }
@@ -359,10 +372,12 @@ final class OrcamentosController {
         return anos.get(0);
     }
 
-    private void prepararCriacao(BorderPane vista, List<OrcamentoAnual> planos, Consumer<String> navegar) {
+    private void prepararCriacao(BorderPane vista, DadosResumo dados, Consumer<String> navegar) {
+        List<OrcamentoAnual> planos = dados.planos();
         Button abrir = botao(vista, "budget-new");
         VBox painel = (VBox) vista.lookup("#budget-creation");
         Button gerar = botao(vista, "budget-generate");
+        Button manual = botao(vista, "budget-manual");
         Label estado = (Label) vista.lookup("#budget-new-status");
         ComboBox<Integer> destino = escolha(vista, "budget-new-year");
         int atual = YearMonth.now().getYear();
@@ -387,20 +402,28 @@ final class OrcamentosController {
             if (destino.getValue() == null) {
                 return;
             }
-            OrcamentoAnual base = planoDoAno(planos, destino.getValue() - 1);
-            boolean copiar = base != null && movimentos.usaPersistencia();
+            int ano = destino.getValue();
+            boolean desativado = dados.anosDesativados().contains(ano);
+            OrcamentoAnual base = planoDoAno(planos, ano - 1);
+            boolean copiar = !desativado && base != null && movimentos.usaPersistencia();
+            manual.setText(desativado ? "Abrir rascunho de " + ano : "Preparar manualmente");
             gerar.setVisible(copiar);
             gerar.setManaged(copiar);
-            estado.setText(copiar ? "Revê as categorias e os valores anuais antes de guardar o rascunho."
-                    : "Sem orçamento disponível para copiar do ano anterior. Podes começar manualmente.");
-            if (copiar) {
+            gerar.setOnAction(null);
+            estado.getStyleClass().remove("feedback-error");
+            if (desativado) {
+                estado.setText("O rascunho de " + ano + " está desativado. Abre-o para o reativar com os valores guardados.");
+            } else if (copiar) {
+                estado.setText("Revê as categorias e os valores anuais antes de guardar o rascunho.");
                 gerar.setText("Gerar a partir de " + base.getAno());
                 ControlosView.acao(gerar, () -> reverProposta(vista, gerar, estado, base, navegar));
+            } else {
+                estado.setText("Sem orçamento disponível para copiar do ano anterior. Podes começar manualmente.");
             }
         };
         destino.setOnAction(evento -> atualizar.run());
         atualizar.run();
-        ControlosView.acao(botao(vista, "budget-manual"), () -> {
+        ControlosView.acao(manual, () -> {
             selecionarAno(destino.getValue());
             navegar.accept("orcamento-detalhe");
         });
@@ -429,8 +452,8 @@ final class OrcamentosController {
         if (ativo) {
             preencherResumo(resumo, dados.linhas(), "Resumo anual · " + plano.getAno(), estadoPlano(plano),
                     "Saldo orçamentado");
-            mostrarTabela(painel, dados.linhas(), editar);
             if (!editar) {
+                mostrarTabela(painel, dados.linhas(), null);
                 if (!gerir) resumo.getChildren().add(ControlosView.mensagem("Só o gestor do agregado pode alterar o orçamento."));
                 return;
             }
@@ -457,13 +480,15 @@ final class OrcamentosController {
         }
         if (!plano.isAtivo()) {
             resumo.getChildren().setAll(titulo("Orçamento anual · " + plano.getAno()),
-                    ControlosView.mensagem("Este orçamento está desativado."));
+                    ControlosView.mensagem("O rascunho está desativado. Ao reativar, recuperas as categorias e os valores guardados."));
             if (gerir && !plano.isConfirmado()) {
                 editor.getChildren().add(reativarRascunho(vista, plano, estado, navegar));
             }
             return;
         }
-        new EditorOrcamento(vista, dados, estado, navegar).montar(editor);
+        EditorOrcamento edicao = new EditorOrcamento(vista, dados, estado, navegar);
+        edicao.montar(editor);
+        mostrarTabela(painel, dados.linhas(), edicao);
     }
 
     private void criarOrcamento(BorderPane vista, Label estado, Consumer<String> navegar) {
@@ -481,20 +506,23 @@ final class OrcamentosController {
         navegar.accept("orcamento-detalhe");
     }
 
-    private void mostrarTabela(VBox painel, List<LinhaOrcamento> linhasDoAno, boolean editar) {
+    private void mostrarTabela(VBox painel, List<LinhaOrcamento> linhasDoAno, EditorOrcamento editor) {
         if (linhasDoAno.isEmpty()) {
-            painel.getChildren().add(ControlosView.mensagem(editar
+            painel.getChildren().add(ControlosView.mensagem(editor != null
                     ? "Adiciona uma categoria para veres o valor anual e a média mensal."
                     : "Sem categorias orçamentadas para este ano."));
             return;
         }
-        mostrarGrupo(painel, linhasDoAno, TipoRubrica.GASTO, true);
-        mostrarGrupo(painel, linhasDoAno, TipoRubrica.RENDIMENTO, true);
+        mostrarGrupo(painel, linhasDoAno, TipoRubrica.GASTO, linha -> linhaDetalhe(linha, editor));
+        mostrarGrupo(painel, linhasDoAno, TipoRubrica.RENDIMENTO, linha -> linhaDetalhe(linha, editor));
         FiltroExecucaoView.alternarFundos(painel);
     }
 
-    private HBox linhaDetalhe(LinhaOrcamento linha) {
+    private HBox linhaDetalhe(LinhaOrcamento linha, EditorOrcamento editor) {
         Rubrica rubrica = linha.getRubrica();
+        if (editor != null && editor.valoresTabela.containsKey(rubrica)) {
+            return editor.valoresTabela.get(rubrica).linha();
+        }
         Label tipo = new Label(rubrica.getTipoRubrica().getDesignacao());
         tipo.getStyleClass().add("budget-type");
         Label categoria = new Label(rubrica.getNome());
@@ -502,11 +530,13 @@ final class OrcamentosController {
         categoria.setMinWidth(72);
         categoria.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(categoria, Priority.ALWAYS);
-        Label anual = new Label(moeda(linha.getValorPrevisto()));
+        HBox item = new HBox(tipo, categoria);
         Label media = new Label(moeda(linha.getValorMensal()));
+        String montante = moeda(linha.getValorPrevisto());
+        Node anual = editor == null ? new Label(montante) : editor.botaoValor(rubrica, montante, item, media);
         anual.getStyleClass().add("budget-amount");
         media.getStyleClass().add("budget-amount");
-        HBox item = new HBox(tipo, categoria, anual, media);
+        item.getChildren().addAll(anual, media);
         item.setAlignment(Pos.CENTER_LEFT);
         return item;
     }
@@ -553,6 +583,8 @@ final class OrcamentosController {
     }
 
     private final class EditorOrcamento {
+        private record Valores(HBox linha, Button anual, Label media) {}
+        private final Map<Rubrica, Valores> valoresTabela = new HashMap<>();
         private final BorderPane vista;
         private final Label estado;
         private final Consumer<String> navegar;
@@ -587,15 +619,15 @@ final class OrcamentosController {
             }
             campos.montar(vista, editor);
             confirmar.setId("budget-confirm");
-            Button desativar = botao("Desativar rascunho", "danger-button", this::desativar);
-            desativar.setId("budget-deactivate");
-            ControlosView.detalhe(desativar, "Guarda os valores e desativa o rascunho. Podes reativá-lo depois.");
+            Button apagar = botao("Apagar rascunho", "danger-button", this::apagar);
+            apagar.setId("budget-delete");
+            ControlosView.detalhe(apagar, "Apaga definitivamente o rascunho e os seus valores. Podes criar outro para o mesmo ano.");
             Button descartar = botao("Descartar alterações locais", "danger-button", this::descartar);
             descartar.setId("budget-discard");
             ControlosView.detalhe(descartar, "Perdes as alterações desta janela e voltas à versão guardada.");
             descartar.visibleProperty().bind(estado.textProperty().isNotEmpty().and(vista.disabledProperty().not()));
             descartar.managedProperty().bind(descartar.visibleProperty());
-            VBox risco = new VBox(6, desativar, descartar);
+            VBox risco = new VBox(6, apagar, descartar);
             risco.getStyleClass().add("settings-risk");
             editor.getChildren().addAll(new Separator(),
                     ControlosView.mensagem("Ao sair, guardas o rascunho. Confirmar bloqueia a edição."),
@@ -613,13 +645,37 @@ final class OrcamentosController {
             botao(vista, "go-orcamento-exportar").setDisable(vazio);
         }
 
-        private void atualizar() {
+        private Button botaoValor(Rubrica categoria, String montante, HBox linha, Label media) {
+            Button botao = new Button(montante);
+            SVGPath lapis = new SVGPath();
+            lapis.setContent("M0 14 L1 10 L9 2 L12 5 L4 13 Z M10 1 L11 0 Q12 -1 13 0 L14 1 Q15 2 14 3 L13 4 Z");
+            lapis.getStyleClass().add("budget-pencil");
+            botao.setGraphic(lapis);
+            botao.setContentDisplay(ContentDisplay.RIGHT);
+            botao.getStyleClass().addAll("text-link", "budget-edit-value");
+            botao.accessibleTextProperty().bind(botao.textProperty().concat(" · Editar valor anual de " + categoria.getNome()));
+            ControlosView.detalhe(botao, "Editar valor anual. Enter aplica e Esc cancela.");
+            botao.setOnAction(e -> campos.editarNaTabela(categoria, linha, botao));
+            valoresTabela.put(categoria, new Valores(linha, botao, media));
+            return botao;
+        }
+
+        private void atualizar(Rubrica categoria) {
             List<LinhaOrcamento> atuais = rascunho.linhas();
             preencherResumo((VBox) vista.lookup("#budget-detail-summary"), atuais,
                     "Resumo anual · " + plano.getAno(), estadoPlano(plano), "Saldo orçamentado");
-            VBox tabela = (VBox) vista.lookup("#budget-detail-table #budget-execution");
-            tabela.getChildren().clear();
-            mostrarTabela(tabela, atuais, true);
+            // Conservar os botões evita perder o clique ao passar diretamente para outra linha.
+            Valores valores = valoresTabela.get(categoria);
+            LinhaOrcamento linha = rascunho.linha(categoria);
+            if (linha == null || valores == null) {
+                VBox tabela = (VBox) vista.lookup("#budget-detail-table #budget-execution");
+                tabela.getChildren().clear();
+                valoresTabela.remove(categoria);
+                mostrarTabela(tabela, atuais, this);
+            } else {
+                valores.anual().setText(moeda(linha.getValorPrevisto()));
+                valores.media().setText(moeda(linha.getValorMensal()));
+            }
             situacao();
         }
 
@@ -632,7 +688,7 @@ final class OrcamentosController {
                     novas -> {
                         rascunho.importar(novas);
                         campos.mostrarValor();
-                        atualizar();
+                        atualizar(null);
                     });
         }
 
@@ -646,11 +702,29 @@ final class OrcamentosController {
             }
         }
 
-        private void desativar() {
-            if (campos.aplicar() && confirmar(vista, "Guardar as alterações e desativar o orçamento de "
-                    + plano.getAno() + "? Poderás reativar o rascunho com estes valores.", "Desativar rascunho")) {
-                guardarEdicao(Evento.ELIMINACAO, this::reabrirDetalhe);
+        private void apagar() {
+            if (!confirmar(vista, movimentos.nomeContexto(movimentos.membro())
+                    + "\nApagar o rascunho de " + plano.getAno() + "?\n\n"
+                    + "Vais perder todos os valores e as alterações por guardar. Esta ação é irreversível.",
+                    "Apagar rascunho")) return;
+            // Retirar o editor antes de navegar evita voltar a guardar as alterações locais.
+            Runnable voltar = () -> navegar.accept("budget");
+            if (!movimentos.usaPersistencia()) {
+                guardar(estado, () -> {
+                    orcamentos.eliminarOrcamento(plano);
+                    linhas.removeIf(linha -> linha.getOrcamentoAnual() == plano);
+                    planos.remove(plano);
+                    concluir(voltar);
+                });
+                return;
             }
+            ControlosView.executarConta(vista, null, estado, () -> {
+                orcamentosPersistidos().apagarRascunho(plano.getAgregado().getId(), plano.getId(), rascunho.originais());
+                return AvisosFinanceiros.orcamento(plano, Evento.ELIMINACAO);
+            }, aviso -> {
+                avisoOrcamento = aviso;
+                concluir(voltar);
+            });
         }
 
         private void descartar() {
@@ -672,7 +746,6 @@ final class OrcamentosController {
             if (!movimentos.usaPersistencia()) {
                 guardar(estado, () -> {
                     if (evento == Evento.DEFINICAO) orcamentos.confirmarOrcamento(plano, atuais);
-                    if (evento == Evento.ELIMINACAO) orcamentos.eliminarOrcamento(plano);
                     linhas.removeIf(linha -> linha.getOrcamentoAnual() == plano);
                     linhas.addAll(atuais);
                     concluir(destino);
@@ -684,9 +757,8 @@ final class OrcamentosController {
             Long grupo = plano.getAgregado().getId();
             OrcamentoService servico = orcamentosPersistidos();
             ControlosView.executarConta(vista, null, estado, () -> {
-                OrcamentoAnual guardado = evento == Evento.ELIMINACAO
-                        ? servico.desativarEdicao(grupo, plano.getId(), rascunho.originais(), finais)
-                        : servico.guardarEdicao(grupo, plano.getId(), rascunho.originais(), finais, evento == Evento.DEFINICAO);
+                OrcamentoAnual guardado = servico.guardarEdicao(grupo, plano.getId(), rascunho.originais(),
+                        finais, evento == Evento.DEFINICAO);
                 return AvisosFinanceiros.orcamento(guardado, evento);
             }, aviso -> {
                 avisoOrcamento = aviso;
@@ -721,9 +793,18 @@ final class OrcamentosController {
         int ano = base.getAno() + 1;
         PropostaOrcamentoService propostas = movimentos.servicos().propostas;
         ControlosView.executarConta(vista, botao, estado, () -> {
-            OrcamentoAnual destino = orcamentos.criarOrcamento(agregado, ano, planosPessoais());
+            // O ano pode ter sido ocupado noutra sessão desde a abertura do resumo.
+            if (orcamentosPersistidos().consultarParaGestao(agregado.getId(), ano).isPresent()) {
+                return List.<LinhaOrcamento>of();
+            }
+            OrcamentoAnual destino = orcamentos.criarOrcamento(agregado, ano, List.of());
             return propostas.gerarPeloAnoAnterior(destino, List.of(), consultarLinhas(base));
         }, revistas -> {
+            if (revistas.isEmpty()) {
+                selecionarAno(ano);
+                navegar.accept("orcamento-detalhe");
+                return;
+            }
             if (!confirmarProposta(vista, base, ano, revistas)) {
                 return;
             }
@@ -810,6 +891,8 @@ final class OrcamentosController {
     boolean confirmar(BorderPane vista, String mensagem, String acaoDeRisco) {
         Alert aviso = new Alert(Alert.AlertType.CONFIRMATION, mensagem, ButtonType.CANCEL, ButtonType.OK);
         ControlosView.prepararConfirmacao(vista, aviso, "Confirmar");
+        aviso.setTitle("Orçamento");
+        aviso.setHeaderText(acaoDeRisco == null ? "Confirmar" : acaoDeRisco);
         if (acaoDeRisco != null) ControlosView.destacarPerigo(aviso, acaoDeRisco);
         return aviso.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
     }

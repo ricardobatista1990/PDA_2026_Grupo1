@@ -70,6 +70,8 @@ final class RecuperacaoView {
             PasswordField codigo = (PasswordField) vista.lookup("#recovery-code");
             redefinicao.limpar();
             codigo.clear();
+            ((PasswordField) vista.lookup("#recovery-password")).clear();
+            ((PasswordField) vista.lookup("#recovery-confirm")).clear();
             codigo.requestFocus();
             estado.setText("Consulta o e-mail mais recente.");
             return;
@@ -79,13 +81,15 @@ final class RecuperacaoView {
         enviar.getStyleClass().remove("action-button");
         enviar.getStyleClass().add("outline-button");
         PasswordField codigo = campo("recovery-code", "Código recebido por e-mail");
-        PasswordField nova = campo("recovery-password", "Nova palavra-passe");
-        PasswordField confirmar = campo("recovery-confirm", "Confirmar palavra-passe");
+        CampoSenha novaSenha = new CampoSenha("recovery-password", "Nova palavra-passe", "Pelo menos 8 caracteres");
+        CampoSenha confirmacao = new CampoSenha("recovery-confirm", "Confirmar palavra-passe", "Repete a palavra-passe");
+        PasswordField nova = novaSenha.campo();
+        PasswordField confirmar = confirmacao.campo();
         Button guardar = new Button("Redefinir palavra-passe");
         guardar.getStyleClass().add("action-button");
         guardar.setMaxWidth(Double.MAX_VALUE);
         campos.addAll(campos.indexOf(enviar), java.util.List.of(
-                comRotulo(codigo), comRotulo(nova), comRotulo(confirmar), guardar));
+                comRotulo(codigo), novaSenha, confirmacao, guardar));
         email.setOnAction(e -> codigo.requestFocus());
         codigo.setOnAction(e -> nova.requestFocus());
         nova.setOnAction(e -> confirmar.requestFocus());
@@ -101,6 +105,8 @@ final class RecuperacaoView {
             String texto = codigo.getText().strip();
             String senha = nova.getText();
             String repetida = confirmar.getText();
+            nova.clear();
+            confirmar.clear();
             executarConta(vista, guardar, estado,
                     () -> recuperacao.redefinirPalavraPassePersistida(endereco, texto, senha, repetida),
                     conta -> navegar.accept("entrar"));

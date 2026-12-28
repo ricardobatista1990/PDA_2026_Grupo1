@@ -4,6 +4,7 @@ import com.gestaofinanceira.controller.orcamento.OrcamentoService;
 import com.gestaofinanceira.dao.AvisoDao;
 import com.gestaofinanceira.dao.DatabaseConnection;
 import com.gestaofinanceira.dao.movimentos.MovimentoDaoImpl;
+import com.gestaofinanceira.dao.orcamento.OrcamentoAnualDaoImpl;
 import com.gestaofinanceira.dao.rubrica.RubricaDaoImpl;
 import com.gestaofinanceira.dao.rubrica.TipoRubricaDaoImpl;
 import com.gestaofinanceira.model.agregado.Agregado;
@@ -194,6 +195,7 @@ class NavegacaoIT {
             ((Button) login.lookup("#login-submit")).fire();
             assertEquals(2, login.lookupAll(".input-invalid").size());
             assertSame(login.lookup("#login-email"), login.getScene().getFocusOwner());
+            verificarVisibilidadeSenha((PasswordField) login.lookup("#login-password"));
             ((TextField) recuperar.lookup("#recovery-email")).setText("incompleto");
             ((Button) recuperar.lookup("#recovery-send")).fire();
             assertEquals(1, recuperar.lookupAll(".input-invalid").size());
@@ -201,14 +203,29 @@ class NavegacaoIT {
 
             TextField nome = (TextField) registo.lookup("#register-name");
             TextField email = (TextField) registo.lookup("#register-email");
-            TextField senha = (TextField) registo.lookup("#register-password");
-            TextField confirmar = (TextField) registo.lookup("#register-confirm");
+            PasswordField senha = (PasswordField) registo.lookup("#register-password");
+            PasswordField confirmar = (PasswordField) registo.lookup("#register-confirm");
             Button enviar = (Button) registo.lookup("#register-submit");
             enviar.fire();
             assertEquals(4, registo.lookupAll(".input-invalid").size());
             assertSame(nome, registo.getScene().getFocusOwner());
             nome.setText("Conta de teste");
             email.setText("conta@example.net");
+            assertEquals("Pelo menos 8 caracteres", senha.getPromptText());
+            assertEquals(senha.getPromptText(), senha.getAccessibleHelp());
+            verificarVisibilidadeSenha(senha);
+            verificarVisibilidadeSenha(confirmar);
+            ((ToggleButton) registo.lookup("#register-password-toggle")).fire();
+            senha.setText("a".repeat(7));
+            assertEquals(senha.getPromptText(), senha.getAccessibleHelp());
+            senha.setText("a".repeat(8));
+            assertNull(senha.getAccessibleHelp());
+            senha.setText("a".repeat(129));
+            assertTrue(senha.getAccessibleHelp().contains("128"));
+            senha.setText("a".repeat(128));
+            assertNull(senha.getAccessibleHelp());
+            premirEnter(senha);
+            assertSame(confirmar, registo.getScene().getFocusOwner());
             senha.setText("PrimeiraSenha1!");
             confirmar.setText("SegundaSenha2!");
             enviar.fire();
@@ -222,6 +239,36 @@ class NavegacaoIT {
             assertEquals("conta@example.net", email.getText());
             return null;
         });
+    }
+
+    private void premirEnter(Node controlo) {
+        controlo.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
+                "", "", javafx.scene.input.KeyCode.ENTER, false, false, false, false));
+    }
+
+    private void verificarVisibilidadeSenha(PasswordField senha) {
+        ToggleButton olho = (ToggleButton) senha.getScene().lookup("#" + senha.getId() + "-toggle");
+        assertTrue(olho.isFocusTraversable());
+        assertEquals("Mostrar palavra-passe", olho.getAccessibleText());
+        senha.setText("Exemplo123");
+        assertFalse(textoDaSenhaVisivel(senha));
+        olho.requestFocus();
+        premirEnter(olho);
+        assertEquals("Ocultar palavra-passe", olho.getAccessibleText());
+        assertSame(senha, senha.getScene().getFocusOwner());
+        assertTrue(textoDaSenhaVisivel(senha));
+        olho.fire();
+        assertFalse(textoDaSenhaVisivel(senha));
+        assertEquals("Exemplo123", senha.getText());
+        olho.fire();
+        senha.clear();
+        assertFalse(olho.isSelected());
+        assertTrue(senha.getText().isEmpty());
+    }
+
+    private boolean textoDaSenhaVisivel(PasswordField senha) {
+        return senha.lookupAll(".text").stream().anyMatch(n -> n instanceof javafx.scene.text.Text texto
+                && texto.isVisible() && texto.getText().equals(senha.getText()));
     }
 
     private void verificarCamposProposta(ContaController conta) throws Exception {
@@ -311,7 +358,7 @@ class NavegacaoIT {
             assertEquals(4, linha.getChildren().size());
             assertEquals("Gasto", ((Label) linha.getChildren().get(0)).getText());
             assertEquals("Água", ((Label) linha.getChildren().get(1)).getText());
-            assertTrue(((Label) linha.getChildren().get(2)).getText().contains("120,00"));
+            assertTrue(((Button) linha.getChildren().get(2)).getText().contains("120,00"));
             assertTrue(((Label) linha.getChildren().get(3)).getText().contains("10,00"));
             tipo.getSelectionModel().selectLast();
             assertNull(rubrica.getValue());
@@ -319,6 +366,13 @@ class NavegacaoIT {
             assertTrue(valor.getText().isEmpty());
             assertEquals(1, rubrica.getItems().size());
             assertEquals("Salário", ((Rubrica) rubrica.getItems().get(0)).getNome());
+            rubrica.getSelectionModel().selectFirst();
+            valor.setText("1200,00");
+            // Adicionar Salário e passar diretamente para o lápis de Água.
+            ((Button) linha.getChildren().get(2)).fire();
+            assertNotNull(painel.lookup("#budget-row-value"));
+            ((TextField) painel.lookup("#budget-row-value")).fireEvent(new javafx.event.ActionEvent());
+            verificarTrocaDeLinha(painel, valor);
             return null;
         });
         ContaController admin = new ContaController();
@@ -368,6 +422,34 @@ class NavegacaoIT {
         verificarFiltrosPessoais(conta, casa, agua);
     }
 
+    private void verificarTrocaDeLinha(BorderPane vista, TextField formulario) {
+        List<Button> botoes = vista.lookupAll(".budget-edit-value").stream().map(Button.class::cast).toList();
+        assertEquals(2, botoes.size());
+        Button agua = botoes.stream().filter(b -> b.getAccessibleText().contains("Água")).findFirst().orElseThrow();
+        Button salario = botoes.stream().filter(b -> b.getAccessibleText().contains("Salário")).findFirst().orElseThrow();
+        assertNotNull(agua.getGraphic());
+        agua.fire();
+        TextField campo = (TextField) vista.lookup("#budget-row-value");
+        assertEquals("120,00", campo.getText());
+        campo.setText("240,00");
+        salario.fire();
+        assertTrue(agua.getText().contains("240,00"));
+        assertEquals("1200,00", formulario.getText());
+        assertEquals(1, vista.lookupAll("#budget-row-value").size());
+        campo = (TextField) vista.lookup("#budget-row-value");
+        assertEquals("1200,00", campo.getText());
+        campo.setText("1440,00");
+        // Clicar fora também funciona quando o destino não recebe o foco.
+        vista.lookup("#budget-detail-summary").fireEvent(new javafx.scene.input.MouseEvent(
+                javafx.scene.input.MouseEvent.MOUSE_PRESSED, 0, 0, 0, 0, javafx.scene.input.MouseButton.PRIMARY,
+                1, false, false, false, false, true, false, false, false, false, false, null));
+        assertNull(vista.lookup("#budget-row-value"));
+        assertEquals("1440,00", formulario.getText());
+        assertTrue(salario.getText().contains("440,00"));
+        assertTrue(vista.lookupAll("#budget-detail-summary .label").stream()
+                .anyMatch(n -> ((Label) n).getText().replaceAll("[^0-9,]", "").equals("1200,00")));
+    }
+
     private void verificarRascunhoLocal(String url) throws Exception {
         ContaController conta = new ContaController();
         conta.ativarPersistencia();
@@ -391,14 +473,38 @@ class NavegacaoIT {
             valor.fireEvent(new javafx.event.ActionEvent());
             assertTrue(((Label) vista.lookup("#budget-draft-status")).getText().contains("Alterações por guardar"));
             HBox linha = (HBox) vista.lookup("#budget-detail-table .budget-row");
-            assertTrue(((Label) linha.getChildren().get(2)).getText().contains("144,00"));
+            Button editar = (Button) linha.getChildren().get(2);
+            assertTrue(editar.getText().contains("144,00"));
             assertTrue(((Label) linha.getChildren().get(3)).getText().contains("12,00"));
+            editar.fire();
+            TextField anual = (TextField) vista.lookup("#budget-row-value");
+            anual.setText("63,");
+            editor.antesDeSair(vista, () -> fail("Não pode sair com uma edição de linha inválida."));
+            assertTrue(anual.getStyleClass().contains("input-invalid"));
+            anual.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
+                    "", "", javafx.scene.input.KeyCode.ESCAPE, false, false, false, false));
+            assertNull(vista.lookup("#budget-row-value"));
+            assertTrue(((Label) vista.lookup("#budget-draft-error")).getText().isBlank());
+            assertNull(vista.lookup("#budget-detail-table .input-error-message"));
+            assertTrue(editar.getText().contains("144,00"));
+            editar.fire();
+            anual = (TextField) vista.lookup("#budget-row-value");
+            anual.setText("10000000000,00");
+            anual.fireEvent(new javafx.event.ActionEvent());
+            assertTrue(anual.getStyleClass().contains("input-invalid"));
+            assertEquals("144,00", valor.getText());
+            anual.setText("168,00");
+            anual.fireEvent(new javafx.event.ActionEvent());
+            assertEquals("168,00", valor.getText());
+            assertTrue(editar.getText().contains("168,00"));
+            assertTrue(((Label) linha.getChildren().get(3)).getText().contains("14,00"));
+            assertNull(vista.lookup("#budget-detail-table .input-error-message"));
             valor.setText("63,");
             editor.antesDeSair(vista, () -> fail("Não pode sair com um valor incompleto."));
             assertFalse(((Label) vista.lookup("#budget-draft-error")).getText().isBlank());
             assertEquals("63,", valor.getText());
             assertTrue(valor.getStyleClass().contains("input-invalid"));
-            valor.setText("144,00");
+            valor.setText("168,00");
             assertFalse(valor.getStyleClass().contains("input-invalid"));
             assertTrue(((Label) vista.lookup("#budget-draft-error")).getText().isBlank());
             valor.clear();
@@ -420,7 +526,8 @@ class NavegacaoIT {
         try {
             DatabaseConnection.configure("jdbc:h2:mem:ausente;IFEXISTS=TRUE", "sa", "");
             naInterface(() -> {
-                valor.setText("156,25");
+                ((Button) vista.lookup(".budget-edit-value")).fire();
+                ((TextField) vista.lookup("#budget-row-value")).setText("156,25");
                 editor.antesDeSair(vista, saidas::incrementAndGet);
                 return null;
             });
@@ -445,7 +552,8 @@ class NavegacaoIT {
         naInterface(() -> {
             TextField ultimo = (TextField) reaberto.lookup("#budget-line-value");
             assertEquals("156,25", ultimo.getText());
-            ultimo.setText("180,50");
+            ((Button) reaberto.lookup(".budget-edit-value")).fire();
+            ((TextField) reaberto.lookup("#budget-row-value")).setText("180,50");
             Platform.runLater(() -> javafx.stage.Window.getWindows().stream().map(w -> w.getScene().getRoot())
                     .filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst()
                     .ifPresent(dialogo -> ((Button) dialogo.lookupButton(ButtonType.OK)).fire()));
@@ -457,6 +565,127 @@ class NavegacaoIT {
         assertEquals(new java.math.BigDecimal("180.50"), servico.consultarDetalhe(plano).get(0).getValorPrevisto());
         assertEquals(avisosIniciais + 2, avisos.recentes(utilizador).size());
         assertTrue(avisos.recentes(utilizador).get(0).mensagem().contains("Orçamento confirmado"));
+        BorderPane bloqueado = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, e -> fail(e)));
+        naInterface(() -> {
+            assertNull(bloqueado.lookup(".budget-edit-value"));
+            assertNull(bloqueado.lookup("#budget-line-value"));
+            HBox linha = (HBox) bloqueado.lookup("#budget-detail-table .budget-row");
+            assertTrue(((Label) linha.getChildren().get(2)).getText().contains("180,50"));
+            return null;
+        });
+        verificarRecuperacaoDoRascunho(conta, casa, categoria);
+    }
+
+    private void verificarRecuperacaoDoRascunho(ContaController conta, Agregado casa, Rubrica categoria) throws Exception {
+        int ano = LocalDate.now().getYear() + 1;
+        OrcamentoService servico = conta.servicos().orcamentos;
+        Long id = servico.criarOrcamento(casa.getId(), ano).getId();
+        var valor = new java.math.BigDecimal("321.50");
+        servico.adicionarLinha(id, categoria.getId(), valor);
+        // Simular um rascunho desativado antes da introdução da eliminação definitiva.
+        var dao = new OrcamentoAnualDaoImpl();
+        var legado = dao.procurarPorId(id).orElseThrow();
+        legado.desativar();
+        assertTrue(dao.atualizar(legado));
+        MovimentosController movimentos = new MovimentosController(conta);
+        OrcamentosController editor = new OrcamentosController(movimentos);
+        CompletableFuture<String> rota = new CompletableFuture<>();
+        BorderPane resumo = carregar("orcamento", v -> editor.ligarResumo(v, rota::complete));
+        naInterface(() -> {
+            ((Button) resumo.lookup("#budget-new")).fire();
+            ComboBox<?> anos = (ComboBox<?>) resumo.lookup("#budget-new-year");
+            assertEquals(ano, anos.getValue());
+            Button gerar = (Button) resumo.lookup("#budget-generate");
+            Button abrir = (Button) resumo.lookup("#budget-manual");
+            assertFalse(gerar.isVisible() || gerar.isManaged());
+            assertNull(gerar.getOnAction());
+            assertEquals("Abrir rascunho de " + ano, abrir.getText());
+            int selecionado = anos.getSelectionModel().getSelectedIndex();
+            anos.getSelectionModel().selectLast();
+            anos.fireEvent(new javafx.event.ActionEvent());
+            assertEquals("Preparar manualmente", abrir.getText());
+            anos.getSelectionModel().select(selecionado);
+            anos.fireEvent(new javafx.event.ActionEvent());
+            assertTrue(((Label) resumo.lookup("#budget-new-status")).getText().contains("desativado"));
+            abrir.fire();
+            return null;
+        });
+        assertEquals("orcamento-detalhe", rota.get(5, TimeUnit.SECONDS));
+        CompletableFuture<String> reativado = new CompletableFuture<>();
+        BorderPane detalhe = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, reativado::complete));
+        assertNotNull(naInterface(() -> detalhe.lookup("#budget-reactivate")));
+        assertFalse(servico.consultarParaGestao(casa.getId(), ano).orElseThrow().isAtivo());
+
+        PropostasController propostas = new PropostasController(movimentos, editor);
+        CompletableFuture<String> atalho = new CompletableFuture<>();
+        BorderPane lista = carregar("propostas", v -> propostas.ligar(v, "propostas", atalho::complete));
+        naInterface(() -> {
+            editor.selecionarAno(ano - 1);
+            lista.lookupAll(".button").stream().filter(Button.class::isInstance).map(Button.class::cast)
+                    .filter(b -> b.getText().contains(ano + " · Abrir rascunho desativado")).findFirst().orElseThrow().fire();
+            return null;
+        });
+        assertEquals("orcamento-detalhe", atalho.get(5, TimeUnit.SECONDS));
+        BorderPane recuperacao = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, reativado::complete));
+        naInterface(() -> {
+            Platform.runLater(() -> javafx.stage.Window.getWindows().stream().map(w -> w.getScene().getRoot())
+                    .filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst()
+                    .ifPresent(dialogo -> ((Button) dialogo.lookupButton(ButtonType.OK)).fire()));
+            ((Button) recuperacao.lookup("#budget-reactivate")).fire();
+            return null;
+        });
+        assertEquals("orcamento-detalhe", reativado.get(10, TimeUnit.SECONDS));
+        assertEquals(id, servico.consultarParaGestao(casa.getId(), ano).orElseThrow().getId());
+        assertEquals(valor, servico.consultarDetalhe(id).get(0).getValorPrevisto());
+        CompletableFuture<String> regresso = new CompletableFuture<>();
+        BorderPane aberto = carregar("orcamento-detalhe", v -> editor.ligarDetalhe(v, regresso::complete));
+        assertNotNull(naInterface(() -> aberto.lookup("#budget-import")));
+        naInterface(() -> {
+            ((TextField) aberto.lookup("#budget-line-value")).setText("45,15");
+            return null;
+        });
+        responderAoApagar(aberto, false);
+        assertFalse(regresso.isDone());
+        assertEquals(valor, servico.consultarDetalhe(id).get(0).getValorPrevisto());
+        responderAoApagar(aberto, true);
+        assertEquals("budget", regresso.get(10, TimeUnit.SECONDS));
+        assertTrue(servico.consultarParaGestao(casa.getId(), ano).isEmpty());
+        assertTrue(dao.procurarPorId(id).isEmpty());
+        Long utilizador = conta.sessao().orElseThrow().getUtilizador().getId();
+        assertTrue(new AvisoDao().recentes(utilizador).get(0).mensagem().contains("Rascunho apagado"));
+        BorderPane livre = carregar("orcamento", v -> editor.ligarResumo(v, e -> fail(e)));
+        naInterface(() -> {
+            ((Button) livre.lookup("#budget-new")).fire();
+            assertEquals(ano, ((ComboBox<?>) livre.lookup("#budget-new-year")).getValue());
+            assertTrue(livre.lookup("#budget-generate").isVisible());
+            assertEquals("Preparar manualmente", ((Button) livre.lookup("#budget-manual")).getText());
+            return null;
+        });
+        assertNotEquals(id, servico.criarOrcamento(casa.getId(), ano).getId());
+    }
+
+    private void responderAoApagar(BorderPane vista, boolean aceitar) throws Exception {
+        naInterface(() -> {
+            FutureTask<Void> resposta = new FutureTask<>(() -> {
+                DialogPane painel = javafx.stage.Window.getWindows().stream().map(w -> w.getScene().getRoot())
+                        .filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst().orElseThrow();
+                Button apagar = (Button) painel.lookupButton(ButtonType.OK);
+                Button cancelar = (Button) painel.lookupButton(ButtonType.CANCEL);
+                try {
+                    assertEquals("Apagar rascunho", apagar.getText());
+                    assertEquals("Apagar rascunho", painel.getHeaderText());
+                    assertTrue(painel.getContentText().contains("irreversível"));
+                    assertTrue(cancelar.isDefaultButton());
+                    assertFalse(apagar.isDefaultButton());
+                } finally {
+                    (aceitar ? apagar : cancelar).fire();
+                }
+                return null;
+            });
+            Platform.runLater(resposta);
+            ((Button) vista.lookup("#budget-delete")).fire();
+            return resposta.get(5, TimeUnit.SECONDS);
+        });
     }
 
     private void verificarDesativacaoDeContas(ContaController admin, ContaController adulto) throws Exception {
